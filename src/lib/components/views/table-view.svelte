@@ -3,7 +3,7 @@
   inline editing through the shared pickers, sortable headers (= ordering).
 -->
 <script lang="ts">
-  import { currentLocale, m } from '@/lib/i18n';
+  import { formatDate, m } from '@/lib/i18n';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
 
@@ -153,7 +153,7 @@
 {#snippet timeCell(date: Date, verb: string)}
   <time
     datetime={new Date(date).toISOString()}
-    title={m.issues_table_time_title({ verb, date: new Date(date).toLocaleString(currentLocale()) })}
+    title={m.issues_table_time_title({ verb, date: formatDate(date, { dateStyle: 'short', timeStyle: 'medium' }) })}
     class="px-1.5 text-xs tabular-nums text-muted-foreground"
   >
     {relativeTime(date)}

@@ -19,7 +19,7 @@
 </script>
 
 <script lang="ts">
-  import { m } from '@/lib/i18n';
+  import { formatDate, m } from '@/lib/i18n';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
 
   import { rowAttr } from '@/lib/components/issues/issue-dom';
@@ -155,21 +155,21 @@
 
   <span class="min-w-0 flex-1 truncate">{issue.title}</span>
 
-  {#if show.subIssues || !display.current.showSubIssues}<SubIssueChip count={subIssues.current} />{/if}
-  {#if show.labels}<LabelChips labels={issue.labels} class="hidden md:flex" />{/if}
-  {#if show.epic}<EpicChip epicId={issue.epicId} class="hidden lg:inline-flex" />{/if}
-  {#if show.milestone}
+  {#if (show.subIssues || !display.current.showSubIssues) && subIssues.current}<SubIssueChip count={subIssues.current} />{/if}
+  {#if show.labels && issue.labels.length > 0}<LabelChips labels={issue.labels} class="hidden md:flex" />{/if}
+  {#if show.epic && issue.epicId}<EpicChip epicId={issue.epicId} class="hidden lg:inline-flex" />{/if}
+  {#if show.milestone && issue.milestoneId}
     <MilestoneChip epicId={issue.epicId} milestoneId={issue.milestoneId} class="hidden lg:inline-flex" />
   {/if}
-  {#if show.cycle}<CycleChip cycleId={issue.cycleId} class="hidden lg:inline-flex" />{/if}
-  {#if show.estimate}<EstimateChip scale={data.project.estimateScale} value={issue.estimate} />{/if}
-  {#if show.startDate}<StartDateChip startDate={issue.startDate} class="hidden sm:inline-flex" />{/if}
-  {#if show.dueDate}<DueDateChip dueDate={issue.dueDate} stateType={issue.state.type} />{/if}
-  {#if show.followUp}
+  {#if show.cycle && issue.cycleId}<CycleChip cycleId={issue.cycleId} class="hidden lg:inline-flex" />{/if}
+  {#if show.estimate && issue.estimate != null}<EstimateChip scale={data.project.estimateScale} value={issue.estimate} />{/if}
+  {#if show.startDate && issue.startDate}<StartDateChip startDate={issue.startDate} class="hidden sm:inline-flex" />{/if}
+  {#if show.dueDate && issue.dueDate}<DueDateChip dueDate={issue.dueDate} stateType={issue.state.type} />{/if}
+  {#if show.followUp && issue.followUp}
     <DueDateChip dueDate={issue.followUp} stateType={issue.state.type} kind="followUp" class="hidden sm:inline-flex" />
   {/if}
-  {#if show.waitingOn}<WaitingOnChip user={issue.waitingOn} class="hidden md:inline-flex" />{/if}
-  {#if show.sla}<SlaChip {issue} />{/if}
+  {#if show.waitingOn && issue.waitingOn}<WaitingOnChip user={issue.waitingOn} class="hidden md:inline-flex" />{/if}
+  {#if show.sla && (issue.slaDueAt || issue.slaBreachedAt)}<SlaChip {issue} />{/if}
 
   {#if show.assignee && !canWrite.current && issue.assignee}
     <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} class="shrink-0" />
@@ -196,7 +196,7 @@
   {#if show.created}
     <time
       datetime={new Date(issue.createdAt).toISOString()}
-      title={`Created ${new Date(issue.createdAt).toLocaleString()}`}
+      title={`Created ${formatDate(issue.createdAt, { dateStyle: 'short', timeStyle: 'medium' })}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(issue.createdAt)}
@@ -205,7 +205,7 @@
   {#if show.updated}
     <time
       datetime={new Date(issue.updatedAt).toISOString()}
-      title={`Updated ${new Date(issue.updatedAt).toLocaleString()}`}
+      title={`Updated ${formatDate(issue.updatedAt, { dateStyle: 'short', timeStyle: 'medium' })}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(issue.updatedAt)}
