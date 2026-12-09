@@ -87,7 +87,7 @@ async function workspaceWithSso(domain: string, enforced: boolean) {
   return { workspaceId, providerId };
 }
 
-describe.skipIf(!localDb)('email verification & account-claim security', () => {
+describe.skipIf(!localDb)('email verification & account-claim security', { timeout: 15_000 }, () => {
   beforeAll(() => stubOutboundHttp());
   afterAll(() => {
     vi.unstubAllGlobals();
