@@ -11,11 +11,14 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['minute', 60],
 ];
 
+const SHORT_RELATIVE_OPTS: Intl.RelativeTimeFormatOptions = { numeric: 'auto', style: 'short' };
+
 export function relativeTime(date: Date, now = Date.now()): string {
-  const seconds = (new Date(date).getTime() - now) / 1000;
+  const ms = date instanceof Date ? date.getTime() : new Date(date).getTime();
+  const seconds = (ms - now) / 1000;
   for (const [unit, size] of UNITS) {
     if (Math.abs(seconds) >= size) {
-      return relativeTimeFormat({ numeric: 'auto', style: 'short' }).format(Math.round(seconds / size), unit);
+      return relativeTimeFormat(SHORT_RELATIVE_OPTS).format(Math.round(seconds / size), unit);
     }
   }
   return m.time_just_now();

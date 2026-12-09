@@ -321,33 +321,20 @@ export async function searchIssues(
   }
   const query = sql`websearch_to_tsquery('english', ${q})`;
 
-  // Single-query fast path: rank + headline + hydrate full IssueRows + labels in ONE SQL round-trip.
+  // Single-query fast path: rank + combine + limit FIRST, then run ts_headline
+  // and hydrate full IssueRows + labels only on the final `<= cap` winners.
   const key = parseIssueKey(q);
   if (!key) {
     const issueHits = db
       .select({
         id: tickets.id,
-        title: tickets.title,
-        description: tickets.description,
-        rank: sql<number>`ts_rank(${issueDocument}, ${query})`.as('irank'),
+        irank: sql<number>`ts_rank(${issueDocument}, ${query})`.as('irank'),
       })
       .from(tickets)
       .where(and(sql`${issueDocument} @@ ${query}`, ...scope))
-      .orderBy(sql`ts_rank(${issueDocument}, ${query}) desc`)
+      .orderBy(sql`"irank" desc`)
       .limit(cap)
       .as('issue_hits');
-    const issueHl = db
-      .select({
-        id: issueHits.id,
-        irank: sql<number>`"issue_hits"."irank"`.as('irank'),
-        hlTitle:
-          options.highlightTitle === false
-            ? sql<string | null>`null`.as('hl_title')
-            : sql<string>`ts_headline('english', ${issueHits.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`.as('hl_title'),
-        descSnippet: sql<string | null>`case when ${issueHits.description} is null then null else ts_headline('english', ${issueHits.description}, ${query}, ${SNIPPET}) end`.as('desc_snippet'),
-      })
-      .from(issueHits)
-      .as('issue_hl');
     const commentHits = db
       .selectDistinctOn([comments.ticketId], {
         id: comments.ticketId,
@@ -357,29 +344,28 @@ export async function searchIssues(
       .from(comments)
       .innerJoin(tickets, eq(comments.ticketId, tickets.id))
       .where(and(sql`${commentDocument} @@ ${query}`, ...scope))
-      .orderBy(comments.ticketId, sql`ts_rank(${commentDocument}, ${query}) desc`)
+      .orderBy(comments.ticketId, sql`"crank" desc`)
       .as('comment_hits');
-    const commentHl = db
+    const commentTop = db
       .select({
         id: commentHits.id,
         crank: sql<number>`"comment_hits"."crank"`.as('crank'),
-        cmtSnippet: sql<string>`ts_headline('english', ${commentHits.body}, ${query}, ${SNIPPET})`.as('cmt_snippet'),
+        body: commentHits.body,
       })
       .from(commentHits)
       .orderBy(sql`"comment_hits"."crank" desc`)
       .limit(cap)
-      .as('comment_hl');
+      .as('comment_top');
     const combined = db
       .select({
-        id: sql<string>`coalesce(${issueHl.id}, ${commentHl.id})`.as('hit_id'),
-        rank: sql<number>`greatest(coalesce("issue_hl"."irank", 0), coalesce("comment_hl"."crank", 0))`.as('hit_rank'),
-        hlTitle: sql<string | null>`"issue_hl"."hl_title"`.as('hit_hl_title'),
-        descSnippet: sql<string | null>`"issue_hl"."desc_snippet"`.as('hit_desc_snippet'),
-        cmtSnippet: sql<string | null>`"comment_hl"."cmt_snippet"`.as('hit_cmt_snippet'),
+        id: sql<string>`coalesce(${issueHits.id}, ${commentTop.id})`.as('hit_id'),
+        rank: sql<number>`greatest(coalesce("issue_hits"."irank", 0), coalesce("comment_top"."crank", 0))`.as('hit_rank'),
+        fromIssue: sql<boolean>`${issueHits.id} is not null`.as('hit_from_issue'),
+        cmtBody: sql<string | null>`"comment_top"."body"`.as('hit_cmt_body'),
       })
-      .from(issueHl)
-      .fullJoin(commentHl, eq(issueHl.id, commentHl.id))
-      .orderBy(sql`greatest(coalesce("issue_hl"."irank", 0), coalesce("comment_hl"."crank", 0)) desc`)
+      .from(issueHits)
+      .fullJoin(commentTop, eq(issueHits.id, commentTop.id))
+      .orderBy(sql`greatest(coalesce("issue_hits"."irank", 0), coalesce("comment_top"."crank", 0)) desc`)
       .limit(cap)
       .as('combined');
 
@@ -388,9 +374,12 @@ export async function searchIssues(
         ...issueColumns,
         labels: issueLabelsSubquery,
         projectName: projects.name,
-        hlTitle: sql<string | null>`"combined"."hit_hl_title"`,
-        descSnippet: sql<string | null>`"combined"."hit_desc_snippet"`,
-        cmtSnippet: sql<string | null>`"combined"."hit_cmt_snippet"`,
+        hlTitle:
+          options.highlightTitle === false
+            ? sql<string | null>`null`
+            : sql<string | null>`case when "combined"."hit_from_issue" then ts_headline('english', ${tickets.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`}) else null end`,
+        descSnippet: sql<string | null>`case when "combined"."hit_from_issue" and ${tickets.description} is not null then ts_headline('english', ${tickets.description}, ${query}, ${SNIPPET}) else null end`,
+        cmtSnippet: sql<string | null>`case when "combined"."hit_cmt_body" is not null then ts_headline('english', "combined"."hit_cmt_body", ${query}, ${SNIPPET}) else null end`,
       })
       .from(combined)
       .innerJoin(tickets, sql`${tickets.id} = "combined"."hit_id"`)

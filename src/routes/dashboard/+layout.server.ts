@@ -9,15 +9,29 @@ import { CLAIM_NOTICE_SESSION_AGE_MS, takeClaimNotice } from '@/lib/server/accou
 import { requireSession } from '@/lib/session';
 import type { LayoutServerLoad } from './$types';
 
+// A claim notice is written before the new session is created and consumed on
+// its first dashboard load; once checked for a session id, later page loads in
+// that same session don't need to run a DELETE on the verification table.
+const checkedClaimNoticeSessions = new Set<string>();
+const MAX_CHECKED_SESSIONS = 2000;
+
 export const load: LayoutServerLoad = async () => {
   const { user, session } = await requireSession();
   const { id, email, name, image, emailVerified } = user;
   // "Your account was secured" (an unverified account claimed by a reset or
   // a first SSO sign-in): shown once, on the first page of a new session.
-  const fresh = Date.now() - new Date(session.createdAt).getTime() < CLAIM_NOTICE_SESSION_AGE_MS;
+  const fresh =
+    !checkedClaimNoticeSessions.has(session.id) &&
+    Date.now() - new Date(session.createdAt).getTime() < CLAIM_NOTICE_SESSION_AGE_MS;
   const [shell, claimNotice] = await Promise.all([
     loadAppShellData(id),
-    fresh ? takeClaimNotice(id) : Promise.resolve(null),
+    fresh
+      ? takeClaimNotice(id).then((notice) => {
+          if (checkedClaimNoticeSessions.size >= MAX_CHECKED_SESSIONS) checkedClaimNoticeSessions.clear();
+          checkedClaimNoticeSessions.add(session.id);
+          return notice;
+        })
+      : Promise.resolve(null),
   ]);
 
   return {

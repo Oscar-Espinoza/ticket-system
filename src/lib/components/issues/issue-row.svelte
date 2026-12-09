@@ -16,6 +16,8 @@
     onSelect?: () => void;
     ref?: HTMLDivElement | null;
   }
+
+  const ROW_TIME_TITLE_OPTS: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'medium' };
 </script>
 
 <script lang="ts">
@@ -277,7 +279,7 @@
     {@const createdDate = asDate(issue.createdAt)}
     <time
       datetime={createdDate.toISOString()}
-      title={`Created ${formatDate(createdDate, { dateStyle: 'short', timeStyle: 'medium' })}`}
+      title={`Created ${formatDate(createdDate, ROW_TIME_TITLE_OPTS)}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(createdDate)}
@@ -287,7 +289,7 @@
     {@const updatedDate = asDate(issue.updatedAt)}
     <time
       datetime={updatedDate.toISOString()}
-      title={`Updated ${formatDate(updatedDate, { dateStyle: 'short', timeStyle: 'medium' })}`}
+      title={`Updated ${formatDate(updatedDate, ROW_TIME_TITLE_OPTS)}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(updatedDate)}

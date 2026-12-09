@@ -125,13 +125,20 @@ const ENGLISH_ONLY = [
   /^\/api\/cron\//,
 ];
 
+const HEAD_CHUNK_LIMIT = 1500;
+
+function replaceInHead(html: string, fn: (head: string) => string): string {
+  if (html.length <= HEAD_CHUNK_LIMIT) return fn(html);
+  return fn(html.slice(0, HEAD_CHUNK_LIMIT)) + html.slice(HEAD_CHUNK_LIMIT);
+}
+
 const i18n: Handle = ({ event, resolve }) => {
   if (ENGLISH_ONLY.some((re) => re.test(event.url.pathname))) {
     return withLocale(BASE_LOCALE, () => resolve(event));
   }
   return paraglideMiddleware(event.request, ({ locale }) =>
     resolve(event, {
-      transformPageChunk: ({ html }) => html.replace('%paraglide.lang%', locale),
+      transformPageChunk: ({ html }) => replaceInHead(html, (head) => head.replace('%paraglide.lang%', locale)),
     }),
   );
 };
@@ -150,13 +157,15 @@ const dashboardGuard: Handle = ({ event, resolve }) => {
   return resolve(event);
 };
 
-// Fills the %density.*% placeholders in src/app.html.
+// Fills the %density.*% placeholders in src/app.html (both live inside <head> well before byte 1500).
 const density: Handle = ({ event, resolve }) =>
   resolve(event, {
     transformPageChunk: ({ html }) =>
-      html
-        .replace('%density.script%', () => DENSITY_BOOT_SCRIPT)
-        .replace('%density.css%', () => DENSITY_CSS),
+      replaceInHead(html, (head) =>
+        head
+          .replace('%density.script%', () => DENSITY_BOOT_SCRIPT)
+          .replace('%density.css%', () => DENSITY_CSS),
+      ),
   });
 
 // adapter-node doesn't compress SSR/JSON responses (only prebuilt static

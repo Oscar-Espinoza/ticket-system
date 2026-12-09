@@ -36,10 +36,6 @@
     urgent: 0,
   };
 
-  const BAR_X = [2, 6.5, 11] as const;
-  const BAR_HEIGHT = [3.5, 6.5, 9.5] as const;
-  const BASELINE = 13; // bars bottom-align here — ascending left to right
-
   let { priority, size = 16, class: className, ...rest }: PriorityIconProps = $props();
 
   const active = $derived(ACTIVE_BARS[priority]);
@@ -73,16 +69,8 @@
     class={cn('shrink-0', PRIORITY_CLASS[priority], className)}
     {...rest}
   >
-    {#each BAR_X as x, i (x)}
-      <rect
-        {x}
-        y={BASELINE - BAR_HEIGHT[i]}
-        width="3"
-        height={BAR_HEIGHT[i]}
-        rx="1"
-        fill="currentColor"
-        opacity={i < active ? 1 : 0.3}
-      />
-    {/each}
+    <rect x="2" y="9.5" width="3" height="3.5" rx="1" fill="currentColor" opacity={active > 0 ? 1 : 0.3} />
+    <rect x="6.5" y="6.5" width="3" height="6.5" rx="1" fill="currentColor" opacity={active > 1 ? 1 : 0.3} />
+    <rect x="11" y="3.5" width="3" height="9.5" rx="1" fill="currentColor" opacity={active > 2 ? 1 : 0.3} />
   </svg>
 {/if}

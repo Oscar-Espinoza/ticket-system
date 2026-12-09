@@ -79,9 +79,7 @@
       stroke-linecap="round"
       stroke-linejoin="round"
     />
-  {/if}
-
-  {#if type === 'backlog'}
+  {:else if type === 'backlog'}
     <!-- Dotted ring — near-zero dashes with round caps render evenly
          spaced dots around the circumference. -->
     <circle
@@ -93,13 +91,9 @@
       stroke-dasharray="0.01 3.14"
       stroke-linecap="round"
     />
-  {/if}
-
-  {#if type === 'unstarted'}
+  {:else if type === 'unstarted'}
     <circle cx="8" cy="8" r={R} stroke="currentColor" stroke-width="1.5" />
-  {/if}
-
-  {#if type === 'started'}
+  {:else if type === 'started'}
     <circle cx="8" cy="8" r={R} stroke="currentColor" stroke-width="1.5" />
     <circle
       cx="8"
@@ -110,9 +104,7 @@
       stroke-dasharray={`${pie} ${PIE_CIRCUMFERENCE}`}
       transform="rotate(-90 8 8)"
     />
-  {/if}
-
-  {#if type === 'completed'}
+  {:else if type === 'completed'}
     <circle cx="8" cy="8" r="6.5" fill="currentColor" />
     <!-- Check is knocked out in the primary-foreground (white in both
          themes) so it stays contrasty over any state color. -->
@@ -123,9 +115,7 @@
       stroke-linecap="round"
       stroke-linejoin="round"
     />
-  {/if}
-
-  {#if type === 'canceled'}
+  {:else if type === 'canceled'}
     <circle cx="8" cy="8" r="6.5" fill="currentColor" />
     <path
       d="M5.9 5.9 10.1 10.1M10.1 5.9 5.9 10.1"

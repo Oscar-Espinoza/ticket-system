@@ -24,9 +24,12 @@ export function currentLocale(): AppLocale {
 }
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const dateFormatsByOpts = new WeakMap<object, Map<string, Intl.DateTimeFormat>>();
 const numberFormats = new Map<string, Intl.NumberFormat>();
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
+const relativeFormatsByOpts = new WeakMap<object, Map<string, Intl.RelativeTimeFormat>>();
 const listFormats = new Map<string, Intl.ListFormat>();
+const DEFAULT_DATE_OPTS: Intl.DateTimeFormatOptions = { dateStyle: 'medium' };
 
 function cached<T>(map: Map<string, T>, locale: string, options: object, make: () => T): T {
   const key = `${locale}|${JSON.stringify(options)}`;
@@ -35,9 +38,25 @@ function cached<T>(map: Map<string, T>, locale: string, options: object, make: (
   return value;
 }
 
+function cachedByOpts<T>(
+  byOpts: WeakMap<object, Map<string, T>>,
+  fallback: Map<string, T>,
+  locale: string,
+  options: object,
+  make: () => T,
+): T {
+  let byLocale = byOpts.get(options);
+  let value = byLocale?.get(locale);
+  if (value) return value;
+  value = cached(fallback, locale, options, make);
+  if (!byLocale) byOpts.set(options, (byLocale = new Map()));
+  byLocale.set(locale, value);
+  return value;
+}
+
 /** An Intl.DateTimeFormat for the current (or given) locale; cached per locale and options. */
 export function dateFormat(options: Intl.DateTimeFormatOptions, locale: AppLocale = currentLocale()) {
-  return cached(dateFormats, locale, options, () => new Intl.DateTimeFormat(locale, options));
+  return cachedByOpts(dateFormatsByOpts, dateFormats, locale, options, () => new Intl.DateTimeFormat(locale, options));
 }
 
 /** An Intl.NumberFormat for the current (or given) locale; cached per locale and options. */
@@ -50,15 +69,21 @@ export function relativeTimeFormat(
   options: Intl.RelativeTimeFormatOptions = {},
   locale: AppLocale = currentLocale(),
 ) {
-  return cached(relativeFormats, locale, options, () => new Intl.RelativeTimeFormat(locale, options));
+  return cachedByOpts(
+    relativeFormatsByOpts,
+    relativeFormats,
+    locale,
+    options,
+    () => new Intl.RelativeTimeFormat(locale, options),
+  );
 }
 
 export function formatDate(
   date: Date | string | number,
-  options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' },
+  options: Intl.DateTimeFormatOptions = DEFAULT_DATE_OPTS,
   locale?: AppLocale,
 ): string {
-  return dateFormat(options, locale).format(new Date(date));
+  return dateFormat(options, locale).format(date instanceof Date ? date : new Date(date));
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions, locale?: AppLocale): string {
