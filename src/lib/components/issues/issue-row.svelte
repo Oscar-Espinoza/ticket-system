@@ -84,6 +84,10 @@
     event.preventDefault();
     focusIssueRow(issue.id);
   };
+
+  const ROW_BTN_CLASS =
+    '-m-1 flex shrink-0 rounded p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+  const asDate = (d: Date | string) => (d instanceof Date ? d : new Date(d));
 </script>
 
 <!-- The row is the tab stop and a click target (role-less div). -->
@@ -142,14 +146,20 @@
         </PriorityPicker>
       {/await}
     {:else}
-      <RowButton
+      <button
+        type="button"
+        tabindex={-1}
+        aria-label={m.shared_table_change_priority({ priority: PRIORITY_LABEL[issue.priority] })}
         aria-haspopup="dialog"
         aria-expanded={false}
-        onclick={() => (openPicker = 'priority')}
-        label={m.shared_table_change_priority({ priority: PRIORITY_LABEL[issue.priority] })}
+        class={ROW_BTN_CLASS}
+        onclick={(event) => {
+          event.stopPropagation();
+          openPicker = 'priority';
+        }}
       >
         <PriorityIcon priority={issue.priority} size={14} />
-      </RowButton>
+      </button>
     {/if}
   {/if}
 
@@ -179,14 +189,20 @@
         </StatePicker>
       {/await}
     {:else}
-      <RowButton
+      <button
+        type="button"
+        tabindex={-1}
+        aria-label={m.shared_table_change_status({ state: issue.state.name })}
         aria-haspopup="dialog"
         aria-expanded={false}
-        onclick={() => (openPicker = 'state')}
-        label={m.shared_table_change_status({ state: issue.state.name })}
+        class={ROW_BTN_CLASS}
+        onclick={(event) => {
+          event.stopPropagation();
+          openPicker = 'state';
+        }}
       >
         <StateIcon state={issue.state} size={14} />
-      </RowButton>
+      </button>
     {/if}
   {/if}
 
@@ -236,37 +252,45 @@
         </AssigneePicker>
       {/await}
     {:else}
-      <RowButton
+      <button
+        type="button"
+        tabindex={-1}
+        aria-label={issue.assignee ? m.shared_table_assigned_to({ name: issue.assignee.name }) : m.shared_table_assign()}
         aria-haspopup="dialog"
         aria-expanded={false}
-        onclick={() => (openPicker = 'assignee')}
-        label={issue.assignee ? m.shared_table_assigned_to({ name: issue.assignee.name }) : m.shared_table_assign()}
+        class={ROW_BTN_CLASS}
+        onclick={(event) => {
+          event.stopPropagation();
+          openPicker = 'assignee';
+        }}
       >
         {#if issue.assignee}
           <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} />
         {:else}
           <UserRoundIcon class="size-5 p-0.5 text-muted-foreground/60" />
         {/if}
-      </RowButton>
+      </button>
     {/if}
   {/if}
 
   {#if show.created}
+    {@const createdDate = asDate(issue.createdAt)}
     <time
-      datetime={new Date(issue.createdAt).toISOString()}
-      title={`Created ${formatDate(issue.createdAt, { dateStyle: 'short', timeStyle: 'medium' })}`}
+      datetime={createdDate.toISOString()}
+      title={`Created ${formatDate(createdDate, { dateStyle: 'short', timeStyle: 'medium' })}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
-      {relativeTime(issue.createdAt)}
+      {relativeTime(createdDate)}
     </time>
   {/if}
   {#if show.updated}
+    {@const updatedDate = asDate(issue.updatedAt)}
     <time
-      datetime={new Date(issue.updatedAt).toISOString()}
-      title={`Updated ${formatDate(issue.updatedAt, { dateStyle: 'short', timeStyle: 'medium' })}`}
+      datetime={updatedDate.toISOString()}
+      title={`Updated ${formatDate(updatedDate, { dateStyle: 'short', timeStyle: 'medium' })}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
-      {relativeTime(issue.updatedAt)}
+      {relativeTime(updatedDate)}
     </time>
   {/if}
 </div>
