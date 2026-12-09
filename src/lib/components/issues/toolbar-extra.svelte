@@ -18,7 +18,6 @@
   import { updateView } from '@/lib/actions/views';
   import { normalizeDisplayOptions, useDisplayOptions } from '@/lib/components/issues/display-options.svelte';
   import { useIssueFilters } from '@/lib/components/issues/issue-filters.svelte.ts';
-  import SaveViewDialog from '@/lib/components/navigation/save-view-dialog.svelte';
   import { canonicalJson, useSavedView } from '@/lib/components/navigation/saved-view-context.svelte';
   import { useOptionalProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
@@ -110,15 +109,17 @@
   </Button>
   {#if dialog > 0}
     {#key dialog}
-      <SaveViewDialog
-        {open}
-        onOpenChange={(next: boolean) => (open = next)}
-        projectId={data.project.id}
-        filters={current.filters}
-        display={current.display}
-        {canShare}
-        defaultName={onViewPage ? m.issues_view_copy_name({ name: openView?.name ?? shownView?.name ?? m.issues_view_default_name() }) : ''}
-      />
+      {#await import('@/lib/components/navigation/save-view-dialog.svelte') then { default: SaveViewDialog }}
+        <SaveViewDialog
+          {open}
+          onOpenChange={(next: boolean) => (open = next)}
+          projectId={data.project.id}
+          filters={current.filters}
+          display={current.display}
+          {canShare}
+          defaultName={onViewPage ? m.issues_view_copy_name({ name: openView?.name ?? shownView?.name ?? m.issues_view_default_name() }) : ''}
+        />
+      {/await}
     {/key}
   {/if}
 {/if}
