@@ -190,7 +190,20 @@ const compress: Handle = async ({ event, resolve }) => {
   });
 };
 
-export const handle = sequence(compress, csrf, session, i18n, dashboardGuard, density);
+const appHandle = sequence(csrf, session, i18n, dashboardGuard, density);
+
+// Fast path for bearer/machine routes (all CSRF-exempt, cookie-free, English-only,
+// non-HTML): skips session lookup, Paraglide middleware, dashboard guard and density transform.
+const coreHandle: Handle = ({ event, resolve }) => {
+  if (NO_SESSION_COOKIE.some((re) => re.test(event.url.pathname))) {
+    event.locals.user = null;
+    event.locals.session = null;
+    return withLocale(BASE_LOCALE, () => resolve(event));
+  }
+  return appHandle({ event, resolve });
+};
+
+export const handle = sequence(compress, coreHandle);
 
 export const handleError: HandleServerError = ({ kind, error, event }) => {
   if (kind === 'unknown') {

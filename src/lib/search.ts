@@ -12,7 +12,7 @@ import { and, desc, eq, exists, gt, gte, isNotNull, isNull, lt, lte, or, sql, ty
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
-import { comments, cycles, epics, issueLabels, labels, projects, tickets, users, workflowStates } from '@/db/schema';
+import { comments, cycles, epics, issueLabels, labels, projects, tickets, users, workflowStates, workspaces } from '@/db/schema';
 import { toDateString, weekRange } from '@/lib/dates';
 import {
   SLA_RISK_MS,
@@ -29,7 +29,17 @@ import { stripMentions } from '@/lib/mentions';
 import { MARK_END, MARK_START } from '@/lib/search-marks';
 import { closedStateType, openStateType } from '@/lib/workflow-server';
 import { slaPastDue } from '@/lib/sla-server';
-import { issueDocument, memberOfIssueProject, parseIssueKey, queryIssues } from '@/lib/tickets';
+import {
+  assigneeUsers,
+  creatorUsers,
+  issueColumns,
+  issueDocument,
+  issueLabelsSubquery,
+  memberOfIssueProject,
+  parseIssueKey,
+  toIssueRow,
+  waitingOnUsers,
+} from '@/lib/tickets';
 
 const MAX_QUERY = 200;
 const LIMIT = 50;
@@ -40,6 +50,8 @@ export interface SearchOptions {
   projectId?: string | null;
   /** Narrows the viewer's projects to these (callers with their own visibility rule, e.g. MCP's D8). */
   projectIds?: string[];
+  /** Exclude projects whose workspace disallows AI connectors (MCP D8, enforced in SQL). */
+  requireAiConnectors?: boolean;
   includeArchived?: boolean;
   /** Max results to return (clamped to 1..50; default 50). */
   limit?: number;
@@ -47,6 +59,8 @@ export interface SearchOptions {
 
 export interface SearchResult {
   issue: IssueRow;
+  /** Project display name (populated when loaded via the single-query path). */
+  projectName?: string;
   /** Title with MARK_START/MARK_END around matched terms. */
   title: string;
   /** Description or comment excerpt with marks; null when nothing matched there. */
@@ -265,21 +279,136 @@ export async function searchIssues(
   if (!options.includeArchived && !wantsArchived(parsed.terms)) scope.push(isNull(tickets.archivedAt));
   if (options.projectId) scope.push(eq(tickets.projectId, options.projectId));
   if (options.projectIds) scope.push(inJsonList(tickets.projectId, options.projectIds));
+  if (options.requireAiConnectors) {
+    scope.push(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(projects)
+          .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
+          .where(and(eq(projects.id, tickets.projectId), or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)))),
+      ),
+    );
+  }
   scope.push(...searchTermConditions(parsed.terms, userId));
 
   const cap = options.limit ? Math.max(1, Math.min(LIMIT, options.limit)) : LIMIT;
 
   // Filters only (`assignee:me is:open`): list the matches, recently updated first.
   if (!q) {
-    const issues = await queryIssues(and(...scope), {
-      orderBy: [desc(tickets.updatedAt)],
-      limit: cap,
+    const rows = await db
+      .select({ ...issueColumns, labels: issueLabelsSubquery, projectName: projects.name })
+      .from(tickets)
+      .innerJoin(projects, eq(tickets.projectId, projects.id))
+      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
+      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
+      .where(and(...scope))
+      .orderBy(desc(tickets.updatedAt))
+      .limit(cap);
+    return rows.map((row) => {
+      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
+      return { issue, projectName: row.projectName, title: issue.title, snippet: null, exactKey: false };
     });
-    return issues.map((issue) => ({ issue, title: issue.title, snippet: null, exactKey: false }));
   }
   const query = sql`websearch_to_tsquery('english', ${q})`;
 
-  // Rank + limit first so ts_headline only parses the rows we keep.
+  // Single-query fast path: rank + headline + hydrate full IssueRows + labels in ONE SQL round-trip.
+  const key = parseIssueKey(q);
+  if (!key) {
+    const issueHits = db
+      .select({
+        id: tickets.id,
+        title: tickets.title,
+        description: tickets.description,
+        rank: sql<number>`ts_rank(${issueDocument}, ${query})`.as('irank'),
+      })
+      .from(tickets)
+      .where(and(sql`${issueDocument} @@ ${query}`, ...scope))
+      .orderBy(sql`ts_rank(${issueDocument}, ${query}) desc`)
+      .limit(cap)
+      .as('issue_hits');
+    const issueHl = db
+      .select({
+        id: issueHits.id,
+        irank: sql<number>`"issue_hits"."irank"`.as('irank'),
+        hlTitle: sql<string>`ts_headline('english', ${issueHits.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`.as('hl_title'),
+        descSnippet: sql<string | null>`case when ${issueHits.description} is null then null else ts_headline('english', ${issueHits.description}, ${query}, ${SNIPPET}) end`.as('desc_snippet'),
+      })
+      .from(issueHits)
+      .as('issue_hl');
+    const commentHits = db
+      .selectDistinctOn([comments.ticketId], {
+        id: comments.ticketId,
+        crank: sql<number>`ts_rank(${commentDocument}, ${query})`.as('crank'),
+        body: comments.body,
+      })
+      .from(comments)
+      .innerJoin(tickets, eq(comments.ticketId, tickets.id))
+      .where(and(sql`${commentDocument} @@ ${query}`, ...scope))
+      .orderBy(comments.ticketId, sql`ts_rank(${commentDocument}, ${query}) desc`)
+      .as('comment_hits');
+    const commentHl = db
+      .select({
+        id: commentHits.id,
+        crank: sql<number>`"comment_hits"."crank"`.as('crank'),
+        cmtSnippet: sql<string>`ts_headline('english', ${commentHits.body}, ${query}, ${SNIPPET})`.as('cmt_snippet'),
+      })
+      .from(commentHits)
+      .orderBy(sql`"comment_hits"."crank" desc`)
+      .limit(cap)
+      .as('comment_hl');
+    const combined = db
+      .select({
+        id: sql<string>`coalesce(${issueHl.id}, ${commentHl.id})`.as('hit_id'),
+        rank: sql<number>`greatest(coalesce("issue_hl"."irank", 0), coalesce("comment_hl"."crank", 0))`.as('hit_rank'),
+        hlTitle: sql<string | null>`"issue_hl"."hl_title"`.as('hit_hl_title'),
+        descSnippet: sql<string | null>`"issue_hl"."desc_snippet"`.as('hit_desc_snippet'),
+        cmtSnippet: sql<string | null>`"comment_hl"."cmt_snippet"`.as('hit_cmt_snippet'),
+      })
+      .from(issueHl)
+      .fullJoin(commentHl, eq(issueHl.id, commentHl.id))
+      .orderBy(sql`greatest(coalesce("issue_hl"."irank", 0), coalesce("comment_hl"."crank", 0)) desc`)
+      .limit(cap)
+      .as('combined');
+
+    const rows = await db
+      .select({
+        ...issueColumns,
+        labels: issueLabelsSubquery,
+        projectName: projects.name,
+        hlTitle: sql<string | null>`"combined"."hit_hl_title"`,
+        descSnippet: sql<string | null>`"combined"."hit_desc_snippet"`,
+        cmtSnippet: sql<string | null>`"combined"."hit_cmt_snippet"`,
+      })
+      .from(combined)
+      .innerJoin(tickets, sql`${tickets.id} = "combined"."hit_id"`)
+      .innerJoin(projects, eq(tickets.projectId, projects.id))
+      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
+      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
+      .orderBy(sql`"combined"."hit_rank" desc`);
+
+    return rows.map((row) => {
+      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
+      const snippet: SearchResult['snippet'] = hasMark(row.descSnippet)
+        ? { source: 'description', text: stripMentions(row.descSnippet) }
+        : hasMark(row.cmtSnippet)
+          ? { source: 'comment', text: stripMentions(row.cmtSnippet) }
+          : null;
+      return {
+        issue,
+        projectName: row.projectName,
+        title: row.hlTitle ?? issue.title,
+        snippet,
+        exactKey: false,
+      };
+    });
+  }
+
+  // Exact-key search path (e.g. "WEB-123"): also matches ticket key directly.
   const issueHits = db
     .select({
       id: tickets.id,
@@ -301,7 +430,6 @@ export async function searchIssues(
     })
     .from(issueHits);
 
-  // Best-ranked matching comment per issue, then the best issues overall.
   const commentHits = db
     .selectDistinctOn([comments.ticketId], {
       id: comments.ticketId,
@@ -313,7 +441,6 @@ export async function searchIssues(
     .where(and(sql`${commentDocument} @@ ${query}`, ...scope))
     .orderBy(comments.ticketId, sql`ts_rank(${commentDocument}, ${query}) desc`)
     .as('comment_hits');
-  // Headlines only for the rows we keep (ts_headline re-parses the text).
   const commentMatches = db
     .select({
       id: commentHits.id,
@@ -324,21 +451,13 @@ export async function searchIssues(
     .orderBy(desc(commentHits.rank))
     .limit(cap);
 
-  const key = parseIssueKey(q);
-  let issueRows: Awaited<typeof issueMatches>;
-  let commentRows: Awaited<typeof commentMatches>;
-  let keyRows: { id: string }[] = [];
-  if (key) {
-    const keyMatch = db
-      .select({ id: tickets.id })
-      .from(tickets)
-      .innerJoin(projects, eq(tickets.projectId, projects.id))
-      .where(and(sql`upper(${projects.ticketKey}) = ${key.prefix}`, eq(tickets.ticketNumber, key.number), ...scope))
-      .limit(1);
-    [issueRows, commentRows, keyRows] = await readBatch([issueMatches, commentMatches, keyMatch]);
-  } else {
-    [issueRows, commentRows] = await readBatch([issueMatches, commentMatches]);
-  }
+  const keyMatch = db
+    .select({ id: tickets.id })
+    .from(tickets)
+    .innerJoin(projects, eq(tickets.projectId, projects.id))
+    .where(and(sql`upper(${projects.ticketKey}) = ${key.prefix}`, eq(tickets.ticketNumber, key.number), ...scope))
+    .limit(1);
+  const [issueRows, commentRows, keyRows] = await readBatch([issueMatches, commentMatches, keyMatch]);
 
   // Merge: exact key first, then by best rank (title/description or comment).
   const merged = new Map<
@@ -372,12 +491,22 @@ export async function searchIssues(
   }
   if (merged.size === 0) return [];
 
-  const issues = await queryIssues(inJsonList(tickets.id, [...merged.keys()]));
-  return issues
-    .map((issue) => {
+  const hydratedRows = await db
+    .select({ ...issueColumns, labels: issueLabelsSubquery, projectName: projects.name })
+    .from(tickets)
+    .innerJoin(projects, eq(tickets.projectId, projects.id))
+    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
+    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
+    .where(inJsonList(tickets.id, [...merged.keys()]));
+  return hydratedRows
+    .map((row) => {
+      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
       const hit = merged.get(issue.id)!;
       const result: SearchResult = {
         issue,
+        projectName: row.projectName,
         title: hit.title ?? issue.title,
         snippet: hit.snippet,
         exactKey: hit.exactKey,

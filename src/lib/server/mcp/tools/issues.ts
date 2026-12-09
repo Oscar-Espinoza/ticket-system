@@ -10,7 +10,7 @@ import { searchIssues } from '@/lib/search';
 import { MARK_END, MARK_START } from '@/lib/search-marks';
 import { activeIssue, queryIssues } from '@/lib/tickets';
 import { openStateType } from '@/lib/workflow-server';
-import { mcpIssue, mcpProject, mcpProjects, type McpProject } from '../access';
+import { mcpIssueWithDetail, mcpProject, mcpProjects } from '../access';
 import type { IssueDetailView, IssueListView, IssueSummary } from '../contracts';
 import {
   decodeOffset,
@@ -25,7 +25,7 @@ import {
 } from '../format';
 import { loadProjectMetadata, resolveAssignee, type ProjectMetadata, type Resolved } from '../resolve';
 import { defineTool } from './common';
-import { COMMENTS_DEFAULT, COMMENTS_MAX, issueDetail, issueDetailMarkdown } from './detail';
+import { buildIssueDetail, COMMENTS_DEFAULT, COMMENTS_MAX, issueDetailColumns, issueDetailMarkdown, type RawIssueDetailCols } from './detail';
 import { projectArg } from './projects';
 
 const LIST_DEFAULT = 25;
@@ -56,26 +56,30 @@ export const searchIssuesTool = defineTool({
   invoking: 'Searching issues…',
   invoked: 'Searched issues',
   async run({ query, project: ref, include_archived, limit }, { userId }) {
-    // The reachable projects (membership + D8, from ./access.ts) go into the
-    // query itself, so blocked workspaces can't take up the 50 result slots.
-    let projects: McpProject[];
+    const cap = limit ?? LIST_DEFAULT;
+    let projectId: string | undefined;
+    let singleRef: { id: string; key: string; name: string } | null = null;
     if (ref) {
       const access = await mcpProject(userId, ref, 'read');
       if (!access.ok) return toolError(access.error);
-      projects = [access.project];
-    } else {
-      projects = await mcpProjects(userId);
+      projectId = access.project.id;
+      singleRef = projectRef(access.project);
     }
-    const reachable = new Map(projects.map((p) => [p.id, projectRef(p)]));
     const results = await searchIssues(userId, query, {
-      projectIds: [...reachable.keys()],
+      projectId,
       includeArchived: include_archived === true,
-      limit: limit ?? LIST_DEFAULT,
+      limit: cap,
+      requireAiConnectors: !projectId,
     });
     const issues: IssueSummary[] = results
-      .filter((r) => reachable.has(r.issue.projectId))
-      .slice(0, limit ?? LIST_DEFAULT)
-      .map((r) => summarizeIssue(r.issue, reachable.get(r.issue.projectId)!, r.snippet ? unmark(r.snippet.text) : null));
+      .slice(0, cap)
+      .map((r) =>
+        summarizeIssue(
+          r.issue,
+          singleRef ?? { id: r.issue.projectId, key: r.issue.key.split('-')[0], name: r.projectName ?? r.issue.key.split('-')[0] },
+          r.snippet ? unmark(r.snippet.text) : null,
+        ),
+      );
     const view: IssueListView = { view: 'issue-list', title: `Search: ${query}`, issues, nextCursor: null };
     return toolResult(issueListMarkdown(`Results for "${query}"`, issues, null), view);
   },
@@ -246,9 +250,9 @@ export const getIssueTool = defineTool({
   invoking: 'Opening the issue…',
   invoked: 'Opened the issue',
   async run({ key, comments }, { userId }) {
-    const found = await mcpIssue(userId, key, 'read');
+    const found = await mcpIssueWithDetail(userId, key, 'read', issueDetailColumns(comments ?? COMMENTS_DEFAULT));
     if (!found.ok) return toolError(found.error);
-    const detail = await issueDetail(found.issue, found.project, userId, comments ?? COMMENTS_DEFAULT);
+    const detail = buildIssueDetail(found.issue, found.project, userId, found.extra as unknown as RawIssueDetailCols);
     const view: IssueDetailView = { view: 'issue-detail', issue: detail };
     return toolResult(issueDetailMarkdown(detail), view);
   },

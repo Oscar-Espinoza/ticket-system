@@ -3,13 +3,12 @@
 // read within the issue's own project (listIssueRelations only returns
 // relations inside it), which ./access.ts already cleared.
 
-import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { comments as commentsTable, cycles, epics, issueRelations, tickets, users, workflowStates } from '@/db/schema';
 import type { IssueRow } from '@/lib/issue-model';
 import { formatIssueKey } from '@/lib/tickets';
-import type { TimelineComment } from '@/lib/timeline';
 import type { McpProject } from '../access';
 import type { IssueDetail } from '../contracts';
 import {
@@ -30,48 +29,141 @@ export const COMMENTS_DEFAULT = 5;
 export const COMMENTS_MAX = 20;
 const SUB_ISSUES_MAX = 50;
 
-async function loadRecentComments(
-  projectId: string,
-  ticketId: string,
-  limit: number,
-): Promise<{ comments: TimelineComment[]; total: number }> {
-  if (limit <= 0) {
-    const [row] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(commentsTable)
-      .innerJoin(tickets, eq(tickets.id, commentsTable.ticketId))
-      .where(and(eq(commentsTable.ticketId, ticketId), eq(tickets.projectId, projectId)));
-    return { comments: [], total: row?.total ?? 0 };
-  }
-  const rows = await db
-    .select({
-      id: commentsTable.id,
-      parentId: commentsTable.parentId,
-      body: commentsTable.body,
-      createdAt: commentsTable.createdAt,
-      editedAt: commentsTable.editedAt,
-      authorId: users.id,
-      authorName: users.name,
-      authorImage: users.image,
-      total: sql<number>`count(*) over()::int`,
-    })
-    .from(commentsTable)
-    .innerJoin(tickets, eq(tickets.id, commentsTable.ticketId))
-    .leftJoin(users, eq(users.id, commentsTable.authorId))
-    .where(and(eq(commentsTable.ticketId, ticketId), eq(tickets.projectId, projectId)))
-    .orderBy(desc(commentsTable.createdAt), desc(commentsTable.id))
-    .limit(limit);
-  const total = rows[0]?.total ?? 0;
-  const list: TimelineComment[] = rows.reverse().map((row) => ({
-    id: row.id,
-    parentId: row.parentId,
-    body: row.body,
-    createdAt: row.createdAt,
-    editedAt: row.editedAt,
-    author: row.authorId && row.authorName !== null ? { id: row.authorId, name: row.authorName, image: row.authorImage } : null,
-    reactions: [],
-  }));
-  return { comments: list, total };
+type RawComment = {
+  id: string;
+  parentId: string | null;
+  body: string;
+  createdAt: string | Date;
+  editedAt: string | Date | null;
+  authorId: string | null;
+  authorName: string | null;
+  authorImage: string | null;
+};
+
+type RawRelation = {
+  sourceTicketId: string;
+  type: 'blocks' | 'duplicate' | 'related';
+  otherId: string;
+  otherNumber: number;
+  otherTitle: string;
+  stateId: string;
+  stateName: string;
+  stateType: string;
+  stateColor: string;
+};
+
+type RawSubIssue = {
+  id: string;
+  number: number;
+  title: string;
+  stateId: string;
+  stateName: string;
+  stateType: string;
+  stateColor: string;
+};
+
+type RawParent = { id: string; number: number; title: string; deletedAt: string | Date | null } | null;
+type RawCycle = { id: string; number: number; name: string | null } | null;
+type RawEpic = { id: string; name: string } | null;
+
+export interface RawIssueDetailCols {
+  commentCount: number;
+  comments: RawComment[];
+  relations: RawRelation[];
+  subIssues: RawSubIssue[];
+  parent: RawParent;
+  cycle: RawCycle;
+  epic: RawEpic;
+}
+
+/**
+ * Scalar JSON subqueries over `tickets` that load all issue-detail data in the
+ * same SQL query as the ticket itself (used by both `issueDetail` and `get_issue`).
+ */
+export function issueDetailColumns(commentLimit: number) {
+  const safeLimit = Math.max(0, Math.min(COMMENTS_MAX, Math.trunc(commentLimit)));
+  return {
+    commentCount: sql<number>`(select count(*)::int from ${commentsTable} c where c.ticket_id = "ticket"."id")`,
+    comments: sql<RawComment[]>`coalesce((
+      select json_agg(row_to_json(x)) from (
+        select
+          c.id as id,
+          c.parent_id as "parentId",
+          c.body as body,
+          c.created_at as "createdAt",
+          c.edited_at as "editedAt",
+          u.id as "authorId",
+          u.name as "authorName",
+          u.image as "authorImage"
+        from ${commentsTable} c
+        left join ${users} u on u.id = c.author_id
+        where c.ticket_id = "ticket"."id"
+        order by c.created_at desc, c.id desc
+        limit ${safeLimit}
+      ) x
+    ), '[]'::json)`,
+    relations: sql<RawRelation[]>`coalesce((
+      select json_agg(row_to_json(x)) from (
+        select
+          ir.ticket_id as "sourceTicketId",
+          ir.type as type,
+          other_t.id as "otherId",
+          other_t.ticket_number as "otherNumber",
+          other_t.title as "otherTitle",
+          other_ws.id as "stateId",
+          other_ws.name as "stateName",
+          other_ws.type as "stateType",
+          other_ws.color as "stateColor"
+        from ${issueRelations} ir
+        inner join ${tickets} other_t on other_t.id = case
+          when ir.ticket_id = "ticket"."id" then ir.related_ticket_id
+          else ir.ticket_id
+        end
+          and other_t.project_id = "ticket"."project_id"
+          and other_t.deleted_at is null
+        inner join ${workflowStates} other_ws on other_ws.id = other_t.state_id
+        where ir.ticket_id = "ticket"."id" or ir.related_ticket_id = "ticket"."id"
+        order by ir.created_at
+      ) x
+    ), '[]'::json)`,
+    subIssues: sql<RawSubIssue[]>`coalesce((
+      select json_agg(row_to_json(x)) from (
+        select
+          sub_t.id as id,
+          sub_t.ticket_number as number,
+          sub_t.title as title,
+          sub_ws.id as "stateId",
+          sub_ws.name as "stateName",
+          sub_ws.type as "stateType",
+          sub_ws.color as "stateColor"
+        from ${tickets} sub_t
+        inner join ${workflowStates} sub_ws on sub_ws.id = sub_t.state_id
+        where sub_t.project_id = "ticket"."project_id"
+          and sub_t.parent_id = "ticket"."id"
+          and sub_t.deleted_at is null
+        order by sub_t.ticket_number asc
+        limit ${SUB_ISSUES_MAX}
+      ) x
+    ), '[]'::json)`,
+    parent: sql<RawParent>`case when "ticket"."parent_id" is null then null else (
+      select json_build_object('id', p_t.id, 'number', p_t.ticket_number, 'title', p_t.title, 'deletedAt', p_t.deleted_at)
+      from ${tickets} p_t
+      where p_t.id = "ticket"."parent_id" and p_t.project_id = "ticket"."project_id"
+      limit 1
+    ) end`,
+    cycle: sql<RawCycle>`case when "ticket"."cycle_id" is null then null else (
+      select json_build_object('id', cy.id, 'number', cy.number, 'name', cy.name)
+      from ${cycles} cy
+      where cy.id = "ticket"."cycle_id" and cy.project_id = "ticket"."project_id"
+      limit 1
+    ) end`,
+    epic: sql<RawEpic>`case when "ticket"."epic_id" is null then null else (
+      select json_build_object('id', ep.id, 'name', ep.name)
+      from ${epics} ep
+      where ep.id = "ticket"."epic_id" and ep.project_id = "ticket"."project_id"
+      limit 1
+    ) end`,
+  };
 }
 
 function relationKind(type: 'blocks' | 'duplicate' | 'related', isSource: boolean) {
@@ -80,87 +172,23 @@ function relationKind(type: 'blocks' | 'duplicate' | 'related', isSource: boolea
   return 'related' as const;
 }
 
-export async function issueDetail(
+export function buildIssueDetail(
   issue: IssueRow,
   project: McpProject,
   viewerId: string,
-  commentLimit = COMMENTS_DEFAULT,
-): Promise<IssueDetail> {
-  const [recentComments, relationRows, subIssueRows, parentRows, cycleRow, epicRow] = await Promise.all([
-    loadRecentComments(issue.projectId, issue.id, commentLimit),
-    db
-      .select({
-        sourceTicketId: issueRelations.ticketId,
-        type: issueRelations.type,
-        otherId: tickets.id,
-        otherNumber: tickets.ticketNumber,
-        otherTitle: tickets.title,
-        stateId: workflowStates.id,
-        stateName: workflowStates.name,
-        stateType: workflowStates.type,
-        stateColor: workflowStates.color,
-      })
-      .from(issueRelations)
-      .innerJoin(
-        tickets,
-        and(
-          eq(
-            tickets.id,
-            sql`case when ${issueRelations.ticketId} = ${issue.id} then ${issueRelations.relatedTicketId} else ${issueRelations.ticketId} end`,
-          ),
-          eq(tickets.projectId, issue.projectId),
-          isNull(tickets.deletedAt),
-        ),
-      )
-      .innerJoin(workflowStates, eq(workflowStates.id, tickets.stateId))
-      .where(or(eq(issueRelations.ticketId, issue.id), eq(issueRelations.relatedTicketId, issue.id)))
-      .orderBy(issueRelations.createdAt),
-    db
-      .select({
-        id: tickets.id,
-        number: tickets.ticketNumber,
-        title: tickets.title,
-        stateId: workflowStates.id,
-        stateName: workflowStates.name,
-        stateType: workflowStates.type,
-        stateColor: workflowStates.color,
-      })
-      .from(tickets)
-      .innerJoin(workflowStates, eq(workflowStates.id, tickets.stateId))
-      .where(and(eq(tickets.projectId, issue.projectId), eq(tickets.parentId, issue.id), isNull(tickets.deletedAt)))
-      .orderBy(asc(tickets.ticketNumber))
-      .limit(SUB_ISSUES_MAX),
-    issue.parentId
-      ? db
-          .select({ id: tickets.id, number: tickets.ticketNumber, title: tickets.title, deletedAt: tickets.deletedAt })
-          .from(tickets)
-          .where(and(eq(tickets.projectId, issue.projectId), eq(tickets.id, issue.parentId)))
-          .limit(1)
-      : [],
-    issue.cycleId
-      ? db
-          .select({ id: cycles.id, number: cycles.number, name: cycles.name })
-          .from(cycles)
-          .where(and(eq(cycles.id, issue.cycleId), eq(cycles.projectId, issue.projectId)))
-          .limit(1)
-      : [],
-    issue.epicId
-      ? db
-          .select({ id: epics.id, name: epics.name })
-          .from(epics)
-          .where(and(eq(epics.id, issue.epicId), eq(epics.projectId, issue.projectId)))
-          .limit(1)
-      : [],
-  ]);
-
-  const parent = parentRows[0] ?? null;
+  raw: RawIssueDetailCols,
+): IssueDetail {
+  const commentRows = (Array.isArray(raw.comments) ? raw.comments : []).slice().reverse();
+  const subIssueRows = Array.isArray(raw.subIssues) ? raw.subIssues : [];
+  const relationRows = Array.isArray(raw.relations) ? raw.relations : [];
+  const parent = raw.parent ?? null;
   return {
     ...summarizeIssue(issue, projectRef(project)),
     viewerId,
     description: descriptionText(issue.description),
     creator: issue.creator ? userRef(issue.creator) : null,
-    cycle: cycleRow[0] ?? null,
-    epic: epicRow[0] ?? null,
+    cycle: raw.cycle ?? null,
+    epic: raw.epic ?? null,
     parent: parent && !parent.deletedAt ? { id: parent.id, key: formatIssueKey(project.key, parent.number), title: parent.title } : null,
     subIssues: subIssueRows.map((row) => ({
       id: row.id,
@@ -177,12 +205,41 @@ export async function issueDetail(
         state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType, color: row.stateColor }),
       },
     })),
-    comments: recentComments.comments.map(commentView),
-    commentCount: recentComments.total,
+    comments: commentRows.map((row) =>
+      commentView({
+        id: row.id,
+        parentId: row.parentId,
+        body: row.body,
+        createdAt: row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+        editedAt: row.editedAt ? (row.editedAt instanceof Date ? row.editedAt : new Date(row.editedAt)) : null,
+        author: row.authorId && row.authorName !== null ? { id: row.authorId, name: row.authorName, image: row.authorImage } : null,
+        reactions: [],
+      }),
+    ),
+    commentCount: Number(raw.commentCount ?? 0),
     archivedAt: issue.archivedAt?.toISOString() ?? null,
     deletedAt: issue.deletedAt?.toISOString() ?? null,
     createdAt: issue.createdAt.toISOString(),
   };
+}
+
+export async function issueDetail(
+  issue: IssueRow,
+  project: McpProject,
+  viewerId: string,
+  commentLimit = COMMENTS_DEFAULT,
+): Promise<IssueDetail> {
+  const [raw] = await db
+    .select(issueDetailColumns(commentLimit))
+    .from(tickets)
+    .where(and(eq(tickets.id, issue.id), eq(tickets.projectId, issue.projectId)))
+    .limit(1);
+  return buildIssueDetail(
+    issue,
+    project,
+    viewerId,
+    raw ?? { commentCount: 0, comments: [], relations: [], subIssues: [], parent: null, cycle: null, epic: null },
+  );
 }
 
 const RELATION_TEXT: Record<string, string> = {
