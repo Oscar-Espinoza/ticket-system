@@ -175,7 +175,7 @@ jobs:
             ${{ runner.os }}-ci-test-i18n-v1-
             ${{ runner.os }}-ci-caches-v2-
 
-      - name: Prepare, migrate & boot Neon proxy (parallel)
+      - name: Prepare & migrate database
         run: |
           set -euo pipefail
           npx svelte-kit sync &
@@ -186,32 +186,36 @@ jobs:
           mcp_pid=$!
           node scripts/migrate.mjs &
           mig_pid=$!
-          (
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
-            docker run -d --name neon-proxy --network host \
-              -e PG_CONNECTION_STRING="$DATABASE_URL" \
-              ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
-          ) &
-          proxy_pid=$!
-          wait "$sync_pid" "$i18n_pid" "$mcp_pid" "$mig_pid" "$proxy_pid"
+          wait "$sync_pid" "$i18n_pid" "$mcp_pid" "$mig_pid"
 
       - name: Run pg test suite & Neon driver smoke tests
         env:
           NEON_PROXY_HOST: localhost:4444
         run: |
           set -euo pipefail
+          # Pull and start Neon proxy in parallel with the pg vitest run.
+          (
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
+            docker run -d --name neon-proxy --network host \
+              -e PG_CONNECTION_STRING="$DATABASE_URL" \
+              ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
+            for i in $(seq 1 60); do
+              if curl -s -o /dev/null "http://localhost:4444/"; then exit 0; fi
+              sleep 0.5
+            done
+            docker logs neon-proxy || true
+            echo "::error::the Neon proxy did not start"
+            exit 1
+          ) >"$RUNNER_TEMP/neon-proxy.log" 2>&1 &
+          proxy_pid=$!
+
           t_pg=$(date +%s)
           LOCAL_DB_TESTS=1 npx vitest run --testTimeout 15000 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-pg.json"
           node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-pg.json"
           echo "✓ pg vitest ($(( $(date +%s) - t_pg ))s)"
 
-          for i in $(seq 1 60); do
-            if curl -s -o /dev/null "http://localhost:4444/"; then break; fi
-            sleep 0.5
-          done
-          if ! curl -s -o /dev/null "http://localhost:4444/"; then
-            docker logs neon-proxy || true
-            echo "::error::the Neon proxy did not start"
+          if ! wait "$proxy_pid"; then
+            cat "$RUNNER_TEMP/neon-proxy.log"
             exit 1
           fi
 
