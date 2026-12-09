@@ -159,6 +159,7 @@
 </script>
 
 <script lang="ts">
+  import type { Component } from 'svelte';
   import ImageIcon from '@lucide/svelte/icons/image';
 
   import { useOptionalProjectData } from '@/lib/components/project/project-data.svelte';
@@ -166,7 +167,7 @@
   import { cn } from '@/lib/utils';
   import { useRichEditorContext } from './context.svelte';
   import RawEditor from './raw-editor.svelte';
-  import RichEditor from './rich-editor.svelte';
+  import type { RichEditorHandle, RichEditorProps } from './rich-editor.svelte';
   import ToolbarButton from './toolbar-button.svelte';
 
   let {
@@ -223,11 +224,25 @@
   let lossy = $state(false);
   const mode = $derived<Mode>(rawAllowed && (lossy || preferred === 'markdown') ? 'markdown' : 'rich');
 
-  let rich = $state<ReturnType<typeof RichEditor>>();
+  // Load Tiptap/ProseMirror on the client only so SSR & initial page JS don't
+  // ship the ~500 kB rich editor bundle before hydration.
+  let RichEditorComp = $state.raw<Component<RichEditorProps, RichEditorHandle> | null>(null);
+  let rich = $state<RichEditorHandle>();
   let raw = $state<ReturnType<typeof RawEditor>>();
   let editor = $state.raw<Editor | null>(null);
   let link = $state<string | null>(null);
   let linkInput = $state<HTMLInputElement>();
+
+  $effect(() => {
+    if (mode !== 'rich' || RichEditorComp) return;
+    let cancelled = false;
+    void import('./rich-editor.svelte').then((mod) => {
+      if (!cancelled) RichEditorComp = mod.default as unknown as Component<RichEditorProps, RichEditorHandle>;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
 
   function handleEditor(instance: Editor | null) {
     editor = instance;
@@ -334,8 +349,8 @@
   )}
   onfocusout={onContainerFocusOut}
 >
-  {#if mode === 'rich'}
-    <RichEditor
+  {#if mode === 'rich' && RichEditorComp}
+    <RichEditorComp
       bind:this={rich}
       {value}
       {onChange}
@@ -356,6 +371,21 @@
       {extensions}
       {history}
       {controlled}
+      class={textareaClassName}
+      aria-label={ariaLabel}
+    />
+  {:else if mode === 'rich'}
+    <RawEditor
+      bind:this={raw}
+      {value}
+      {onChange}
+      {onSubmit}
+      {onCancel}
+      {placeholder}
+      {autoFocus}
+      {disabled}
+      {maxLength}
+      members={candidates}
       class={textareaClassName}
       aria-label={ariaLabel}
     />

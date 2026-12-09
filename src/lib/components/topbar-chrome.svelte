@@ -44,9 +44,6 @@
     hasIssueCreator,
     subscribeIssueCreator,
   } from '@/lib/components/productivity/new-issue-bus.svelte';
-  import CommandPalette from '@/lib/components/command-palette/command-palette.svelte';
-  import CreateProjectDialog from '@/lib/components/create-project-dialog.svelte';
-  import HotkeyOverlay from '@/lib/components/hotkey-overlay.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { isAppHydrated, markAppHydrated } from '@/lib/svelte/hydration';
@@ -278,6 +275,18 @@
 -->
 <span aria-hidden="true"></span>
 
-<CommandPalette open={paletteOpen} onOpenChange={handlePaletteOpenChange} {commands} />
-<HotkeyOverlay open={overlayOpen} onOpenChange={(next) => (overlayOpen = next)} />
-<CreateProjectDialog open={createOpen} onOpenChange={(next) => (createOpen = next)} hideTrigger />
+{#if paletteOpen}
+  {#await import('@/lib/components/command-palette/command-palette.svelte') then { default: CommandPalette }}
+    <CommandPalette open={paletteOpen} onOpenChange={handlePaletteOpenChange} {commands} />
+  {/await}
+{/if}
+{#if overlayOpen}
+  {#await import('@/lib/components/hotkey-overlay.svelte') then { default: HotkeyOverlay }}
+    <HotkeyOverlay open={overlayOpen} onOpenChange={(next) => (overlayOpen = next)} />
+  {/await}
+{/if}
+{#if createOpen}
+  {#await import('@/lib/components/create-project-dialog.svelte') then { default: CreateProjectDialog }}
+    <CreateProjectDialog open={createOpen} onOpenChange={(next) => (createOpen = next)} hideTrigger />
+  {/await}
+{/if}

@@ -12,12 +12,11 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { announceDescriptionMentions } from '@/lib/actions/comments';
-  import { Markdown, MarkdownEditor } from '@/lib/components/editor';
+  import Markdown from '@/lib/components/editor/markdown.svelte';
   import { isPendingIssue, type IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import type { IssueRow } from '@/lib/issue-model';
   import { newMentionIds } from '@/lib/mentions';
   import { useDraft } from './use-draft.svelte';
-  import CollaborativeDescription from './collaborative-description.svelte';
 
   let {
     issue,
@@ -94,28 +93,32 @@
 {#if editing && !readOnly}
   {#if singleUser !== issue.id && !isPendingIssue(issue)}
     {#key issue.id}
-      <CollaborativeDescription
-        {issue}
-        {saved}
-        onSave={commitCollab}
-        onClose={close}
-        onUnavailable={() => (singleUser = issue.id)}
-      />
+      {#await import('./collaborative-description.svelte') then { default: CollaborativeDescription }}
+        <CollaborativeDescription
+          {issue}
+          {saved}
+          onSave={commitCollab}
+          onClose={close}
+          onUnavailable={() => (singleUser = issue.id)}
+        />
+      {/await}
     {/key}
   {:else}
-    <MarkdownEditor
-      aria-label={m.common_description()}
-      value={draft.current}
-      onChange={(value: string) => (draft.current = value)}
-      onSubmit={finish}
-      onCancel={finish}
-      onBlur={finish}
-      placeholder={m.issues_description_placeholder_commands()}
-      autoFocus
-      projectId={issue.projectId}
-      ticketId={isPendingIssue(issue) ? undefined : issue.id}
-      textareaClassName="min-h-32"
-    />
+    {#await import('@/lib/components/editor/markdown-editor.svelte') then { default: MarkdownEditor }}
+      <MarkdownEditor
+        aria-label={m.common_description()}
+        value={draft.current}
+        onChange={(value: string) => (draft.current = value)}
+        onSubmit={finish}
+        onCancel={finish}
+        onBlur={finish}
+        placeholder={m.issues_description_placeholder_commands()}
+        autoFocus
+        projectId={issue.projectId}
+        ticketId={isPendingIssue(issue) ? undefined : issue.id}
+        textareaClassName="min-h-32"
+      />
+    {/await}
   {/if}
 {:else if !saved}
   {#if readOnly}

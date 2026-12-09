@@ -17,7 +17,6 @@
     type TriageActionResult,
   } from '@/lib/actions/triage';
   import { actionErrorText } from '@/lib/action-errors';
-  import IssueDetailPane from '@/lib/components/issue-detail/issue-detail-pane.svelte';
   import { useIsDesktop } from '@/lib/components/issue-detail/use-is-desktop.svelte';
   import LabelChips from '@/lib/components/issues/label-chips.svelte';
   import { relativeTime } from '@/lib/relative-time';
@@ -255,14 +254,16 @@
       </ul>
       {#if selected}
         {@const current = selected}
-        <IssueDetailPane
-          issue={current}
-          {mutations}
-          onClose={() => {
-            selectedId = null;
-            if (desktop) focusRow(current.id);
-          }}
-        />
+        {#await import('@/lib/components/issue-detail/issue-detail-pane.svelte') then { default: IssueDetailPane }}
+          <IssueDetailPane
+            issue={current}
+            {mutations}
+            onClose={() => {
+              selectedId = null;
+              if (desktop) focusRow(current.id);
+            }}
+          />
+        {/await}
       {/if}
     </div>
 

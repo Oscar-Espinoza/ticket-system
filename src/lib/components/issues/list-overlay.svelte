@@ -7,7 +7,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { issueRowIdAt } from '@/lib/components/issues/issue-dom';
-  import IssuePeek from '@/lib/components/navigation/issue-peek.svelte';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import type { IssueRow } from '@/lib/issue-model';
 
@@ -40,11 +39,15 @@
   );
 </script>
 
-<IssuePeek
-  issue={peeked}
-  onClose={() => (peekId = null)}
-  onOpen={(issue: IssueRow) => {
-    peekId = null;
-    onOpen(issue);
-  }}
-/>
+{#if peeked}
+  {#await import('@/lib/components/navigation/issue-peek.svelte') then { default: IssuePeek }}
+    <IssuePeek
+      issue={peeked}
+      onClose={() => (peekId = null)}
+      onOpen={(issue: IssueRow) => {
+        peekId = null;
+        onOpen(issue);
+      }}
+    />
+  {/await}
+{/if}

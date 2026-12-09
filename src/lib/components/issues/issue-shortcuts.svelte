@@ -10,7 +10,7 @@
   import { toast } from 'svelte-sonner';
 
   import { getDraft } from '@/lib/actions/drafts';
-  import NewIssueDialog from '@/lib/components/issues/new-issue-dialog.svelte';
+  import LazyNewIssueDialog from '@/lib/components/issues/lazy-new-issue-dialog.svelte';
   import { ISSUE_ITEM, focusedIssueId, focusedIssueRowId, issueIdOf } from '@/lib/components/issues/issue-dom';
   import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import {
@@ -376,36 +376,38 @@
   onClose={() => (command = null)}
 />
 
-<AlertDialog
-  open={trashIssue !== null}
-  onOpenChange={(next: boolean) => {
-    if (!next) trashId = null;
-  }}
->
-  <AlertDialogContent size="sm">
-    <AlertDialogHeader>
-      <AlertDialogTitle>{m.issues_trash_confirm_one({ key: trashIssue?.key ?? '' })}</AlertDialogTitle>
-      <AlertDialogDescription>
-        {m.issues_trash_restore_one({ title: trashIssue?.title ?? '' })}
-      </AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-      <AlertDialogAction
-        variant="destructive"
-        onclick={() => {
-          if (trashIssue) mutations.remove(trashIssue);
-          trashId = null;
-        }}
-      >
-        {m.issues_move_to_trash()}
-      </AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>
+{#if trashIssue !== null}
+  <AlertDialog
+    open
+    onOpenChange={(next: boolean) => {
+      if (!next) trashId = null;
+    }}
+  >
+    <AlertDialogContent size="sm">
+      <AlertDialogHeader>
+        <AlertDialogTitle>{m.issues_trash_confirm_one({ key: trashIssue?.key ?? '' })}</AlertDialogTitle>
+        <AlertDialogDescription>
+          {m.issues_trash_restore_one({ title: trashIssue?.title ?? '' })}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
+        <AlertDialogAction
+          variant="destructive"
+          onclick={() => {
+            if (trashIssue) mutations.remove(trashIssue);
+            trashId = null;
+          }}
+        >
+          {m.issues_move_to_trash()}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+{/if}
 
 {#if canWrite.current}
-  <NewIssueDialog
+  <LazyNewIssueDialog
     fallback
     open={createOpen}
     onOpenChange={(next) => (createOpen = next)}

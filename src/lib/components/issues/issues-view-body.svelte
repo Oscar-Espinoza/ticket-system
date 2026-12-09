@@ -6,7 +6,6 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
   import SearchXIcon from '@lucide/svelte/icons/search-x';
 
-  import IssueDetailPane from '@/lib/components/issue-detail/issue-detail-pane.svelte';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
@@ -35,11 +34,11 @@
   import IssueSelectionProvider from './issue-selection-provider.svelte';
   import type { IssuesViewProps } from './issues-view.svelte';
   import IssueViewHost from './issue-view-host.svelte';
-  import NewIssueDialog from './new-issue-dialog.svelte';
-  import BulkBar from './bulk-bar.svelte';
+  import LazyNewIssueDialog from './lazy-new-issue-dialog.svelte';
   import IssueShortcuts from './issue-shortcuts.svelte';
   import ListOverlay from './list-overlay.svelte';
   import ToolbarExtra from './toolbar-extra.svelte';
+  import { useHasSelection } from './selection.svelte';
   import { isPendingIssue, useIssueMutations } from './use-issue-mutations.svelte';
   import ViewSwitcher from './view-switcher.svelte';
   import { ISSUE_VIEWS, preloadViews } from './views';
@@ -179,6 +178,15 @@
 
 {#snippet listTodoIcon()}<ListTodoIcon />{/snippet}
 
+{#snippet bulkBar()}
+  {@const anySelected = useHasSelection()}
+  {#if anySelected.current}
+    {#await import('./bulk-bar.svelte') then { default: BulkBar }}
+      <BulkBar issues={listed} {mutations} />
+    {/await}
+  {/if}
+{/snippet}
+
 {#snippet newIssueAction()}
   <Button size="sm" onclick={() => openCreate()}>
     <PlusIcon />
@@ -266,15 +274,17 @@
           {/snippet}
         </IssueContextMenu>
         {#if selected}
-          <IssueDetailPane issue={selected} {mutations} onClose={closeIssue} />
+          {#await import('@/lib/components/issue-detail/issue-detail-pane.svelte') then { default: IssueDetailPane }}
+            <IssueDetailPane issue={selected} {mutations} onClose={closeIssue} />
+          {/await}
         {/if}
       </div>
 
       <IssueShortcuts issues={listed} {mutations} selectedIssue={selected} />
       <ListOverlay issues={listed} onOpen={selectIssue} />
-      <BulkBar issues={listed} {mutations} />
+      {@render bulkBar()}
 
-      <NewIssueDialog
+      <LazyNewIssueDialog
         open={create.open}
         defaults={create.defaults}
         onOpenChange={(open) => (create = { ...create, open })}
