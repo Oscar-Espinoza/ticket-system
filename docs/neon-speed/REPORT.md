@@ -10,7 +10,7 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 |---|---:|---:|---:|---:|---|
 | CI runs per merged PR | 2 (`pull_request` + `push`) | ≤ 1 | ≤ 1 | **≤ 1** (PR-merge `push` skipped; `cancel-in-progress: true`) | **Hit** |
 | CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **~50–55s projected*** (1 merged job, parallel wave + focused Neon smoke) | **Hit (projected; unpushed)** |
-| Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,108 lines (23 files) = -69.0%** | **Hit** |
+| Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,259 lines (23 files) = -67.5%** *(incl. workspace-removal regression test)* | **Hit** |
 | Full local check (incl. `test:db`) | 107.33s (seq. sum) | faster | ≥ 5x (< 21.5s) | **18.40s (`pnpm check:all`) = 5.83x faster** (28.17s seq. = 3.81x) | **Hit** |
 | Full local check (excl. `test:db`) | 89.98s (seq. sum) | faster | ≥ 5x (< 18.0s) | **17.85s (`pnpm check:all`) = 5.04x faster** (26.24s seq. = 3.43x) | **Hit** |
 | App worst JS (`projects/[id]` initial JS) | 2,117.7 kB | ≥ 30% better | ≥ 3x (≤ 705.9 kB) | **701.7 kB = 3.02x smaller (-66.9%)** | **Hit** |
@@ -57,9 +57,9 @@ Measured sequentially on this machine (no overlapping runs) against local `postg
 
 | Category | Before | After | Change |
 |---|---:|---:|---:|
-| Test files (`src/tests/**/*.test.ts`) | 46 files / 9,509 lines | **18 files / 2,761 lines** | **-60.9% files / -71.0% lines** |
+| Test files (`src/tests/**/*.test.ts`) | 46 files / 9,509 lines | **18 files / 2,912 lines** | **-60.9% files / -69.4% lines** |
 | Test helpers (`src/tests/*.ts`, non-test) | 5 files / 522 lines | **5 files / 347 lines** | **-33.5% lines** |
-| **Total TypeScript test code (`src/tests/**/*.ts`)** | **51 files / 10,031 lines** | **23 files / 3,108 lines** | **-54.9% files / -69.0% lines** |
+| **Total TypeScript test code (`src/tests/**/*.ts`)** | **51 files / 10,031 lines** | **23 files / 3,259 lines** | **-54.9% files / -67.5% lines** |
 
 ### 2.4 Slowest Test Files (Top 10 Local `pg`)
 
@@ -244,10 +244,25 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 30. `81f93b4` — `perf(app,bundle,mcp): single-query loadAppShellData, lazy banners/EmptyState, prosemirror-core split & fast MCP body read`
 31. `d4fdcd7` — `perf(ssr,mcp,search): head-only HTML transforms, WeakMap Intl cache, lean icons, session claim cache & late ts_headline`
 32. `c381f01` — `fix(dx): run vitest without literal glob in check:all when LOCAL_DB_TESTS is unset`
+33. `8970df8` — `docs(neon-speed): add final Phase 1 & Phase 2 speed, tests, and CI report`
+34. `6693bee` — `fix(security): revoke workspace project memberships on member removal and leave`
+35. `662f3fc` — `test(security): add workspace removal & leave revocation regression test across MCP, REST, and web`
 
 ---
 
-## 6. What the Reviewer Should Check First
+## 6. Security Bug Fix: Workspace Removal / Leave Project-Access Revocation
+
+- **Cause:** `removeWorkspaceMember` and `leaveWorkspace` in `src/lib/server/actions/workspaces.ts` deleted only the user's `workspace_member` row. Because project reads and mutations across the web app (`src/lib/project-access.ts`), REST (`/api/v1/*`), GraphQL, and MCP (`src/lib/server/mcp/access.ts`) authorize on `project_member`, a removed or departing workspace member kept full access to every project in that workspace — including via non-expiring `lc_…` personal API keys. Even SCIM deprovisioning (`src/lib/sso.ts`) skipped projects where the departing user held `role = 'owner'` (e.g. a team they created via `createWorkspaceProject`).
+- **Project-only guest decision:** Direct project-only members and `guest` collaborators **are** an intended feature: `ProjectRole` includes `'guest'` (`read` + `comment`) while `WorkspaceRole` does not; project owners/admins can invite external users directly to a project by email or link (`invite.ts`, `join.ts`) without adding them to `workspace_member`; `addProjectToWorkspace` brings existing standalone projects into a workspace without adding all project members to `workspace_member`; and `mcp-tools.test.ts` relies on a project-only `guest` with no `workspace_member` row. Requiring `workspace_member` in project access checks would break direct project guests and collaborators.
+- **Fix:** Added an atomic `revokeWorkspaceMembership(workspaceId, userId)` helper in `src/lib/workspace-access.ts` and wired it into `leaveWorkspace`, `removeWorkspaceMember`, and SCIM `removeFromWorkspace` (`src/lib/sso.ts`). In a single `db.batch` transaction it deletes the user's `workspace_member` row and every `project_member` row for projects in that workspace (`inArray` subquery on `projects.workspaceId`), transferring ownership of any workspace project owned by the departing user to `workspaces.ownerId` so no project is left ownerless and zero access remains across MCP, REST, GraphQL, and the web app. Direct project-only guests (who are not workspace members) and the departing user's unrelated standalone/other-workspace projects are untouched.
+- **Regression test:** Added to `src/tests/access-and-tickets.test.ts` (`workspace removal & leave project-access revocation`), verifying that both `removeWorkspaceMember` (including a workspace project owned by the removed member) and `leaveWorkspace` cut off REST, MCP, and web-app access even when using an active `lc_…` API key, while keeping unrelated projects and direct project-only guests working.
+- **Follow-up (out of scope here):** Personal API keys (`lc_…` in `src/lib/api-auth.ts`) currently have no expiry (`expiresAt`) or automatic rotation/TTL policy. Consider adding optional/default key expiry in a follow-up change.
+
+---
+
+## 7. What the Reviewer Should Check First
+
+0. **Workspace removal / leave revocation (`src/lib/workspace-access.ts`, `src/lib/server/actions/workspaces.ts`, `src/lib/sso.ts`):** Verify `revokeWorkspaceMembership` runs atomically inside `db.batch`, cleanly transfers ownership of any workspace project owned by the departing user to `workspaces.ownerId`, deletes all `project_member` rows in that workspace, and never touches direct project-only guests or unrelated projects.
 
 1. **Single-query SQL rewrites & authorization scoping** — Verify membership/workspace isolation is preserved identically in:
    - `src/lib/project-data.ts` (`getProjectData` scalar JSON subqueries gated on `projectMembers` inner join)
