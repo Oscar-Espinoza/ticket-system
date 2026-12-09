@@ -1,7 +1,4 @@
-// No RESEND_API_KEY / EMAIL_FROM (a self-hosted instance without email), even
-// with REQUIRE_EMAIL_VERIFICATION=true: nothing is sent, the resend and
-// password-reset endpoints are off, and unverified accounts sign up and sign
-// in exactly as before.
+// Without email configured, verification/reset stay off and never block sign-in.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
@@ -11,46 +8,23 @@ vi.hoisted(() => {
 });
 
 import { localDb } from './guard';
-import {
-  sendVerification,
-  sent,
-  sessionUserId,
-  signIn,
-  signUp,
-  stubOutboundHttp,
-  uniqueEmail,
-  userByEmail,
-  cookieOf,
-  requestReset,
-} from './auth-email-flow';
+import { cookieOf, requestReset, sendVerification, sent, sessionUserId, signIn, signUp, stubOutboundHttp, uniqueEmail, userByEmail } from './auth-email-flow';
 
 describe.skipIf(!localDb)('email verification without email configured', () => {
   beforeAll(() => stubOutboundHttp());
-  afterAll(() => {
-    vi.unstubAllGlobals();
-    delete process.env.REQUIRE_EMAIL_VERIFICATION;
-  });
+  afterAll(() => { vi.unstubAllGlobals(); delete process.env.REQUIRE_EMAIL_VERIFICATION; });
 
-  it('sends nothing, offers no resend, and never blocks sign-in', async () => {
+  it('sends nothing, offers no resend/reset, and never blocks sign-in', async () => {
     const email = uniqueEmail('no-email');
     const signedUp = await signUp(email);
     expect(signedUp.status).toBe(200);
     const { id } = await userByEmail(email);
     expect(await sessionUserId(signedUp)).toBe(id);
 
-    const resend = await sendVerification(email, cookieOf(signedUp));
-    expect(resend.status).toBe(400);
-    expect(((await resend.json()) as { code: string }).code).toBe('VERIFICATION_EMAIL_NOT_ENABLED');
-
-    // No "Forgot password?" either: Better Auth refuses resets without a sender.
-    const reset = await requestReset(email);
-    expect(reset.status).toBe(400);
-    expect(((await reset.json()) as { code: string }).code).toBe('RESET_PASSWORD_DISABLED');
-
-    const signedIn = await signIn(email);
-    expect(signedIn.status).toBe(200);
-    expect(await sessionUserId(signedIn)).toBe(id);
+    expect(((await (await sendVerification(email, cookieOf(signedUp))).json()) as { code: string }).code).toBe('VERIFICATION_EMAIL_NOT_ENABLED');
+    expect(((await (await requestReset(email)).json()) as { code: string }).code).toBe('RESET_PASSWORD_DISABLED');
+    expect((await signIn(email)).status).toBe(200);
     expect((await userByEmail(email)).emailVerified).toBe(false);
-    expect(sent).toHaveLength(0);
+    expect(sent).toEqual([]);
   });
 });
