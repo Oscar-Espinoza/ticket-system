@@ -43,7 +43,7 @@ await Promise.all([
 // Vitest skips local-db suites automatically unless LOCAL_DB_TESTS=1.
 const tasks = [
   run('svelte-check', 'npx', ['svelte-check', '--tsconfig', './tsconfig.json', '--threshold', 'error', '--incremental']),
-  run('eslint', 'npx', ['eslint', '--cache', '--cache-location', '.svelte-kit/.eslintcache', '--concurrency', 'auto']),
+  run('eslint', 'npx', ['eslint', '--cache', '--cache-strategy', 'content', '--cache-location', '.svelte-kit/.eslintcache', '--concurrency', 'auto']),
   run('vitest', 'npx', ['vitest', 'run'], buildEnv),
   run('vite build', 'npx', ['vite', 'build'], buildEnv),
 ];

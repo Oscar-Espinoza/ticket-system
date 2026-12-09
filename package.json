@@ -16,7 +16,7 @@
     "prepare": "svelte-kit sync && node scripts/i18n-compile.mjs || echo \"\"",
     "check": "svelte-kit sync && node scripts/i18n-compile.mjs && svelte-check --tsconfig ./tsconfig.json --threshold error --incremental",
     "check:all": "node scripts/check-all.mjs",
-    "lint": "eslint --cache --cache-location .svelte-kit/.eslintcache --concurrency auto",
+    "lint": "eslint --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache --concurrency auto",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "LOCAL_DB_TESTS=1 DATABASE_DRIVER=pg DATABASE_URL=${TEST_DATABASE_URL:-postgres://postgres:postgres@localhost:5433/main} vitest run src/tests/local-db/ src/tests/mcp/",

@@ -136,7 +136,7 @@ jobs:
           }
 
           run_bg check npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental
-          run_bg lint npx eslint --cache --cache-location .svelte-kit/.eslintcache --concurrency 2
+          run_bg lint npx eslint --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache --concurrency 2
           run_bg build npx vite build
           run_bg schema bash -c 'npx drizzle-kit generate && [ -z "$(git status --porcelain -- src/db/migrations)" ]'
           # Run pg vitest and Neon proxy boot in parallel, then immediately run
