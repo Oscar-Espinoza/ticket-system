@@ -40,11 +40,11 @@ await Promise.all([
 ]);
 
 // Main wave: run independent checks concurrently.
-const testArgs = process.env.LOCAL_DB_TESTS === '1' ? ['vitest', 'run'] : ['vitest', 'run', 'src/tests/*.test.ts'];
+// Vitest skips local-db suites automatically unless LOCAL_DB_TESTS=1.
 const tasks = [
   run('svelte-check', 'npx', ['svelte-check', '--tsconfig', './tsconfig.json', '--threshold', 'error', '--incremental']),
   run('eslint', 'npx', ['eslint', '--cache', '--cache-location', '.svelte-kit/.eslintcache', '--concurrency', 'auto']),
-  run('vitest', 'npx', testArgs, buildEnv),
+  run('vitest', 'npx', ['vitest', 'run'], buildEnv),
   run('vite build', 'npx', ['vite', 'build'], buildEnv),
 ];
 
