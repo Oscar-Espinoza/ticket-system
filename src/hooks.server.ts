@@ -77,12 +77,26 @@ function withClientIp(event: Parameters<Handle>[0]['event']): Request {
   return new Request(event.request, { headers });
 }
 
+// Routes that never use browser session cookies (bearer tokens, signatures, health).
+const NO_SESSION_COOKIE = [
+  /^\/api\/v1\//,
+  /^\/api\/graphql$/,
+  /^\/mcp$/,
+  /^\/api\/webhooks\//,
+  /^\/api\/cron\//,
+  /^\/api\/slack\//,
+  /^\/api\/health$/,
+];
+
 const session: Handle = async ({ event, resolve }) => {
   event.locals.user = null;
   event.locals.session = null;
   if (building) return resolve(event);
   // Answers /api/auth/* before routing.
   if (isAuthPath(event.url.toString(), auth.options)) return auth.handler(withClientIp(event));
+  if (!event.request.headers.get('cookie') || NO_SESSION_COOKIE.some((re) => re.test(event.url.pathname))) {
+    return resolve(event);
+  }
   const s = await auth.api.getSession({ headers: event.request.headers });
   event.locals.user = s?.user ?? null;
   event.locals.session = s?.session ?? null;

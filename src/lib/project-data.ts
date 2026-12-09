@@ -8,7 +8,7 @@
 import { cache } from '@/lib/kit/request';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
-import { db } from '@/lib/db';
+import { db, readBatch } from '@/lib/db';
 import {
   cycles,
   epics,
@@ -33,7 +33,7 @@ export const getProjectData = cache(
     const isMember = projectMemberOf(sql`${projectId}`, userId);
 
     const [projectRows, stateRows, labelRows, memberRows, cycleRows, epicRows, milestoneRows] =
-      await db.batch([
+      await readBatch([
         db
           .select({
             id: projects.id,

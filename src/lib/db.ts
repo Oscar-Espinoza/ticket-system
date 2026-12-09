@@ -126,3 +126,16 @@ const clients = dbDriver === 'pg' ? pgClients() : neonClients();
 
 export const db: Db = clients.db;
 export const authDb = clients.authDb;
+
+/**
+ * Run independent read-only queries in one round-trip: `Promise.all` over the
+ * pg pool (parallel, no BEGIN/COMMIT overhead), `db.batch` on neon-http (one
+ * HTTP request). Use `db.batch` directly for transactional writes.
+ */
+export function readBatch<T extends readonly [Parameters<Db['batch']>[0][number], ...Parameters<Db['batch']>[0][number][]]>(
+  queries: T,
+): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  return (dbDriver === 'pg' ? Promise.all(queries) : db.batch(queries)) as Promise<{
+    -readonly [K in keyof T]: Awaited<T[K]>;
+  }>;
+}

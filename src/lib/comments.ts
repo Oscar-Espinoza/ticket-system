@@ -6,7 +6,7 @@
 
 import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
 
-import { db } from '@/lib/db';
+import { db, readBatch } from '@/lib/db';
 import { isUniqueViolation } from '@/lib/db-errors';
 import {
   activities,
@@ -144,7 +144,7 @@ export async function loadIssueTimeline(
   viewerId: string,
 ): Promise<IssueTimeline> {
   const onTicket = and(eq(comments.ticketId, ticketId), eq(tickets.projectId, projectId));
-  const [activityRows, commentRows, reactionRows] = await db.batch([
+  const [activityRows, commentRows, reactionRows] = await readBatch([
     db
       .select({
         id: activities.id,

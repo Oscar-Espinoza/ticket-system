@@ -7,7 +7,7 @@ import { cache } from '@/lib/kit/request';
 import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
-import { db } from '@/lib/db';
+import { db, readBatch } from '@/lib/db';
 import {
   issueLabels,
   labels,
@@ -206,8 +206,21 @@ export function mergeIssueRows(
   return rows.map((row) => toIssueRow(row, byTicket.get(row.id)));
 }
 
+const issueLabelsSubquery = sql<IssueLabel[]>`coalesce(
+  (
+    select json_agg(
+      json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})
+      order by ${labels.name}
+    )
+    from ${issueLabels}
+    inner join ${labels} on ${labels.id} = ${issueLabels.labelId}
+    where ${issueLabels.ticketId} = ${tickets.id}
+  ),
+  '[]'::json
+)`;
+
 /**
- * Load IssueRows matching `where` (rows + their labels, ONE round trip).
+ * Load IssueRows matching `where` (rows + their labels, ONE SQL query / round trip).
  * Does not authorize and does not exclude archived/deleted issues — say so in
  * `where` (e.g. activeIssue(), memberOfIssueProject(userId)).
  */
@@ -215,8 +228,21 @@ export async function queryIssues(
   where: SQL | undefined,
   opts: QueryIssuesOptions = {},
 ): Promise<IssueRow[]> {
-  const [rows, labelRows] = await db.batch(issueQueries(where, opts));
-  return mergeIssueRows(rows, labelRows);
+  let query = db
+    .select({ ...issueColumns, labels: issueLabelsSubquery })
+    .from(tickets)
+    .innerJoin(projects, eq(tickets.projectId, projects.id))
+    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
+    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
+    .where(where)
+    .orderBy(...(opts.orderBy ?? [desc(tickets.createdAt), desc(tickets.ticketNumber)]))
+    .$dynamic();
+  if (opts.limit !== undefined) query = query.limit(opts.limit);
+  if (opts.offset !== undefined) query = query.offset(opts.offset);
+  const rows = await query;
+  return rows.map((row) => toIssueRow(row, Array.isArray(row.labels) ? row.labels : []));
 }
 
 /**
@@ -319,7 +345,7 @@ export async function resolveIssueKey(
   if (!parsed || parsed.prefix.length > 10) return null;
   const member = opts.memberId ? projectMemberOf(tickets.projectId, opts.memberId) : undefined;
 
-  const [current, alias] = await db.batch([
+  const [current, alias] = await readBatch([
     db
       .select({ id: tickets.id, projectId: tickets.projectId })
       .from(tickets)
