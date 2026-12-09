@@ -9,7 +9,6 @@
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { EmptyState } from '@/lib/components/ui-icons';
   import DisplayMenu from '@/lib/components/views/display-menu.svelte';
   import IssuesViewContextProvider from '@/lib/components/views/issues-view-context-provider.svelte';
   import type { SubIssueCount } from '@/lib/components/views/view-context.svelte';
@@ -214,20 +213,24 @@
     {#if emptyState}
       {@render emptyState()}
     {:else}
-      <EmptyState
-        title={m.issues_empty_title()}
-        description={m.issues_empty_description()}
-        icon={listTodoIcon}
-        action={canWrite.current ? newIssueAction : undefined}
-      />
+      {#await import('@/lib/components/ui-icons/empty-state.svelte') then { default: EmptyState }}
+        <EmptyState
+          title={m.issues_empty_title()}
+          description={m.issues_empty_description()}
+          icon={listTodoIcon}
+          action={canWrite.current ? newIssueAction : undefined}
+        />
+      {/await}
     {/if}
   {:else if listed.length === 0 && filtered && view.showsFilteredEmpty}
-    <EmptyState title={m.issues_nomatch_title()} description={m.issues_nomatch_description()}>
-      {#snippet icon()}<SearchXIcon />{/snippet}
-      {#snippet action()}
-        <Button size="sm" variant="outline" onclick={() => setFilters({ ...EMPTY_FILTERS })}>{m.issues_clear_filters()}</Button>
-      {/snippet}
-    </EmptyState>
+    {#await import('@/lib/components/ui-icons/empty-state.svelte') then { default: EmptyState }}
+      <EmptyState title={m.issues_nomatch_title()} description={m.issues_nomatch_description()}>
+        {#snippet icon()}<SearchXIcon />{/snippet}
+        {#snippet action()}
+          <Button size="sm" variant="outline" onclick={() => setFilters({ ...EMPTY_FILTERS })}>{m.issues_clear_filters()}</Button>
+        {/snippet}
+      </EmptyState>
+    {/await}
   {:else}
     <IssueViewHost
       {view}

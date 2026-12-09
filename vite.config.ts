@@ -167,6 +167,7 @@ export default defineConfig(async ({ mode, command }) => {
               { name: 'collab', priority: 45, test: /node_modules[\\/](?:yjs|y-prosemirror|lib0)[\\/]/ },
               { name: 'markdown-parse', priority: 45, test: /node_modules[\\/](?:marked|linkifyjs|tiptap-markdown)[\\/]/ },
               { name: 'prosemirror-view', priority: 45, test: /node_modules[\\/]prosemirror-view[\\/]/ },
+              { name: 'prosemirror-core', priority: 42, test: /node_modules[\\/]prosemirror-(?:state|model|transform)[\\/]/ },
               { name: 'prosemirror', priority: 40, test: /node_modules[\\/]prosemirror-[^\\/]+[\\/]/ },
               { name: 'tiptap', priority: 30, test: /node_modules[\\/]@tiptap[\\/]/ },
               { name: 'micromark', priority: 30, test: /node_modules[\\/]micromark/ },

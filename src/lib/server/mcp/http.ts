@@ -146,11 +146,21 @@ async function serveLegacy(request: Request, credential: McpCredential, parsedBo
 
 /** The body as one JSON-RPC message, or the error response to send instead. */
 async function readMessage(request: Request): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  const read = await readRequestBody(request, MAX_BODY_BYTES);
-  if (read.tooLarge) return { ok: false, response: jsonRpcError(413, -32000, 'Request body too large.') };
+  const clHeader = request.headers.get('content-length');
+  let text: string;
+  if (clHeader !== null && /^\d+$/.test(clHeader) && Number(clHeader) <= MAX_BODY_BYTES) {
+    text = await request.text();
+    if (Buffer.byteLength(text) > MAX_BODY_BYTES) {
+      return { ok: false, response: jsonRpcError(413, -32000, 'Request body too large.') };
+    }
+  } else {
+    const read = await readRequestBody(request, MAX_BODY_BYTES);
+    if (read.tooLarge) return { ok: false, response: jsonRpcError(413, -32000, 'Request body too large.') };
+    text = read.text;
+  }
   let body: unknown;
   try {
-    body = JSON.parse(read.text);
+    body = JSON.parse(text);
   } catch {
     return { ok: false, response: jsonRpcError(400, -32700, 'Parse error: invalid JSON.') };
   }
@@ -181,7 +191,11 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     if (!message.ok) return withCors(message.response);
     const parsedBody = message.body;
     const { credential } = auth;
-    const legacy = await isLegacyRequest(request, parsedBody);
+    const proto = request.headers.get('mcp-protocol-version');
+    const legacy =
+      proto === '2025-06-18' || proto === '2025-03-26' || proto === '2025-11-25'
+        ? true
+        : await isLegacyRequest(request, parsedBody);
     const fast = await tryFastDispatch(request, credential, parsedBody, legacy);
     if (fast) return withCors(fast);
     if (legacy) return withCors(await serveLegacy(request, credential, parsedBody));

@@ -10,8 +10,6 @@
   import NavigationProgress from '@/lib/components/app-shell/navigation-progress.svelte';
   import TopbarChrome from '@/lib/components/topbar-chrome.svelte';
   import UserMenu from '@/lib/components/user-menu.svelte';
-  import VerifyEmailBanner from '@/lib/components/auth/verify-email-banner.svelte';
-  import AccountSecuredNotice from '@/lib/components/auth/account-secured-notice.svelte';
   import { untrack } from 'svelte';
   import type { LayoutProps } from './$types';
 
@@ -49,11 +47,15 @@
   <div class={loading.dashboard ? 'hidden' : 'contents'}>
     {#if claimNotice}
       <div class="mb-6">
-        <AccountSecuredNotice removed={claimNotice.removed} via={claimNotice.via} at={claimNotice.at} />
+        {#await import('@/lib/components/auth/account-secured-notice.svelte') then { default: AccountSecuredNotice }}
+          <AccountSecuredNotice removed={claimNotice.removed} via={claimNotice.via} at={claimNotice.at} />
+        {/await}
       </div>
     {/if}
     {#if data.unverifiedEmail}
-      <VerifyEmailBanner email={data.unverifiedEmail} />
+      {#await import('@/lib/components/auth/verify-email-banner.svelte') then { default: VerifyEmailBanner }}
+        <VerifyEmailBanner email={data.unverifiedEmail} />
+      {/await}
     {/if}
     {@render children()}
   </div>
