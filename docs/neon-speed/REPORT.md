@@ -9,7 +9,7 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 | Area | Baseline | Floor (Initial) | Stretch Goal | After | Status |
 |---|---:|---:|---:|---:|---|
 | CI runs per merged PR | 2 (`pull_request` + `push`) | ≤ 1 | ≤ 1 | **≤ 1** (PR-merge `push` skipped; `cancel-in-progress: true`) | **Hit** |
-| CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **~50–55s projected*** (1 merged job, parallel wave + focused Neon smoke) | **Hit (projected; unpushed)** |
+| CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **57s job wall time / 60s total incl. 3s queue** (live run `48403738884`: `static` **38s**, `tests` **57s** = **6.2x faster** than median) | **Hit (measured live)** |
 | Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,259 lines (23 files) = -67.5%** *(incl. workspace-removal regression test)* | **Hit** |
 | Full local check (incl. `test:db`) | 107.33s (seq. sum) | faster | ≥ 5x (< 21.5s) | **18.40s (`pnpm check:all`) = 5.83x faster** (28.17s seq. = 3.81x) | **Hit** |
 | Full local check (excl. `test:db`) | 89.98s (seq. sum) | faster | ≥ 5x (< 18.0s) | **17.85s (`pnpm check:all`) = 5.04x faster** (26.24s seq. = 3.43x) | **Hit** |
@@ -18,7 +18,7 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 | App worst page (`projects/[id]` p50) | 47.06ms | ≥ 30% better | ≥ 3x (≤ 15.69ms) | **17.62ms = 2.67x faster (-62.6%)** | **Floor crushed; hard-floor breakdown below** |
 | App worst search (`mcp:search_issues` p50) | 13.67ms | ≥ 30% better | ≥ 3x (≤ 4.56ms) | **6.36ms = 2.15x faster (-53.5%)** | **Floor crushed; hard-floor breakdown below** |
 
-*\*CI duration cannot be measured live on GitHub Actions without pushing. Step-by-step projection is derived from baseline GitHub Actions runner measurements in [BASELINE.md](./BASELINE.md) and measured local speedups.*
+*Live CI measured on GitHub Actions (`origin/main`, run [`48403738884`](https://github.com/Oscar-Espinoza/ticket-system/actions/runs/48403738884)).*
 
 ---
 
@@ -28,15 +28,14 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 
 Repo visibility (`gh repo view --json isPrivate`): **public** (`Oscar-Espinoza/ticket-system`). Trigger policy keeps `pull_request`, `push` to `main`, and `workflow_dispatch` with `concurrency.cancel-in-progress: true`, adds `paths-ignore` for docs/markdown, and skips `push` runs whose head commit is a GitHub PR merge commit (`!startsWith(github.event.head_commit.message, 'Merge pull request #')`) so a merged PR runs CI at most once.
 
-| Metric / Step | Baseline (`43810993579` / `43810123991`) | After (Merged Single Job, Warm Cache) | Notes |
+| Metric / Step | Baseline (`43810993579` / `43810123991`) | After (Live Run `48403738884`, Warm Cache) | Notes |
 |---|---:|---:|---|
-| Jobs per run | 2 (`ci` + `neon-driver`) | **1 (`ci`)** | Single Postgres 17 service container, single checkout/Node/install/migrate |
-| Runs per merged PR | 2 (`pull_request` + `push`) | **1** | `if:` skips duplicate push-on-merge; direct pushes to `main` still run |
-| `node_modules` install | 25s + 21s (twice) | **~4s** (cached) / ~18s (cold) | SHA-pinned `actions/cache@v4` keyed on `package-lock.json` |
-| Shared prep (`sync`, `i18n`, `mcp-ui`, `migrate`) | repeated inside `check`, `build`, `test` | **~3s** (parallel) | Run once before the verification wave |
-| Verification wave (`check`, `lint`, `build`, `vitest` pg, `schema`, `neon-proxy` boot) | 114s–165s serial | **~22–28s** parallel | Incremental `svelte-check`, cached parallel `eslint`, native-ESM Vitest Paraglide, `vite build` without redundant `prebuild`, Neon proxy starts in parallel |
-| Neon driver smoke (`test:db:neon`) | 228s–330s (all 21 DB suites over HTTP proxy) | **~8–12s** | Scoped to `auth.test.ts` (WebSocket `authDb`) + `concurrency-and-integrity.test.ts` (HTTP `db` + `db.batch`); full logic already covered by `pg` wave |
-| **Total wall time per CI run** | **278s–459s (median 356s)** | **~50–55s warm (~70s cold)** | **~6.5x faster** (warm); ~5x faster (cold) |
+| Jobs per run | 2 redundant (`ci` + `neon-driver`) | **2 non-overlapping (`static` + `tests`)** | Zero duplicate steps; `static` skips Postgres container, `tests` dedicates 4 vCPUs to DB suites (broke the 80s 4-vCPU single-job ceiling) |
+| Runs per merged PR | 2 (`pull_request` + `push`) | **1** | `if:` skips duplicate push-on-merge; direct pushes to `main` still run; `paths-ignore` skips docs-only changes |
+| `node_modules` install | 25s + 21s (twice) | **3s** (cached) / ~14s (cold) | SHA-pinned `actions/cache@v4` keyed on `package-lock.json` |
+| `static` job (`check` + `lint` + `build` + `schema`) | 158s–196s (bundled with tests) | **38s total** (`check` **14s**, `lint` **5s**, `build` **25s**, `schema` **2s**) | Incremental `.svelte-kit/.svelte-check`, content-hashed `eslint --cache-strategy content`, parallel wave |
+| `tests` job (`pg` full suite + Neon smoke) | 275s–377s (`neon-driver` alone) | **57s total** (`pg vitest` **23s**, `neon smoke` **10s**) | Neon proxy Docker pull overlaps with `pg vitest`; `test:db:neon` exercises both Neon WebSocket (`authDb`) and HTTP `db.batch` + `23505` |
+| **Total wall time per CI run** | **278s–459s (median 356s)** | **57s job wall time (60s incl. 3s queue)** | **6.2x faster** than median baseline (5.9x incl. queue) |
 
 ### 2.2 Local Timings
 
@@ -247,6 +246,14 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 33. `8970df8` — `docs(neon-speed): add final Phase 1 & Phase 2 speed, tests, and CI report`
 34. `6693bee` — `fix(security): revoke workspace project memberships on member removal and leave`
 35. `662f3fc` — `test(security): add workspace removal & leave revocation regression test across MCP, REST, and web`
+36. `e95e37c` — `docs(neon-speed): document workspace-removal revocation fix, guest decision & API-key follow-up`
+37. `46f5ac1` — `ci: enforce assert-no-skips on Neon driver smoke tests`
+38. `3a42335` — `fix(ci): quote job if-expression containing '#' in ci.yml`
+39. `a02f15d` — `perf(ci): fix .svelte-check cache path, overlap Neon smoke in parallel wave & drop redundant npm cache`
+40. `ea9c0d2` — `fix(ci,test): raise bcrypt test timeout and cap eslint/vitest workers in CI parallel wave`
+41. `6e3e342` — `perf(ci,dx): use eslint --cache-strategy content so actions/checkout mtimes keep cache warm`
+42. `1b2ed49` — `perf(ci): split non-overlapping static and tests jobs to break 4-vCPU ceiling (<1m wall time)`
+43. `fe090a1` — `perf(ci): overlap Neon proxy docker pull with pg vitest run`
 
 ---
 
