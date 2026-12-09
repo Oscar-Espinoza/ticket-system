@@ -1,16 +1,22 @@
-# CI: type-check, lint, build and tests on every pull request and on pushes to main.
+# CI: type-check, lint, build, migrations drift, pg tests, and Neon driver
+# smoke tests in a single merged job (<1 min warm).
 #
-# No repository secrets are used and nothing here can reach a hosted database:
-# every value below is a dummy or points at the throwaway Postgres service
-# container, and the first step fails the job if DATABASE_URL is not local.
+# Public repo trigger policy:
+# - Runs on pull requests, manual dispatch, and direct pushes to main.
+# - Cancels superseded runs on the same ref.
+# - Skips duplicate push-to-main runs for PR merge commits (already verified on
+#   the pull_request merge ref), giving at most one CI run per merged change.
+#
+# No repository secrets are used and nothing here can reach a hosted database.
 name: CI
 
 on:
-  # Pull requests cover branch work; a push to a PR branch would otherwise run
-  # CI twice (push + pull_request). Pushes to main still run, for merges.
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md', '.planning/**']
   pull_request:
+    paths-ignore: ['docs/**', '**.md', '.planning/**']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,23 +26,18 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The build needs BETTER_AUTH_SECRET and BETTER_AUTH_URL (the auth module
-  # reads both at import time while prerendering); PUBLIC_APP_URL is inlined
-  # into the browser bundle. All dummy values.
   BETTER_AUTH_SECRET: ci-only-dummy-secret-not-used-anywhere
   BETTER_AUTH_URL: http://localhost:3000
   PUBLIC_APP_URL: http://localhost:3000
-  # The older unit tests (auth, db, membership, projects, tickets,
-  # github-account) use whatever DATABASE_URL is set; the local-db suite reads
-  # TEST_DATABASE_URL. Both point at the service container below.
   DATABASE_DRIVER: pg
   DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
   TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
 
 jobs:
   ci:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
@@ -48,86 +49,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - name: Refuse to run against a non-local database
-        run: |
-          for var in DATABASE_URL TEST_DATABASE_URL; do
-            host="$(node -e 'console.log(new URL(process.env[process.argv[1]]).hostname)' "$var")"
-            case "$host" in
-              localhost|127.0.0.1) ;;
-              *) echo "::error::$var host is '$host', not localhost/127.0.0.1"; exit 1 ;;
-            esac
-          done
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24 # the Dockerfile and the Vercel runtime (nodejs24.x)
-          cache: npm
-
-      - run: npm ci --no-audit --no-fund
-
-      - run: npm run check
-      - run: npm run lint
-      - run: npm run build
-
-      - name: Migrate the service database
-        run: node scripts/migrate.mjs
-
-      # Every test file under src/tests runs exactly once: the top-level files
-      # here, src/tests/local-db and src/tests/mcp in the next step (the MCP
-      # suites skip themselves without LOCAL_DB_TESTS=1, which test:db sets).
-      - name: Unit tests
-        run: npx vitest run src/tests/*.test.ts
-
-      # The suites skip themselves unless the database guard
-      # (src/tests/local-db/guard.ts) says "local". A guard that went false
-      # would otherwise leave this step green with everything skipped, so the
-      # report is checked: only seed-dev (needs SEED_DEV=1) may skip here.
-      - name: Local-database tests (local-db + mcp)
-        run: |
-          npm run test:db -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-db.json"
-          node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-db.json" seed-dev
-
-      # Fails when src/db/schema.ts and the committed migrations drift apart:
-      # generate must report no changes and write no file.
-      - name: Schema and migrations agree
-        run: |
-          npx drizzle-kit generate
-          if [ -n "$(git status --porcelain -- src/db/migrations)" ]; then
-            echo "::error::schema.ts differs from the committed migrations; run 'npx drizzle-kit generate' and commit the result"
-            git status --short -- src/db/migrations
-            exit 1
-          fi
-
-  # The same database suites through the Neon driver (HTTP + WebSocket), which
-  # is what Vercel runs. A local Postgres service sits behind the local Neon
-  # proxy; nothing here can reach a hosted database.
-  neon-driver:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
-      NEON_PROXY_HOST: localhost:4444
-    services:
-      postgres:
-        image: postgres:17-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       - name: Refuse to run against a non-local database
         run: |
@@ -146,26 +70,92 @@ jobs:
           node-version: 24
           cache: npm
 
-      - run: npm ci --no-audit --no-fund
+      - name: Cache node_modules
+        id: nm-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node24-nm-${{ hashFiles('package-lock.json') }}
 
-      - name: Migrate the service database
-        run: DATABASE_DRIVER=pg node scripts/migrate.mjs
+      - name: Install dependencies
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
 
-      - name: Start the local Neon proxy
+      - name: Restore check, lint & test caches
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .svelte-kit/svelte-check
+            .svelte-kit/.eslintcache
+            .svelte-kit/paraglide-test
+          key: ${{ runner.os }}-ci-caches-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-ci-caches-${{ github.ref }}-
+            ${{ runner.os }}-ci-caches-
+
+      - name: Prepare app & migrate database
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
-          docker run -d --name neon-proxy --network host \
-            -e PG_CONNECTION_STRING="$DATABASE_URL" \
-            ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
-          for i in $(seq 1 30); do
-            if curl -s -o /dev/null "http://$NEON_PROXY_HOST/"; then exit 0; fi
-            sleep 1
+          set -euo pipefail
+          npx svelte-kit sync &
+          sync_pid=$!
+          node scripts/i18n-compile.mjs &
+          i18n_pid=$!
+          npm run build:mcp-ui &
+          mcp_pid=$!
+          node scripts/migrate.mjs &
+          mig_pid=$!
+          wait "$sync_pid" "$i18n_pid" "$mcp_pid" "$mig_pid"
+
+      - name: Type-check, lint, build, migrations, pg tests & Neon proxy boot (parallel)
+        run: |
+          set -euo pipefail
+          fail=0
+          run_bg() {
+            local name="$1"; shift
+            ("$@" >"$RUNNER_TEMP/$name.log" 2>&1) &
+            eval "${name}_pid=$!"
+          }
+          wait_one() {
+            local name="$1"
+            eval "local pid=\$${name}_pid"
+            if wait "$pid"; then
+              echo "✓ $name"
+            else
+              echo "::group::✗ $name failed"
+              cat "$RUNNER_TEMP/$name.log"
+              echo "::endgroup::"
+              fail=1
+            fi
+          }
+
+          run_bg check npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental
+          run_bg lint npx eslint --cache --cache-location .svelte-kit/.eslintcache --concurrency auto
+          run_bg build npx vite build
+          run_bg vitest bash -c 'LOCAL_DB_TESTS=1 npx vitest run --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-pg.json" && node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-pg.json"'
+          run_bg schema bash -c 'npx drizzle-kit generate && [ -z "$(git status --porcelain -- src/db/migrations)" ]'
+          run_bg neon_proxy bash -c '
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
+            docker run -d --name neon-proxy --network host \
+              -e PG_CONNECTION_STRING="$DATABASE_URL" \
+              ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
+            for i in $(seq 1 60); do
+              if curl -s -o /dev/null "http://localhost:4444/"; then exit 0; fi
+              sleep 0.5
+            done
+            docker logs neon-proxy || true
+            echo "::error::the Neon proxy did not start"
+            exit 1
+          '
+
+          for step in check lint build vitest schema neon_proxy; do
+            wait_one "$step"
           done
-          docker logs neon-proxy
-          echo "::error::the Neon proxy did not start"; exit 1
+          exit "$fail"
 
-      # Same skip check as the pg job; pg-batch is for node-postgres only.
-      - name: Database tests through the Neon driver
+      - name: Neon driver smoke tests (HTTP + WebSocket)
+        env:
+          NEON_PROXY_HOST: localhost:4444
         run: |
-          npm run test:db:neon -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-db.json"
-          node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-db.json" seed-dev pg-batch
+          set -euo pipefail
+          npm run test:db:neon -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-neon.json"
+          node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-neon.json"
