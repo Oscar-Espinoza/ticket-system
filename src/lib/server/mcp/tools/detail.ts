@@ -98,6 +98,7 @@ export async function issueDetail(
         stateId: workflowStates.id,
         stateName: workflowStates.name,
         stateType: workflowStates.type,
+        stateColor: workflowStates.color,
       })
       .from(issueRelations)
       .innerJoin(
@@ -122,6 +123,7 @@ export async function issueDetail(
         stateId: workflowStates.id,
         stateName: workflowStates.name,
         stateType: workflowStates.type,
+        stateColor: workflowStates.color,
       })
       .from(tickets)
       .innerJoin(workflowStates, eq(workflowStates.id, tickets.stateId))
@@ -164,7 +166,7 @@ export async function issueDetail(
       id: row.id,
       key: formatIssueKey(project.key, row.number),
       title: row.title,
-      state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType }),
+      state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType, color: row.stateColor }),
     })),
     relations: relationRows.map((row) => ({
       kind: relationKind(row.type, row.sourceTicketId === issue.id),
@@ -172,7 +174,7 @@ export async function issueDetail(
         id: row.otherId,
         key: formatIssueKey(project.key, row.otherNumber),
         title: row.otherTitle,
-        state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType }),
+        state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType, color: row.stateColor }),
       },
     })),
     comments: recentComments.comments.map(commentView),

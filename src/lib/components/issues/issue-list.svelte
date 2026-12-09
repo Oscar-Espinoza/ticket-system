@@ -5,39 +5,26 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import { DragDropManager } from '@dnd-kit/dom';
-  import { DragDropProvider, DragOverlay, PointerSensor } from '@dnd-kit/svelte';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import { onDestroy } from 'svelte';
+  import type { Component } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { SvelteSet } from 'svelte/reactivity';
 
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { StateIcon } from '@/lib/components/ui-icons';
-  import { useSortableGroups, type SortableContainer } from '@/lib/components/views/use-sortable-groups.svelte';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
-  import { mergePatches, patchForNestedMove, type IssueGroup } from '@/lib/issue-grouping';
+  import { mergePatches, type IssueGroup } from '@/lib/issue-grouping';
   import type { IssuePatch, IssueRow as Issue } from '@/lib/issue-model';
   import { cn } from '@/lib/utils';
   import { useDisplayOptions } from './display-options.svelte';
   import { ISSUE_ROW_ATTR, focusedIssueRowId } from './issue-dom';
-  import DropList from './drop-list.svelte';
   import GroupIcon from './group-icon.svelte';
+  import type { ListSection } from './issue-list-dnd.svelte';
   import IssueRow from './issue-row.svelte';
-  import SortableIssueRow from './sortable-issue-row.svelte';
-  import { isPendingIssue, type IssueMutations } from './use-issue-mutations.svelte';
+  import type { IssueMutations } from './use-issue-mutations.svelte';
 
-  interface Section {
-    /** Unique across the list (group id, or group::subgroup). */
-    key: string;
-    group: IssueGroup;
-    /** Set for second-level sections. */
-    parent?: IssueGroup;
-    /** Patch for "+" (group and subgroup combined). */
-    createPatch: IssuePatch | null;
-  }
+  type Section = ListSection;
 
   let {
     groups,
@@ -55,14 +42,6 @@
     onCreate?: (patch: IssuePatch | null) => void;
   } = $props();
 
-  // Pointer only: Space on a focused row belongs to peek preview.
-  // The manager is built here (with the sensors) so rows that register before
-  // the provider's own sensor sync never get the default KeyboardSensor
-  // (dnd-kit#2112); `sensors` is still passed so the provider keeps them.
-  const sensors = [PointerSensor];
-  const manager = new DragDropManager({ sensors });
-  onDestroy(() => manager.destroy());
-
   const display = useDisplayOptions();
   const canWrite = useProjectPermission('write');
   let cursorId = $state<string | null>(null);
@@ -70,6 +49,20 @@
   const collapsed = new SvelteSet<string>();
   // Last mounted row element per issue (focus target for j/k).
   const rowRefs = new Map<string, HTMLElement>();
+
+  // Load @dnd-kit on the client only when the user can reorder issues.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let DndList = $state.raw<Component<any> | null>(null);
+  $effect(() => {
+    if (!canWrite.current || DndList) return;
+    let cancelled = false;
+    void import('./issue-list-dnd.svelte').then((mod) => {
+      if (!cancelled) DndList = mod.default;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
 
   const sections: Section[] = $derived(
     groups.flatMap((group): Section[] => {
@@ -89,23 +82,6 @@
   // Leaf sections hold the rows; a parent with subgroups only has a header.
   const leaves = $derived(sections.filter((s) => s.parent || !s.group.subgroups));
   const isHidden = (s: Section) => collapsed.has(s.parent?.id ?? '') || collapsed.has(s.key);
-
-  const path = (s: Section) => (s.parent ? [s.parent, s.group] : [s.group]);
-  const containers: SortableContainer[] = $derived(
-    leaves.map((section) => ({
-      id: section.key,
-      issues: section.group.issues,
-      patchFrom: (issue: Issue, fromId: string) => {
-        const from = leaves.find((l) => l.key === fromId);
-        return patchForNestedMove(issue, path(section), from ? path(from) : []);
-      },
-    })),
-  );
-  const sortable = useSortableGroups(() => ({
-    containers,
-    mutations,
-    manual: display.current.orderBy === 'manual',
-  }));
 
   const flat = $derived(leaves.filter((s) => !isHidden(s)).flatMap((s) => s.group.issues));
 
@@ -215,55 +191,49 @@
   </h2>
 {/snippet}
 
-<DragDropProvider {manager} {sensors} {...sortable.handlers}>
-  <div data-issue-list data-dragging={sortable.dragging || undefined} class="flex flex-col">
+{#if DndList}
+  <DndList
+    {sections}
+    {leaves}
+    {collapsed}
+    {mutations}
+    {selectedId}
+    {statusMenuFor}
+    canWrite={canWrite.current}
+    onStatusMenuOpenChange={(id: string, open: boolean) => (statusMenuFor = open ? id : null)}
+    onFocusRow={(id: string) => (cursorId = id)}
+    {onSelect}
+    {registerRow}
+    {header}
+  />
+{:else}
+  <div data-issue-list class="flex flex-col">
     {#each sections as section (section.key)}
       {#if !(section.parent && collapsed.has(section.parent.id))}
         {@const showHeader = section.group.kind !== 'none'}
         {@const leaf = !section.group.subgroups}
-        {@const items = leaf ? sortable.itemsOf(section.key) : []}
         <section aria-labelledby={showHeader ? `group-${section.key}` : undefined}>
           {#if showHeader}{@render header(section)}{/if}
           {#if leaf && !collapsed.has(section.key)}
-            <DropList
-              id={section.key}
-              class={cn('flex flex-col py-1', items.length === 0 && sortable.dragging && 'min-h-9')}
-            >
-              {#each items as { id, issue }, index (id)}
-                <SortableIssueRow {id} {index} group={section.key} disabled={!canWrite.current || isPendingIssue(issue)}>
-                  {#snippet children(sortableAttach)}
-                    <IssueRow
-                      {@attach sortableAttach}
-                      {@attach registerRow(issue.id)}
-                      {issue}
-                      active={issue.id === selectedId}
-                      statusMenuOpen={statusMenuFor === issue.id}
-                      onStatusMenuOpenChange={(open) => (statusMenuFor = open ? issue.id : null)}
-                      onUpdate={(patch) => mutations.update(issue, patch)}
-                      onFocus={() => (cursorId = issue.id)}
-                      onSelect={onSelect ? () => onSelect(issue) : undefined}
-                    />
-                  {/snippet}
-                </SortableIssueRow>
+            <ul class="flex flex-col py-1">
+              {#each section.group.issues as issue (issue.id)}
+                <li>
+                  <IssueRow
+                    {@attach registerRow(issue.id)}
+                    {issue}
+                    active={issue.id === selectedId}
+                    statusMenuOpen={statusMenuFor === issue.id}
+                    onStatusMenuOpenChange={(open) => (statusMenuFor = open ? issue.id : null)}
+                    onUpdate={(patch) => mutations.update(issue, patch)}
+                    onFocus={() => (cursorId = issue.id)}
+                    onSelect={onSelect ? () => onSelect(issue) : undefined}
+                  />
+                </li>
               {/each}
-            </DropList>
+            </ul>
           {/if}
         </section>
       {/if}
     {/each}
   </div>
-  <DragOverlay dropAnimation={null}>
-    {#snippet children(source)}
-      {@const issue = sortable.issueOf(String(source.id))}
-      {#if issue}
-        <div
-          class="flex h-9 items-center gap-3 rounded-md border border-border bg-background px-2 text-sm shadow-popover"
-        >
-          <StateIcon state={issue.state} size={14} />
-          <span class="shrink-0 font-mono text-xs text-muted-foreground">{issue.key}</span>
-          <span class="truncate">{issue.title}</span>
-        </div>
-      {/if}
-    {/snippet}
-  </DragOverlay>
-</DragDropProvider>
+{/if}

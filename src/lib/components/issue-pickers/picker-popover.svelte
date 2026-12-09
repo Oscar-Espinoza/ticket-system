@@ -53,30 +53,55 @@
 
   let uncontrolled = $state(false);
   const isOpen = $derived(open ?? uncontrolled);
+  // Defer mounting bits-ui Popover until first open so closed pickers (e.g.
+  // 3 per row in issue lists) don't instantiate FloatingLayer/Portal on SSR or
+  // initial hydration.
+  let mounted = $state(false);
+  const active = $derived(mounted || isOpen);
 
   function setOpen(next: boolean) {
+    if (next) mounted = true;
     if (open === undefined) uncontrolled = next;
     else open = next;
     onOpenChange?.(next);
   }
 
   const close = () => setOpen(false);
+
+  const lazyTriggerProps: Record<string, unknown> = {
+    'data-slot': 'popover-trigger',
+    'data-popover-trigger': '',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': false,
+    'data-state': 'closed',
+    onclick: () => setOpen(true),
+    onkeydown: (event: KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        setOpen(true);
+      }
+    },
+  };
 </script>
 
-<Popover bind:open={() => isOpen, setOpen}>
-  <PopoverTrigger>
-    {#snippet child({ props })}
-      {@render children({ props })}
-    {/snippet}
-  </PopoverTrigger><!-- no whitespace: it would render a text node next to the trigger --><PopoverContent
-    {align}
-    {side}
-    class={cn('w-56 gap-0 p-0', className)}
-    {onCloseAutoFocus}
-    onclick={(event: MouseEvent) => event.stopPropagation()}
-  >
-    {#if isOpen}
-      {@render content(close)}
-    {/if}
-  </PopoverContent>
-</Popover>
+{#if active}
+  <Popover bind:open={() => isOpen, setOpen}>
+    <PopoverTrigger>
+      {#snippet child({ props })}
+        {@render children({ props })}
+      {/snippet}
+    </PopoverTrigger><!-- no whitespace: it would render a text node next to the trigger --><PopoverContent
+      {align}
+      {side}
+      class={cn('w-56 gap-0 p-0', className)}
+      {onCloseAutoFocus}
+      onclick={(event: MouseEvent) => event.stopPropagation()}
+    >
+      {#if isOpen}
+        {@render content(close)}
+      {/if}
+    </PopoverContent>
+  </Popover>
+{:else}
+  {@render children({ props: lazyTriggerProps })}
+{/if}

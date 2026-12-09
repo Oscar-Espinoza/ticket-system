@@ -44,7 +44,9 @@ async function waitForServer(url, timeoutMs = 30_000) {
     try {
       const res = await fetch(`${url}/api/health`);
       if (res.ok) return;
-    } catch {}
+    } catch {
+      // Server still booting.
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`Server at ${url} did not become ready within ${timeoutMs}ms`);
