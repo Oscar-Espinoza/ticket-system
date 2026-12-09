@@ -23,7 +23,8 @@ vi.mock('@/lib/auth', () => ({
 }));
 
 import { db } from '@/lib/db';
-import { invitations, notifications, projectMembers, projects, tickets, users, workflowStates } from '@/db/schema';
+import { apiKeys, invitations, notifications, projectMembers, projects, tickets, users, workflowStates, workspaceMembers, workspaces } from '@/db/schema';
+import { generateApiKey } from '@/lib/api-auth';
 import { getMemberProject, ProjectAccessError, requireProjectMember, requireProjectOwner } from '@/lib/project-access';
 import { getProjectsForUser } from '@/lib/components/project-list.server';
 import { createProject } from '@/lib/server/actions/projects';
@@ -31,6 +32,11 @@ import { generateInviteLink } from '@/lib/server/actions/invite';
 import { joinProject } from '@/lib/server/actions/join';
 import { removeMember } from '@/lib/server/actions/members';
 import { createTicket, deleteTicket, restoreIssue, updateIssue } from '@/lib/server/actions/tickets';
+import { leaveWorkspace, removeWorkspaceMember } from '@/lib/server/actions/workspaces';
+import { handleMcpPost } from '@/lib/server/mcp/http';
+import { GET as restListProjects } from '@/routes/api/v1/projects/+server';
+import { GET as restListProjectIssues } from '@/routes/api/v1/projects/[id]/issues/+server';
+import { GET as restGetIssue } from '@/routes/api/v1/issues/[key]/+server';
 import { getProjectIssues } from '@/lib/tickets';
 import { getProjectData } from '@/lib/project-data';
 import * as issues from '@/lib/issue-service';
@@ -42,6 +48,7 @@ const RUN = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 let seq = 0;
 const userIds: string[] = [];
 const projectIds: string[] = [];
+const workspaceIds: string[] = [];
 
 const uniqueKey = () =>
   `T${Math.random().toString(36).replace(/[^a-z]/g, '').toUpperCase().padEnd(5, 'Q').slice(0, 5)}`;
@@ -88,6 +95,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (projectIds.length) await db.delete(projects).where(inArray(projects.id, projectIds));
+  if (workspaceIds.length) await db.delete(workspaces).where(inArray(workspaces.id, workspaceIds));
   if (userIds.length) await db.delete(users).where(inArray(users.id, userIds));
 });
 
@@ -286,5 +294,148 @@ describe('tickets isolation, concurrency, trash/restore & auth', () => {
     await issues.updateIssueFields({ userId: owner }, src.id, fu.issue.id, { assigneeId: member });
     await runFollowUps(now);
     expect((await notes()).map((n) => n.userId)).toEqual([member]);
+  });
+});
+
+describe('workspace removal & leave project-access revocation', () => {
+  const ORIGIN = process.env.PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || 'http://localhost:3000';
+  let rpcId = 0;
+
+  async function makeApiKey(userId: string) {
+    const { key, prefix, hash } = generateApiKey();
+    await db.insert(apiKeys).values({ id: crypto.randomUUID(), userId, name: 'ws-revocation', prefix, keyHash: hash, createdAt: new Date() });
+    return key;
+  }
+
+  async function mcpCall(token: string, name: string, args: Record<string, unknown> = {}) {
+    const res = await handleMcpPost(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name, arguments: args } }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { isError?: boolean; content: { type: string; text: string }[] } };
+    return body.result;
+  }
+  const mcpText = (r: { content: { type: string; text: string }[] }) => r.content.map((c) => c.text).join('\n');
+
+  const bearerReq = (path: string, token: string) =>
+    new Request(`${ORIGIN}${path}`, { headers: { authorization: `Bearer ${token}` } });
+
+  it('ends MCP, REST, and web access to workspace projects on remove and leave while preserving direct project guests', async () => {
+    const [removed, leaver, directGuest] = await Promise.all([
+      insertUser('ws-removed'),
+      insertUser('ws-leaver'),
+      insertUser('ws-direct-guest'),
+    ]);
+    const now = new Date();
+    const wsId = `test-ws-${RUN}-${++seq}`;
+    workspaceIds.push(wsId);
+    await db.insert(workspaces).values({
+      id: wsId,
+      name: 'Revocation WS',
+      slug: `rev-ws-${RUN}-${seq}`,
+      ownerId: owner,
+      aiConnectorsAllowed: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(workspaceMembers).values([
+      { id: `${wsId}-own`, workspaceId: wsId, userId: owner, role: 'owner', createdAt: now },
+      { id: `${wsId}-rem`, workspaceId: wsId, userId: removed, role: 'member', createdAt: now },
+      { id: `${wsId}-lv`, workspaceId: wsId, userId: leaver, role: 'member', createdAt: now },
+    ]);
+
+    // wsProj: workspace project with removed, leaver, and a direct project-only guest (not in workspace_member).
+    // ownedWsProj: workspace project owned by `removed` (simulates createWorkspaceProject).
+    // standalone: unrelated project outside the workspace that `removed` must keep.
+    const [wsProj, ownedWsProj, standalone] = await Promise.all([
+      insertProject(owner, [removed, leaver]),
+      insertProject(removed, []),
+      insertProject(removed, []),
+    ]);
+    await db.update(projects).set({ workspaceId: wsId }).where(inArray(projects.id, [wsProj.id, ownedWsProj.id]));
+    await db.insert(projectMembers).values({
+      id: `${wsProj.id}-${directGuest}`,
+      projectId: wsProj.id,
+      userId: directGuest,
+      role: 'guest',
+      createdAt: now,
+    });
+
+    const token = `wsrevtoken${RUN.replace(/[^a-z0-9]/gi, '')}`;
+    const [wsIssue, ownedIssue, standaloneIssue] = await Promise.all([
+      issues.createIssue({ userId: owner }, wsProj.id, { title: `Secret ${token} team issue` }),
+      issues.createIssue({ userId: removed }, ownedWsProj.id, { title: `Secret ${token} owned issue` }),
+      issues.createIssue({ userId: removed }, standalone.id, { title: 'Personal standalone issue' }),
+    ]);
+    if (!wsIssue.ok || !ownedIssue.ok || !standaloneIssue.ok) throw new Error('setup');
+
+    const [removedKey, leaverKey, guestKey] = await Promise.all([
+      makeApiKey(removed),
+      makeApiKey(leaver),
+      makeApiKey(directGuest),
+    ]);
+
+    // Sanity check: before removal, `removed` can read workspace projects via REST and MCP.
+    expect((await restGetIssue({ request: bearerReq(`/api/v1/issues/${wsIssue.issue.key}`, removedKey), params: { key: wsIssue.issue.key } })).status).toBe(200);
+    expect((await mcpCall(removedKey, 'get_issue', { key: wsIssue.issue.key })).isError).toBeUndefined();
+    expect((await mcpCall(removedKey, 'get_issue', { key: ownedIssue.issue.key })).isError).toBeUndefined();
+
+    // 1) Workspace owner removes `removed` -> loses access to BOTH workspace projects across REST, MCP, and web app.
+    session.userId = owner;
+    expect(await removeWorkspaceMember({ workspaceId: wsId, userId: removed })).toEqual({ ok: true });
+
+    const remProjectsRes = await restListProjects({ request: bearerReq('/api/v1/projects', removedKey), params: {} });
+    const remProjectIds = ((await remProjectsRes.json()) as { projects: { id: string }[] }).projects.map((p) => p.id);
+    expect(remProjectIds).not.toContain(wsProj.id);
+    expect(remProjectIds).not.toContain(ownedWsProj.id);
+    expect(remProjectIds).toContain(standalone.id);
+
+    for (const pid of [wsProj.id, ownedWsProj.id]) {
+      expect((await restListProjectIssues({ request: bearerReq(`/api/v1/projects/${pid}/issues`, removedKey), params: { id: pid } })).status).toBe(404);
+      expect(await getMemberProject(pid, removed)).toBeNull();
+      expect(await getProjectData(pid, removed)).toBeNull();
+    }
+    for (const key of [wsIssue.issue.key, ownedIssue.issue.key]) {
+      expect((await restGetIssue({ request: bearerReq(`/api/v1/issues/${key}`, removedKey), params: { key } })).status).toBe(404);
+      expect((await mcpCall(removedKey, 'get_issue', { key })).isError).toBe(true);
+    }
+    const remMcpProjects = mcpText(await mcpCall(removedKey, 'list_projects'));
+    expect(remMcpProjects).not.toContain(wsProj.ticketKey);
+    expect(remMcpProjects).not.toContain(ownedWsProj.ticketKey);
+    expect(remMcpProjects).toContain(standalone.ticketKey);
+    const remMcpSearch = mcpText(await mcpCall(removedKey, 'search_issues', { query: token }));
+    expect(remMcpSearch).toContain('no issues');
+    expect(remMcpSearch).not.toContain(wsIssue.issue.key);
+    expect(remMcpSearch).not.toContain(ownedIssue.issue.key);
+
+    // Ownership of `ownedWsProj` transferred to workspace owner so no project is ownerless.
+    const [transferred] = await db.select({ ownerId: projects.ownerId }).from(projects).where(eq(projects.id, ownedWsProj.id));
+    expect(transferred.ownerId).toBe(owner);
+    expect((await requireProjectMember(ownedWsProj.id, owner)).role).toBe('owner');
+
+    // 2) `leaver` leaves the workspace -> loses access across REST, MCP, and web app.
+    session.userId = leaver;
+    await expect(leaveWorkspace({ workspaceId: wsId })).rejects.toThrow('NEXT_REDIRECT:/dashboard');
+
+    const lvProjectsRes = await restListProjects({ request: bearerReq('/api/v1/projects', leaverKey), params: {} });
+    expect(((await lvProjectsRes.json()) as { projects: { id: string }[] }).projects).toEqual([]);
+    expect((await restListProjectIssues({ request: bearerReq(`/api/v1/projects/${wsProj.id}/issues`, leaverKey), params: { id: wsProj.id } })).status).toBe(404);
+    expect((await restGetIssue({ request: bearerReq(`/api/v1/issues/${wsIssue.issue.key}`, leaverKey), params: { key: wsIssue.issue.key } })).status).toBe(404);
+    expect(mcpText(await mcpCall(leaverKey, 'list_projects'))).not.toContain(wsProj.ticketKey);
+    expect((await mcpCall(leaverKey, 'get_issue', { key: wsIssue.issue.key })).isError).toBe(true);
+    expect(await getMemberProject(wsProj.id, leaver)).toBeNull();
+
+    // 3) Direct project-only guest (not in workspace_member) keeps read access via REST and MCP.
+    expect((await restGetIssue({ request: bearerReq(`/api/v1/issues/${wsIssue.issue.key}`, guestKey), params: { key: wsIssue.issue.key } })).status).toBe(200);
+    expect((await mcpCall(guestKey, 'get_issue', { key: wsIssue.issue.key })).isError).toBeUndefined();
   });
 });
