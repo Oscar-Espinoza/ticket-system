@@ -158,17 +158,18 @@ export default defineConfig(async ({ mode, command }) => {
       reportCompressedSize: false,
       rolldownOptions: {
         output: {
-          // The default split gave the board page ~180 tiny preloaded chunks
-          // (one per icon / bits-ui part), which delayed first paint. Group the
-          // shared UI libraries; feature code still splits per route.
+          // Keep the tiny Svelte runtime grouped and split heavy lazy-loaded
+          // editor/markdown/dnd libraries into bounded chunks so no single
+          // chunk exceeds ~160 kB and pages only load what they render.
           codeSplitting: {
             groups: [
-              { name: 'icons', test: /node_modules[\\/]@lucide[\\/]/ },
-              {
-                name: 'ui',
-                test: /node_modules[\\/](bits-ui|svelte-toolbelt|runed|@floating-ui|tabbable|focus-trap|@internationalized|svelte-sonner|mode-watcher|clsx|tailwind-merge|class-variance-authority|style-to-object|inline-style-parser)[\\/]/,
-              },
-              { name: 'svelte', test: /node_modules[\\/](svelte|esm-env|devalue)[\\/]/ },
+              { name: 'prosemirror-view', priority: 30, test: /node_modules[\\/]prosemirror-view[\\/]/ },
+              { name: 'prosemirror', priority: 25, test: /node_modules[\\/]prosemirror-[^\\/]+[\\/]/ },
+              { name: 'tiptap', priority: 25, test: /node_modules[\\/]@tiptap[\\/]/ },
+              { name: 'markdown-parse', priority: 25, test: /node_modules[\\/](?:marked|linkifyjs|tiptap-markdown)[\\/]/ },
+              { name: 'collab', priority: 25, test: /node_modules[\\/](?:yjs|y-prosemirror|lib0)[\\/]/ },
+              { name: 'micromark', priority: 25, test: /node_modules[\\/]micromark/ },
+              { name: 'svelte', priority: 10, test: /node_modules[\\/](?:svelte|esm-env|devalue)[\\/]/ },
             ],
           },
         },
