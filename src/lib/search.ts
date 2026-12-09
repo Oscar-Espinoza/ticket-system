@@ -8,7 +8,7 @@
 // Queries may carry filter syntax (label:bug assignee:me waiting:me followup:overdue …, parsed by
 // lib/issue-filtering); the terms become SQL inside the same membership scope.
 
-import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, gte, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
@@ -60,6 +60,8 @@ export interface SearchResult {
 // tickets (the full-text queries, the comment join, queryIssues).
 // ---------------------------------------------------------------------------
 
+const inJsonList = (column: AnyPgColumn, values: string[]) =>
+  sql`${column} = any(array(select json_array_elements_text(${JSON.stringify(values)}::json)))`;
 const FALSE = sql`false`;
 const lower = (value: string) => value.toLowerCase();
 const contains = (column: AnyPgColumn, value: string) =>
@@ -262,7 +264,7 @@ export async function searchIssues(
   const scope: SQL[] = [memberOfIssueProject(userId), isNull(tickets.deletedAt)];
   if (!options.includeArchived && !wantsArchived(parsed.terms)) scope.push(isNull(tickets.archivedAt));
   if (options.projectId) scope.push(eq(tickets.projectId, options.projectId));
-  if (options.projectIds) scope.push(inArray(tickets.projectId, options.projectIds));
+  if (options.projectIds) scope.push(inJsonList(tickets.projectId, options.projectIds));
   scope.push(...searchTermConditions(parsed.terms, userId));
 
   const cap = options.limit ? Math.max(1, Math.min(LIMIT, options.limit)) : LIMIT;
@@ -370,7 +372,7 @@ export async function searchIssues(
   }
   if (merged.size === 0) return [];
 
-  const issues = await queryIssues(inArray(tickets.id, [...merged.keys()]));
+  const issues = await queryIssues(inJsonList(tickets.id, [...merged.keys()]));
   return issues
     .map((issue) => {
       const hit = merged.get(issue.id)!;

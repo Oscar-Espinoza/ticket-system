@@ -22,6 +22,7 @@
 //   - better-auth/better-auth#4747 (neon-http "No transactions support")
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { neon, neonConfig, Pool as NeonPool } from '@neondatabase/serverless';
 import { drizzle as drizzleHttp, type NeonHttpDatabase } from 'drizzle-orm/neon-http';
 import { drizzle as drizzleWs } from 'drizzle-orm/neon-serverless';
@@ -72,6 +73,35 @@ function pgClients() {
   // A broken idle connection must not crash the process; the pool replaces it.
   pool.on('error', (err) => console.error('[db] idle connection error', err));
 
+  // Auto-prepare repeated parameterized SELECT statements per connection so
+  // Postgres skips re-parsing/re-planning multi-join queries on every request.
+  // Bounded at 256 unique templates; set DATABASE_PREPARED_STATEMENTS=false
+  // behind transaction-mode poolers (e.g. PgBouncer).
+  const enablePrepared = process.env.DATABASE_PREPARED_STATEMENTS !== 'false';
+  const preparedNames = new Map<string, string>();
+  const MAX_PREPARED = 256;
+  const prepareArgs = (args: unknown[]): unknown[] => {
+    if (!enablePrepared) return args;
+    const first = args[0];
+    if (
+      first &&
+      typeof first === 'object' &&
+      typeof (first as { text?: unknown }).text === 'string' &&
+      !(first as { name?: unknown }).name
+    ) {
+      const cfg = first as { text: string; values?: unknown[] };
+      if (/^select\s/i.test(cfg.text) && !cfg.text.includes(';') && (!cfg.values || cfg.values.length <= 32)) {
+        let name = preparedNames.get(cfg.text);
+        if (!name && preparedNames.size < MAX_PREPARED) {
+          name = `p_${createHash('sha256').update(cfg.text).digest('hex').slice(0, 16)}`;
+          preparedNames.set(cfg.text, name);
+        }
+        if (name) return [{ ...cfg, name }, ...args.slice(1)];
+      }
+    }
+    return args;
+  };
+
   // Route queries to the batch's connection while a batch runs. Drizzle calls
   // `pool.query` at execution time, so awaiting a query builder inside the
   // batch (same async context) lands on that connection. `pool` stays a real
@@ -79,8 +109,9 @@ function pgClients() {
   // connection as usual.
   const poolQuery = pool.query.bind(pool) as (...args: unknown[]) => unknown;
   pool.query = ((...args: unknown[]) => {
+    const nextArgs = prepareArgs(args);
     const client = batchClient.getStore();
-    return client ? (client.query as (...a: unknown[]) => unknown)(...args) : poolQuery(...args);
+    return client ? (client.query as (...a: unknown[]) => unknown)(...nextArgs) : poolQuery(...nextArgs);
   }) as typeof pool.query;
 
   const db = drizzlePg({ client: pool, schema });

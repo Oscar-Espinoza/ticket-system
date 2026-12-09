@@ -1,6 +1,6 @@
 // search_issues, list_issues, my_work, get_issue.
 
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { tickets } from '@/db/schema';
@@ -202,7 +202,7 @@ export const myWorkTool = defineTool({
       ? await queryIssues(
           and(
             eq(tickets.assigneeId, userId),
-            inArray(tickets.projectId, [...refs.keys()]),
+            sql`${tickets.projectId} = any(array(select json_array_elements_text(${JSON.stringify([...refs.keys()])}::json)))`,
             activeIssue(),
             openStateType(),
           ),

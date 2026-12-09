@@ -3,13 +3,12 @@
 // read within the issue's own project (listIssueRelations only returns
 // relations inside it), which ./access.ts already cleared.
 
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
-import { comments as commentsTable, cycles, epics, tickets, users } from '@/db/schema';
+import { comments as commentsTable, cycles, epics, issueRelations, tickets, users, workflowStates } from '@/db/schema';
 import type { IssueRow } from '@/lib/issue-model';
-import { listIssueRelations } from '@/lib/relations';
-import { getTicketById, queryIssues } from '@/lib/tickets';
+import { formatIssueKey } from '@/lib/tickets';
 import type { TimelineComment } from '@/lib/timeline';
 import type { McpProject } from '../access';
 import type { IssueDetail } from '../contracts';
@@ -75,20 +74,67 @@ async function loadRecentComments(
   return { comments: list, total };
 }
 
+function relationKind(type: 'blocks' | 'duplicate' | 'related', isSource: boolean) {
+  if (type === 'blocks') return isSource ? ('blocks' as const) : ('blocked_by' as const);
+  if (type === 'duplicate') return isSource ? ('duplicate_of' as const) : ('duplicated_by' as const);
+  return 'related' as const;
+}
+
 export async function issueDetail(
   issue: IssueRow,
   project: McpProject,
   viewerId: string,
   commentLimit = COMMENTS_DEFAULT,
 ): Promise<IssueDetail> {
-  const [recentComments, relations, subIssues, parent, cycleRow, epicRow] = await Promise.all([
+  const [recentComments, relationRows, subIssueRows, parentRows, cycleRow, epicRow] = await Promise.all([
     loadRecentComments(issue.projectId, issue.id, commentLimit),
-    listIssueRelations(issue.projectId, issue.id),
-    queryIssues(and(eq(tickets.projectId, issue.projectId), eq(tickets.parentId, issue.id), isNull(tickets.deletedAt)), {
-      orderBy: [asc(tickets.ticketNumber)],
-      limit: SUB_ISSUES_MAX,
-    }),
-    issue.parentId ? getTicketById(issue.projectId, issue.parentId) : null,
+    db
+      .select({
+        sourceTicketId: issueRelations.ticketId,
+        type: issueRelations.type,
+        otherId: tickets.id,
+        otherNumber: tickets.ticketNumber,
+        otherTitle: tickets.title,
+        stateId: workflowStates.id,
+        stateName: workflowStates.name,
+        stateType: workflowStates.type,
+      })
+      .from(issueRelations)
+      .innerJoin(
+        tickets,
+        and(
+          eq(
+            tickets.id,
+            sql`case when ${issueRelations.ticketId} = ${issue.id} then ${issueRelations.relatedTicketId} else ${issueRelations.ticketId} end`,
+          ),
+          eq(tickets.projectId, issue.projectId),
+          isNull(tickets.deletedAt),
+        ),
+      )
+      .innerJoin(workflowStates, eq(workflowStates.id, tickets.stateId))
+      .where(or(eq(issueRelations.ticketId, issue.id), eq(issueRelations.relatedTicketId, issue.id)))
+      .orderBy(issueRelations.createdAt),
+    db
+      .select({
+        id: tickets.id,
+        number: tickets.ticketNumber,
+        title: tickets.title,
+        stateId: workflowStates.id,
+        stateName: workflowStates.name,
+        stateType: workflowStates.type,
+      })
+      .from(tickets)
+      .innerJoin(workflowStates, eq(workflowStates.id, tickets.stateId))
+      .where(and(eq(tickets.projectId, issue.projectId), eq(tickets.parentId, issue.id), isNull(tickets.deletedAt)))
+      .orderBy(asc(tickets.ticketNumber))
+      .limit(SUB_ISSUES_MAX),
+    issue.parentId
+      ? db
+          .select({ id: tickets.id, number: tickets.ticketNumber, title: tickets.title, deletedAt: tickets.deletedAt })
+          .from(tickets)
+          .where(and(eq(tickets.projectId, issue.projectId), eq(tickets.id, issue.parentId)))
+          .limit(1)
+      : [],
     issue.cycleId
       ? db
           .select({ id: cycles.id, number: cycles.number, name: cycles.name })
@@ -105,7 +151,7 @@ export async function issueDetail(
       : [],
   ]);
 
-  const ref = (row: IssueRow) => ({ id: row.id, key: row.key, title: row.title, state: stateRef(row.state) });
+  const parent = parentRows[0] ?? null;
   return {
     ...summarizeIssue(issue, projectRef(project)),
     viewerId,
@@ -113,9 +159,22 @@ export async function issueDetail(
     creator: issue.creator ? userRef(issue.creator) : null,
     cycle: cycleRow[0] ?? null,
     epic: epicRow[0] ?? null,
-    parent: parent && !parent.deletedAt ? { id: parent.id, key: parent.key, title: parent.title } : null,
-    subIssues: subIssues.map(ref),
-    relations: relations.map((r) => ({ kind: r.kind, issue: ref(r.issue) })),
+    parent: parent && !parent.deletedAt ? { id: parent.id, key: formatIssueKey(project.key, parent.number), title: parent.title } : null,
+    subIssues: subIssueRows.map((row) => ({
+      id: row.id,
+      key: formatIssueKey(project.key, row.number),
+      title: row.title,
+      state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType }),
+    })),
+    relations: relationRows.map((row) => ({
+      kind: relationKind(row.type, row.sourceTicketId === issue.id),
+      issue: {
+        id: row.otherId,
+        key: formatIssueKey(project.key, row.otherNumber),
+        title: row.otherTitle,
+        state: stateRef({ id: row.stateId, name: row.stateName, type: row.stateType }),
+      },
+    })),
     comments: recentComments.comments.map(commentView),
     commentCount: recentComments.total,
     archivedAt: issue.archivedAt?.toISOString() ?? null,

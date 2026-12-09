@@ -1,5 +1,7 @@
 // Server hooks: self-hosted startup, CSRF, Better Auth session + /api/auth/*,
 // the interface language, the /dashboard sign-in guard, gzip, and the density boot snippet.
+import { promisify } from 'node:util';
+import { gzip as gzipCallback, gzipSync } from 'node:zlib';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { sequence } from '@sveltejs/kit/hooks';
 import { building, dev } from '$app/env';
@@ -162,6 +164,7 @@ const density: Handle = ({ event, resolve }) =>
 // files). Compress text responses here unless
 // running on Vercel (its edge compresses) or the client doesn't accept gzip.
 // Event streams are left alone so SSE events aren't held in the compressor.
+const gzipAsync = promisify(gzipCallback);
 const COMPRESSIBLE = /^(text\/html|text\/plain|text\/csv|application\/json|application\/javascript|image\/svg\+xml)/;
 const compress: Handle = async ({ event, resolve }) => {
   const response = await resolve(event);
@@ -171,11 +174,16 @@ const compress: Handle = async ({ event, resolve }) => {
   if (!/\bgzip\b/.test(event.request.headers.get('accept-encoding') ?? '')) return response;
   const length = Number(response.headers.get('content-length') ?? NaN);
   if (length < 1024) return response;
+  const buf = Buffer.from(await response.arrayBuffer());
+  if (buf.byteLength < 1024) {
+    return new Response(buf, { status: response.status, statusText: response.statusText, headers: response.headers });
+  }
+  const compressed = buf.byteLength <= 65_536 ? gzipSync(buf, { level: 1 }) : await gzipAsync(buf, { level: 1 });
   const headers = new Headers(response.headers);
   headers.set('content-encoding', 'gzip');
-  headers.delete('content-length');
+  headers.set('content-length', String(compressed.byteLength));
   headers.append('vary', 'Accept-Encoding');
-  return new Response(response.body.pipeThrough(new CompressionStream('gzip')), {
+  return new Response(compressed, {
     status: response.status,
     statusText: response.statusText,
     headers,
