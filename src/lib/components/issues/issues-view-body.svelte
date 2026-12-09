@@ -1,6 +1,7 @@
 <!-- Everything below the filter / display providers. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
+  import type { Component } from 'svelte';
   import LayersIcon from '@lucide/svelte/icons/layers-2';
   import ListTodoIcon from '@lucide/svelte/icons/list-todo';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -27,7 +28,6 @@
   import { cn } from '@/lib/utils';
   import { isClosed } from '@/lib/workflow';
   import { isViewLayout, normalizeDisplayOptions, useDisplayOptions, type ViewLayout } from './display-options.svelte';
-  import IssueContextMenu from './issue-context-menu.svelte';
   import { focusIssueElement } from './issue-dom';
   import IssueFilters from './issue-filters.svelte';
   import { setSearchParams, useIssueFilters, useSetIssueFilters } from './issue-filters.svelte.ts';
@@ -90,6 +90,21 @@
         run: () => openCreate(),
       },
     ]);
+  });
+
+  // Load the right-click context menu on the client only so bits-ui ContextMenu
+  // stays out of SSR and initial JS.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let ContextMenuComp = $state.raw<Component<any> | null>(null);
+  $effect(() => {
+    if (ContextMenuComp) return;
+    let cancelled = false;
+    void import('./issue-context-menu.svelte').then((mod) => {
+      if (!cancelled) ContextMenuComp = mod.default;
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // Fetch the other views' code while idle so the first switch doesn't wait on it.
@@ -258,21 +273,30 @@
 
       <div class="flex min-h-0 flex-1">
         <!-- Selection ranges, ⌘A and the context menu are scoped to this wrapper. -->
-        <IssueContextMenu issues={listed} {mutations}>
-          {#snippet children({ props })}
-            <!-- Room for the floating bulk bar so it never hides the last rows. -->
-            <div
-              {...props}
-              data-issue-view
-              class={cn(
-                props.class as string | undefined,
-                'flex min-w-0 flex-1 flex-col group-has-[[data-bulk-bar]]/issues:pb-16',
-              )}
-            >
-              {@render body()}
-            </div>
-          {/snippet}
-        </IssueContextMenu>
+        {#if ContextMenuComp}
+          <ContextMenuComp issues={listed} {mutations}>
+            {#snippet children({ props }: { props: Record<string, unknown> })}
+              <!-- Room for the floating bulk bar so it never hides the last rows. -->
+              <div
+                {...props}
+                data-issue-view
+                class={cn(
+                  props.class as string | undefined,
+                  'flex min-w-0 flex-1 flex-col group-has-[[data-bulk-bar]]/issues:pb-16',
+                )}
+              >
+                {@render body()}
+              </div>
+            {/snippet}
+          </ContextMenuComp>
+        {:else}
+          <div
+            data-issue-view
+            class="flex min-w-0 flex-1 flex-col group-has-[[data-bulk-bar]]/issues:pb-16"
+          >
+            {@render body()}
+          </div>
+        {/if}
         {#if selected}
           {#await import('@/lib/components/issue-detail/issue-detail-pane.svelte') then { default: IssueDetailPane }}
             <IssueDetailPane issue={selected} {mutations} onClose={closeIssue} />

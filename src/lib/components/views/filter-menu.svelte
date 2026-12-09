@@ -24,7 +24,7 @@
     CommandList,
   } from '@/lib/components/ui/command';
   import { Popover, PopoverContent, PopoverTrigger } from '@/lib/components/ui/popover';
-  import { keywordFilter } from '@/lib/components/issue-pickers';
+  import { keywordFilter } from '@/lib/components/issue-pickers/picker-utils';
   import { Avatar, PriorityIcon, StateIcon, StatusIcon } from '@/lib/components/ui-icons';
   import type { IssueFilters } from '@/lib/issue-filtering';
   import { cn } from '@/lib/utils';

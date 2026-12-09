@@ -159,16 +159,17 @@ export default defineConfig(async ({ mode, command }) => {
       rolldownOptions: {
         output: {
           // Keep the tiny Svelte runtime grouped and split heavy lazy-loaded
-          // editor/markdown/dnd libraries into bounded chunks so no single
-          // chunk exceeds ~160 kB and pages only load what they render.
+          // editor/markdown/dnd libraries into bounded chunks (without pulling
+          // shared deps like @floating-ui into lazy editor chunks).
           codeSplitting: {
             groups: [
-              { name: 'prosemirror-view', priority: 30, test: /node_modules[\\/]prosemirror-view[\\/]/ },
-              { name: 'prosemirror', priority: 25, test: /node_modules[\\/]prosemirror-[^\\/]+[\\/]/ },
-              { name: 'tiptap', priority: 25, test: /node_modules[\\/]@tiptap[\\/]/ },
-              { name: 'markdown-parse', priority: 25, test: /node_modules[\\/](?:marked|linkifyjs|tiptap-markdown)[\\/]/ },
-              { name: 'collab', priority: 25, test: /node_modules[\\/](?:yjs|y-prosemirror|lib0)[\\/]/ },
-              { name: 'micromark', priority: 25, test: /node_modules[\\/]micromark/ },
+              { name: 'floating-ui', priority: 50, test: /node_modules[\\/]@floating-ui[\\/]/ },
+              { name: 'collab', priority: 45, test: /node_modules[\\/](?:yjs|y-prosemirror|lib0)[\\/]/ },
+              { name: 'markdown-parse', priority: 45, test: /node_modules[\\/](?:marked|linkifyjs|tiptap-markdown)[\\/]/ },
+              { name: 'prosemirror-view', priority: 45, test: /node_modules[\\/]prosemirror-view[\\/]/ },
+              { name: 'prosemirror', priority: 40, test: /node_modules[\\/]prosemirror-[^\\/]+[\\/]/ },
+              { name: 'tiptap', priority: 30, test: /node_modules[\\/]@tiptap[\\/]/ },
+              { name: 'micromark', priority: 30, test: /node_modules[\\/]micromark/ },
               { name: 'svelte', priority: 10, test: /node_modules[\\/](?:svelte|esm-env|devalue)[\\/]/ },
             ],
           },

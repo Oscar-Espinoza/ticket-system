@@ -19,7 +19,7 @@
     copyIssueMarkdown,
     duplicateInput,
   } from '@/lib/components/productivity/issue-actions';
-  import IssueCommandDialog from '@/lib/components/productivity/issue-command-dialog.svelte';
+  import type IssueCommandDialog from '@/lib/components/productivity/issue-command-dialog.svelte';
   import {
     CREATE_PARAM,
     DRAFT_PARAM,
@@ -28,16 +28,6 @@
   } from '@/lib/components/productivity/new-issue-bus.svelte';
   import { templateProps, useTemplates } from '@/lib/components/productivity/templates-store.svelte';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { afterFrame, afterTask } from '@/lib/svelte/focus';
   import { OPEN_LAYER_SELECTOR, hasOpenLayer, registerHotkeys, type Hotkey } from '@/lib/svelte/hotkeys.svelte';
   import { registerPaletteCommands, type PaletteCommand } from '@/lib/svelte/palette-commands.svelte';
@@ -369,41 +359,56 @@
   const trashIssue = $derived(find(trashId));
 </script>
 
-<IssueCommandDialog
-  command={commandIssue && command ? command.kind : null}
-  issue={commandIssue}
-  {mutations}
-  onClose={() => (command = null)}
-/>
+{#if commandIssue && command}
+  {#await import('@/lib/components/productivity/issue-command-dialog.svelte') then { default: IssueCommandDialogComp }}
+    <IssueCommandDialogComp
+      command={command.kind}
+      issue={commandIssue}
+      {mutations}
+      onClose={() => (command = null)}
+    />
+  {/await}
+{/if}
 
 {#if trashIssue !== null}
-  <AlertDialog
-    open
-    onOpenChange={(next: boolean) => {
-      if (!next) trashId = null;
-    }}
-  >
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.issues_trash_confirm_one({ key: trashIssue?.key ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.issues_trash_restore_one({ title: trashIssue?.title ?? '' })}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            if (trashIssue) mutations.remove(trashIssue);
-            trashId = null;
-          }}
-        >
-          {m.issues_move_to_trash()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  {#await import('@/lib/components/ui/alert-dialog') then {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+  }}
+    <AlertDialog
+      open
+      onOpenChange={(next: boolean) => {
+        if (!next) trashId = null;
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{m.issues_trash_confirm_one({ key: trashIssue?.key ?? '' })}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {m.issues_trash_restore_one({ title: trashIssue?.title ?? '' })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onclick={() => {
+              if (trashIssue) mutations.remove(trashIssue);
+              trashId = null;
+            }}
+          >
+            {m.issues_move_to_trash()}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  {/await}
 {/if}
 
 {#if canWrite.current}

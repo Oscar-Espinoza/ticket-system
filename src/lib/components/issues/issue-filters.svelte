@@ -4,14 +4,13 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import type { ComponentProps } from 'svelte';
+  import ListFilterIcon from '@lucide/svelte/icons/list-filter';
   import SearchIcon from '@lucide/svelte/icons/search';
   import XIcon from '@lucide/svelte/icons/x';
 
   import { useOptionalProjectData, type ProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import FilterMenu from '@/lib/components/views/filter-menu.svelte';
-  import FilterChips from '@/lib/components/views/filter-chips.svelte';
+  import type { FilterPropertyId } from '@/lib/components/views/filter-properties.svelte';
   import SearchSyntaxHelp from '@/lib/components/views/search-syntax-help.svelte';
   import { appendToken } from '@/lib/search-token';
   import { createDebouncer } from '@/lib/svelte/debounce';
@@ -26,8 +25,6 @@
     type SearchKey,
   } from '@/lib/issue-filtering';
   import { useIssueFilters, useSetIssueFilters } from './issue-filters.svelte.ts';
-
-  type FilterPropertyId = NonNullable<ComponentProps<typeof FilterMenu>['property']>;
 
   const filters = useIssueFilters();
   const setFilters = useSetIssueFilters();
@@ -107,19 +104,40 @@
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-  <FilterMenu
-    filters={filters.current}
-    onChange={setFilters}
-    open={menu.open}
-    property={menu.property}
-    onOpenChange={(open: boolean) => (menu = { open, property: open ? menu.property : null })}
-    onPropertyChange={(property: FilterPropertyId | null) => (menu = { ...menu, property })}
-  />
-  <FilterChips
-    filters={filters.current}
-    onChange={setFilters}
-    onEdit={(property: FilterPropertyId) => (menu = { open: true, property })}
-  />
+  {#if menu.open}
+    {#await import('@/lib/components/views/filter-menu.svelte') then { default: FilterMenu }}
+      <FilterMenu
+        filters={filters.current}
+        onChange={setFilters}
+        open={menu.open}
+        property={menu.property}
+        onOpenChange={(open: boolean) => (menu = { open, property: open ? menu.property : null })}
+        onPropertyChange={(property: FilterPropertyId | null) => (menu = { ...menu, property })}
+      />
+    {/await}
+  {:else}
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={m.issues_filter_f()}
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      class="text-muted-foreground"
+      onclick={() => (menu = { open: true, property: null })}
+    >
+      <ListFilterIcon />
+      {m.issues_filter()}
+    </Button>
+  {/if}
+  {#if active}
+    {#await import('@/lib/components/views/filter-chips.svelte') then { default: FilterChips }}
+      <FilterChips
+        filters={filters.current}
+        onChange={setFilters}
+        onEdit={(property: FilterPropertyId) => (menu = { open: true, property })}
+      />
+    {/await}
+  {/if}
   <div class="flex items-center">
     <label class="relative flex items-center">
       <SearchIcon class="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden="true" />
