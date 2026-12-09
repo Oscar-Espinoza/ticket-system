@@ -11,7 +11,7 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
-import { db } from '@/lib/db';
+import { db, readBatch } from '@/lib/db';
 import { comments, cycles, epics, issueLabels, labels, projects, tickets, users, workflowStates } from '@/db/schema';
 import { toDateString, weekRange } from '@/lib/dates';
 import {
@@ -41,6 +41,8 @@ export interface SearchOptions {
   /** Narrows the viewer's projects to these (callers with their own visibility rule, e.g. MCP's D8). */
   projectIds?: string[];
   includeArchived?: boolean;
+  /** Max results to return (clamped to 1..50; default 50). */
+  limit?: number;
 }
 
 export interface SearchResult {
@@ -263,28 +265,39 @@ export async function searchIssues(
   if (options.projectIds) scope.push(inArray(tickets.projectId, options.projectIds));
   scope.push(...searchTermConditions(parsed.terms, userId));
 
+  const cap = options.limit ? Math.max(1, Math.min(LIMIT, options.limit)) : LIMIT;
+
   // Filters only (`assignee:me is:open`): list the matches, recently updated first.
   if (!q) {
     const issues = await queryIssues(and(...scope), {
       orderBy: [desc(tickets.updatedAt)],
-      limit: LIMIT,
+      limit: cap,
     });
     return issues.map((issue) => ({ issue, title: issue.title, snippet: null, exactKey: false }));
   }
   const query = sql`websearch_to_tsquery('english', ${q})`;
 
-  const issueRank = sql<number>`ts_rank(${issueDocument}, ${query})`;
-  const issueMatches = db
+  // Rank + limit first so ts_headline only parses the rows we keep.
+  const issueHits = db
     .select({
       id: tickets.id,
-      rank: issueRank,
-      title: sql<string>`ts_headline('english', ${tickets.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`,
-      snippet: sql<string | null>`case when ${tickets.description} is null then null else ts_headline('english', ${tickets.description}, ${query}, ${SNIPPET}) end`,
+      title: tickets.title,
+      description: tickets.description,
+      rank: sql<number>`ts_rank(${issueDocument}, ${query})`.as('rank'),
     })
     .from(tickets)
     .where(and(sql`${issueDocument} @@ ${query}`, ...scope))
-    .orderBy(desc(issueRank))
-    .limit(LIMIT);
+    .orderBy(sql`ts_rank(${issueDocument}, ${query}) desc`)
+    .limit(cap)
+    .as('issue_hits');
+  const issueMatches = db
+    .select({
+      id: issueHits.id,
+      rank: issueHits.rank,
+      title: sql<string>`ts_headline('english', ${issueHits.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`,
+      snippet: sql<string | null>`case when ${issueHits.description} is null then null else ts_headline('english', ${issueHits.description}, ${query}, ${SNIPPET}) end`,
+    })
+    .from(issueHits);
 
   // Best-ranked matching comment per issue, then the best issues overall.
   const commentHits = db
@@ -307,25 +320,23 @@ export async function searchIssues(
     })
     .from(commentHits)
     .orderBy(desc(commentHits.rank))
-    .limit(LIMIT);
+    .limit(cap);
 
   const key = parseIssueKey(q);
-  const keyMatch = db
-    .select({ id: tickets.id })
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .where(
-      key
-        ? and(
-            sql`upper(${projects.ticketKey}) = ${key.prefix}`,
-            eq(tickets.ticketNumber, key.number),
-            ...scope,
-          )
-        : sql`false`,
-    )
-    .limit(1);
-
-  const [issueRows, commentRows, keyRows] = await db.batch([issueMatches, commentMatches, keyMatch]);
+  let issueRows: Awaited<typeof issueMatches>;
+  let commentRows: Awaited<typeof commentMatches>;
+  let keyRows: { id: string }[] = [];
+  if (key) {
+    const keyMatch = db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .innerJoin(projects, eq(tickets.projectId, projects.id))
+      .where(and(sql`upper(${projects.ticketKey}) = ${key.prefix}`, eq(tickets.ticketNumber, key.number), ...scope))
+      .limit(1);
+    [issueRows, commentRows, keyRows] = await readBatch([issueMatches, commentMatches, keyMatch]);
+  } else {
+    [issueRows, commentRows] = await readBatch([issueMatches, commentMatches]);
+  }
 
   // Merge: exact key first, then by best rank (title/description or comment).
   const merged = new Map<
@@ -372,6 +383,6 @@ export async function searchIssues(
       return { result, rank: hit.rank };
     })
     .sort((a, b) => Number(b.result.exactKey) - Number(a.result.exactKey) || b.rank - a.rank)
-    .slice(0, LIMIT)
+    .slice(0, cap)
     .map(({ result }) => result);
 }

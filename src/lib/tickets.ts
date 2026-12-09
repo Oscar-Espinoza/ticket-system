@@ -31,7 +31,7 @@ export const assigneeUsers = alias(users, 'assignee');
 export const creatorUsers = alias(users, 'creator');
 export const waitingOnUsers = alias(users, 'waiting_on');
 
-const issueColumns = {
+export const issueColumns = {
   id: tickets.id,
   projectId: tickets.projectId,
   ticketKey: projects.ticketKey,
@@ -206,7 +206,7 @@ export function mergeIssueRows(
   return rows.map((row) => toIssueRow(row, byTicket.get(row.id)));
 }
 
-const issueLabelsSubquery = sql<IssueLabel[]>`coalesce(
+export const issueLabelsSubquery = sql<IssueLabel[]>`coalesce(
   (
     select json_agg(
       json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})

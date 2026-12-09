@@ -3,14 +3,14 @@
 // read within the issue's own project (listIssueRelations only returns
 // relations inside it), which ./access.ts already cleared.
 
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
-import { cycles, epics, tickets } from '@/db/schema';
-import { loadIssueTimeline } from '@/lib/comments';
+import { comments as commentsTable, cycles, epics, tickets, users } from '@/db/schema';
 import type { IssueRow } from '@/lib/issue-model';
 import { listIssueRelations } from '@/lib/relations';
 import { getTicketById, queryIssues } from '@/lib/tickets';
+import type { TimelineComment } from '@/lib/timeline';
 import type { McpProject } from '../access';
 import type { IssueDetail } from '../contracts';
 import {
@@ -31,14 +31,58 @@ export const COMMENTS_DEFAULT = 5;
 export const COMMENTS_MAX = 20;
 const SUB_ISSUES_MAX = 50;
 
+async function loadRecentComments(
+  projectId: string,
+  ticketId: string,
+  limit: number,
+): Promise<{ comments: TimelineComment[]; total: number }> {
+  if (limit <= 0) {
+    const [row] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(commentsTable)
+      .innerJoin(tickets, eq(tickets.id, commentsTable.ticketId))
+      .where(and(eq(commentsTable.ticketId, ticketId), eq(tickets.projectId, projectId)));
+    return { comments: [], total: row?.total ?? 0 };
+  }
+  const rows = await db
+    .select({
+      id: commentsTable.id,
+      parentId: commentsTable.parentId,
+      body: commentsTable.body,
+      createdAt: commentsTable.createdAt,
+      editedAt: commentsTable.editedAt,
+      authorId: users.id,
+      authorName: users.name,
+      authorImage: users.image,
+      total: sql<number>`count(*) over()::int`,
+    })
+    .from(commentsTable)
+    .innerJoin(tickets, eq(tickets.id, commentsTable.ticketId))
+    .leftJoin(users, eq(users.id, commentsTable.authorId))
+    .where(and(eq(commentsTable.ticketId, ticketId), eq(tickets.projectId, projectId)))
+    .orderBy(desc(commentsTable.createdAt), desc(commentsTable.id))
+    .limit(limit);
+  const total = rows[0]?.total ?? 0;
+  const list: TimelineComment[] = rows.reverse().map((row) => ({
+    id: row.id,
+    parentId: row.parentId,
+    body: row.body,
+    createdAt: row.createdAt,
+    editedAt: row.editedAt,
+    author: row.authorId && row.authorName !== null ? { id: row.authorId, name: row.authorName, image: row.authorImage } : null,
+    reactions: [],
+  }));
+  return { comments: list, total };
+}
+
 export async function issueDetail(
   issue: IssueRow,
   project: McpProject,
   viewerId: string,
   commentLimit = COMMENTS_DEFAULT,
 ): Promise<IssueDetail> {
-  const [timeline, relations, subIssues, parent, cycleRow, epicRow] = await Promise.all([
-    loadIssueTimeline(issue.projectId, issue.id, viewerId),
+  const [recentComments, relations, subIssues, parent, cycleRow, epicRow] = await Promise.all([
+    loadRecentComments(issue.projectId, issue.id, commentLimit),
     listIssueRelations(issue.projectId, issue.id),
     queryIssues(and(eq(tickets.projectId, issue.projectId), eq(tickets.parentId, issue.id), isNull(tickets.deletedAt)), {
       orderBy: [asc(tickets.ticketNumber)],
@@ -61,7 +105,6 @@ export async function issueDetail(
       : [],
   ]);
 
-  const comments = timeline.comments;
   const ref = (row: IssueRow) => ({ id: row.id, key: row.key, title: row.title, state: stateRef(row.state) });
   return {
     ...summarizeIssue(issue, projectRef(project)),
@@ -73,8 +116,8 @@ export async function issueDetail(
     parent: parent && !parent.deletedAt ? { id: parent.id, key: parent.key, title: parent.title } : null,
     subIssues: subIssues.map(ref),
     relations: relations.map((r) => ({ kind: r.kind, issue: ref(r.issue) })),
-    comments: comments.slice(Math.max(0, comments.length - commentLimit)).map(commentView),
-    commentCount: comments.length,
+    comments: recentComments.comments.map(commentView),
+    commentCount: recentComments.total,
     archivedAt: issue.archivedAt?.toISOString() ?? null,
     deletedAt: issue.deletedAt?.toISOString() ?? null,
     createdAt: issue.createdAt.toISOString(),

@@ -82,6 +82,26 @@ const modern = createMcpHandler(
   { legacy: 'reject', onerror: (err) => console.error('[mcp]', err) },
 );
 
+let cachedToolsList: unknown | null = null;
+
+async function tryFastToolsList(request: Request, parsedBody: unknown, legacy: boolean): Promise<Response | null> {
+  if (
+    !parsedBody ||
+    typeof parsedBody !== 'object' ||
+    (parsedBody as { jsonrpc?: unknown }).jsonrpc !== '2.0' ||
+    (parsedBody as { method?: unknown }).method !== 'tools/list' ||
+    (parsedBody as { id?: unknown }).id === undefined
+  ) {
+    return null;
+  }
+  const params = (parsedBody as { params?: { cursor?: unknown } }).params;
+  if (params?.cursor !== undefined) return null;
+  const accept = (request.headers.get('accept') ?? '').toLowerCase();
+  if (!accept.includes('application/json') || (legacy && !accept.includes('text/event-stream'))) return null;
+  if (cachedToolsList === null) return null;
+  return Response.json({ jsonrpc: '2.0', id: (parsedBody as { id: unknown }).id, result: cachedToolsList });
+}
+
 async function serveLegacy(request: Request, credential: McpCredential, parsedBody: unknown): Promise<Response> {
   const server = createMcpServer(credential);
   const transport = new WebStandardStreamableHTTPServerTransport({
@@ -90,7 +110,19 @@ async function serveLegacy(request: Request, credential: McpCredential, parsedBo
   });
   await server.connect(transport);
   try {
-    return await transport.handleRequest(request, { parsedBody });
+    const res = await transport.handleRequest(request, { parsedBody });
+    if (
+      cachedToolsList === null &&
+      res.ok &&
+      parsedBody &&
+      typeof parsedBody === 'object' &&
+      (parsedBody as { method?: unknown }).method === 'tools/list'
+    ) {
+      const cloned = res.clone();
+      const body = (await cloned.json().catch(() => null)) as { result?: unknown } | null;
+      if (body?.result) cachedToolsList = body.result;
+    }
+    return res;
   } finally {
     await transport.close().catch(() => undefined);
     await server.close().catch(() => undefined);
@@ -134,7 +166,10 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     if (!message.ok) return withCors(message.response);
     const parsedBody = message.body;
     const { credential } = auth;
-    if (await isLegacyRequest(request, parsedBody)) return withCors(await serveLegacy(request, credential, parsedBody));
+    const legacy = await isLegacyRequest(request, parsedBody);
+    const fast = await tryFastToolsList(request, parsedBody, legacy);
+    if (fast) return withCors(fast);
+    if (legacy) return withCors(await serveLegacy(request, credential, parsedBody));
     const authInfo: WithCredential = {
       token: '',
       clientId: credential.clientId ?? 'api_key',

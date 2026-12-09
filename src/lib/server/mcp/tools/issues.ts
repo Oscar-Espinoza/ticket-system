@@ -70,6 +70,7 @@ export const searchIssuesTool = defineTool({
     const results = await searchIssues(userId, query, {
       projectIds: [...reachable.keys()],
       includeArchived: include_archived === true,
+      limit: limit ?? LIST_DEFAULT,
     });
     const issues: IssueSummary[] = results
       .filter((r) => reachable.has(r.issue.projectId))
