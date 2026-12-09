@@ -5,5 +5,5 @@
 import { config } from 'dotenv';
 import { assertTestDatabaseIsLocal } from './local-db/guard';
 
-config({ path: '.env.local' });
+config({ path: '.env.local', quiet: true });
 assertTestDatabaseIsLocal(process.env);

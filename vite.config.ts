@@ -36,15 +36,20 @@ function mcpUiBundle(command: 'build' | 'serve'): Plugin {
   return {
     name: 'mcp-ui-bundle',
     enforce: 'pre',
-    resolveId(source) {
-      if (!/(^|\/)ui\/app\.html\?raw$/.test(source) || existsSync(bundle)) return null;
-      if (command === 'build') this.error('src/lib/server/mcp/ui/app.html is missing: run `npm run build:mcp-ui` first.');
-      return placeholder;
+    resolveId: {
+      filter: { id: /(?:^|\/)ui\/app\.html\?raw$/ },
+      handler() {
+        if (existsSync(bundle)) return null;
+        if (command === 'build') this.error('src/lib/server/mcp/ui/app.html is missing: run `npm run build:mcp-ui` first.');
+        return placeholder;
+      },
     },
-    load(id) {
-      if (id !== placeholder) return null;
-      const html = '<!doctype html><title>Ticket System</title><p>The MCP view bundle has not been built (npm run build:mcp-ui).</p>';
-      return `export default ${JSON.stringify(html)};`;
+    load: {
+      filter: { id: new RegExp(`^${placeholder}$`) },
+      handler() {
+        const html = '<!doctype html><title>Ticket System</title><p>The MCP view bundle has not been built (npm run build:mcp-ui).</p>';
+        return `export default ${JSON.stringify(html)};`;
+      },
     },
   };
 }
@@ -57,14 +62,17 @@ export default defineConfig(async ({ mode, command }) => {
   // still accepted so existing .env files and deployments work.
   const appUrl = process.env.PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_APP_URL;
   const vapidKey = process.env.PUBLIC_VAPID_PUBLIC_KEY ?? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  const isVitest = Boolean(process.env.VITEST);
 
   return {
     plugins: [
       mcpUiBundle(command),
       // Interface language (src/lib/i18n.ts, messages/*.json); options and
-      // locale order in paraglide.options.js.
-      paraglideVitePlugin(PARAGLIDE_OPTIONS),
-      tailwindcss(),
+      // locale order in paraglide.options.js. Vitest uses locale-modules
+      // (2 files instead of 1,500+ virtual modules) to avoid multi-second
+      // per-worker import overhead.
+      paraglideVitePlugin(isVitest ? { ...PARAGLIDE_OPTIONS, outputStructure: 'locale-modules' } : PARAGLIDE_OPTIONS),
+      ...(!isVitest ? [tailwindcss()] : []),
       await sveltekit({
         adapter: process.env.VERCEL ? adapterVercel({ runtime: 'nodejs24.x' }) : adapterNode(),
         compilerOptions: {
@@ -104,6 +112,7 @@ export default defineConfig(async ({ mode, command }) => {
       setupFiles: ['src/tests/setup.ts'],
     },
     build: {
+      reportCompressedSize: false,
       rolldownOptions: {
         output: {
           // The default split gave the board page ~180 tiny preloaded chunks
