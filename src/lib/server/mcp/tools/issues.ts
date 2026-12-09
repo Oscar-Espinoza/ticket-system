@@ -70,6 +70,7 @@ export const searchIssuesTool = defineTool({
       includeArchived: include_archived === true,
       limit: cap,
       requireAiConnectors: !projectId,
+      highlightTitle: false,
     });
     const issues: IssueSummary[] = results
       .slice(0, cap)

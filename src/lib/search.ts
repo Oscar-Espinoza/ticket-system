@@ -12,7 +12,7 @@ import { and, desc, eq, exists, gt, gte, isNotNull, isNull, lt, lte, or, sql, ty
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
-import { comments, cycles, epics, issueLabels, labels, projects, tickets, users, workflowStates, workspaces } from '@/db/schema';
+import { comments, cycles, epics, issueLabels, labels, projectMembers, projects, tickets, users, workflowStates, workspaces } from '@/db/schema';
 import { toDateString, weekRange } from '@/lib/dates';
 import {
   SLA_RISK_MS,
@@ -52,6 +52,8 @@ export interface SearchOptions {
   projectIds?: string[];
   /** Exclude projects whose workspace disallows AI connectors (MCP D8, enforced in SQL). */
   requireAiConnectors?: boolean;
+  /** Run ts_headline on matched titles (default true; MCP text output uses raw title). */
+  highlightTitle?: boolean;
   includeArchived?: boolean;
   /** Max results to return (clamped to 1..50; default 50). */
   limit?: number;
@@ -275,21 +277,26 @@ export async function searchIssues(
 
   // Shared scope: the viewer's projects, never trashed, archived only on
   // request (the toggle or `is:archived`), plus the query's filter terms.
-  const scope: SQL[] = [memberOfIssueProject(userId), isNull(tickets.deletedAt)];
+  const membershipScope = options.requireAiConnectors
+    ? exists(
+        db
+          .select({ one: sql`1` })
+          .from(projectMembers)
+          .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+          .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
+          .where(
+            and(
+              eq(projectMembers.projectId, tickets.projectId),
+              eq(projectMembers.userId, userId),
+              or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
+            ),
+          ),
+      )
+    : memberOfIssueProject(userId);
+  const scope: SQL[] = [membershipScope, isNull(tickets.deletedAt)];
   if (!options.includeArchived && !wantsArchived(parsed.terms)) scope.push(isNull(tickets.archivedAt));
   if (options.projectId) scope.push(eq(tickets.projectId, options.projectId));
   if (options.projectIds) scope.push(inJsonList(tickets.projectId, options.projectIds));
-  if (options.requireAiConnectors) {
-    scope.push(
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(projects)
-          .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
-          .where(and(eq(projects.id, tickets.projectId), or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)))),
-      ),
-    );
-  }
   scope.push(...searchTermConditions(parsed.terms, userId));
 
   const cap = options.limit ? Math.max(1, Math.min(LIMIT, options.limit)) : LIMIT;
@@ -333,7 +340,10 @@ export async function searchIssues(
       .select({
         id: issueHits.id,
         irank: sql<number>`"issue_hits"."irank"`.as('irank'),
-        hlTitle: sql<string>`ts_headline('english', ${issueHits.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`.as('hl_title'),
+        hlTitle:
+          options.highlightTitle === false
+            ? sql<string | null>`null`.as('hl_title')
+            : sql<string>`ts_headline('english', ${issueHits.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`})`.as('hl_title'),
         descSnippet: sql<string | null>`case when ${issueHits.description} is null then null else ts_headline('english', ${issueHits.description}, ${query}, ${SNIPPET}) end`.as('desc_snippet'),
       })
       .from(issueHits)

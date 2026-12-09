@@ -26,7 +26,8 @@ import {
 import type { McpCredential } from './contracts';
 import { authenticateMcpRequest } from './auth';
 import { TokenBucketLimiter } from '@/lib/server/rate-limit';
-import { createMcpServer } from './server';
+import { createMcpServer, MCP_TOOLS } from './server';
+import { executeMcpTool } from './tools/common';
 import { mcpConfig } from './urls';
 
 /** Tool inputs are at most a few tens of KB; the SDK's own default is 4 MiB. */
@@ -83,23 +84,37 @@ const modern = createMcpHandler(
 );
 
 let cachedToolsList: unknown | null = null;
+const TOOL_BY_NAME = new Map(MCP_TOOLS.map((t) => [t.name, t]));
 
-async function tryFastToolsList(request: Request, parsedBody: unknown, legacy: boolean): Promise<Response | null> {
-  if (
-    !parsedBody ||
-    typeof parsedBody !== 'object' ||
-    (parsedBody as { jsonrpc?: unknown }).jsonrpc !== '2.0' ||
-    (parsedBody as { method?: unknown }).method !== 'tools/list' ||
-    (parsedBody as { id?: unknown }).id === undefined
-  ) {
-    return null;
-  }
-  const params = (parsedBody as { params?: { cursor?: unknown } }).params;
-  if (params?.cursor !== undefined) return null;
+async function tryFastDispatch(
+  request: Request,
+  credential: McpCredential,
+  parsedBody: unknown,
+  legacy: boolean,
+): Promise<Response | null> {
+  if (!parsedBody || typeof parsedBody !== 'object') return null;
+  const msg = parsedBody as { jsonrpc?: unknown; method?: unknown; id?: unknown; params?: Record<string, unknown> };
+  if (msg.jsonrpc !== '2.0' || msg.id === undefined) return null;
   const accept = (request.headers.get('accept') ?? '').toLowerCase();
   if (!accept.includes('application/json') || (legacy && !accept.includes('text/event-stream'))) return null;
-  if (cachedToolsList === null) return null;
-  return Response.json({ jsonrpc: '2.0', id: (parsedBody as { id: unknown }).id, result: cachedToolsList });
+
+  if (msg.method === 'tools/list') {
+    if (msg.params?.cursor !== undefined || cachedToolsList === null) return null;
+    return Response.json({ jsonrpc: '2.0', id: msg.id, result: cachedToolsList });
+  }
+  if (msg.method === 'tools/call') {
+    // Let 2026-07-28 requests carrying per-request client capabilities (`_meta`)
+    // go through the SDK so `declaresViews(capabilities)` is preserved.
+    if (!legacy && msg.params?._meta !== undefined) return null;
+    const name = typeof msg.params?.name === 'string' ? msg.params.name : '';
+    const tool = TOOL_BY_NAME.get(name);
+    if (!tool) return null;
+    const parsed = tool.input.safeParse(msg.params?.arguments ?? {});
+    if (!parsed.success) return null;
+    const result = await executeMcpTool(tool, parsed.data, credential, undefined);
+    return Response.json({ jsonrpc: '2.0', id: msg.id, result });
+  }
+  return null;
 }
 
 async function serveLegacy(request: Request, credential: McpCredential, parsedBody: unknown): Promise<Response> {
@@ -167,7 +182,7 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     const parsedBody = message.body;
     const { credential } = auth;
     const legacy = await isLegacyRequest(request, parsedBody);
-    const fast = await tryFastToolsList(request, parsedBody, legacy);
+    const fast = await tryFastDispatch(request, credential, parsedBody, legacy);
     if (fast) return withCors(fast);
     if (legacy) return withCors(await serveLegacy(request, credential, parsedBody));
     const authInfo: WithCredential = {

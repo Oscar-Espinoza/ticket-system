@@ -9,7 +9,7 @@
 // Every result leaves through ../ui.ts resultFor, which drops
 // `structuredContent` for clients that don't render views.
 
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, ClientCapabilities, McpServer } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
 
 import type { ApiScope } from '@/lib/api-auth';
@@ -48,6 +48,34 @@ export function insufficientScope(scope: ApiScope): CallToolResult {
   });
 }
 
+export async function executeMcpTool(
+  tool: McpTool,
+  args: unknown,
+  credential: McpCredential,
+  capabilities: ClientCapabilities | undefined,
+): Promise<CallToolResult> {
+  const write = tool.scope === 'write';
+  const refuse = async (result: CallToolResult, refusal: Refusal) => {
+    if (write) await auditRefusal(credential, tool.name, (args ?? {}) as Record<string, unknown>, refusal);
+    return result;
+  };
+  if (!credential.scopes.has(tool.scope)) {
+    return refuse(insufficientScope(tool.scope), { outcome: 'denied', reason: 'insufficient_scope' });
+  }
+  let result: CallToolResult;
+  try {
+    result = await tool.run(args as never, credential);
+  } catch (err) {
+    console.error(`[mcp] ${tool.name} failed`, err);
+    return refuse(toolError('Something went wrong on the server. Try again in a moment.'), {
+      outcome: 'failed',
+      reason: 'server_error',
+    });
+  }
+  if (result.isError) return refuse(result, refusalOf(result));
+  return resultFor(result, credential, capabilities);
+}
+
 export function registerMcpTool(server: McpServer, credential: McpCredential, tool: McpTool) {
   const write = tool.scope === 'write';
   server.registerTool(
@@ -70,26 +98,6 @@ export function registerMcpTool(server: McpServer, credential: McpCredential, to
         ...(tool.view && UI_TOOL_META),
       },
     },
-    async (args: unknown) => {
-      const refuse = async (result: CallToolResult, refusal: Refusal) => {
-        if (write) await auditRefusal(credential, tool.name, (args ?? {}) as Record<string, unknown>, refusal);
-        return result;
-      };
-      if (!credential.scopes.has(tool.scope)) {
-        return refuse(insufficientScope(tool.scope), { outcome: 'denied', reason: 'insufficient_scope' });
-      }
-      let result: CallToolResult;
-      try {
-        result = await tool.run(args as never, credential);
-      } catch (err) {
-        console.error(`[mcp] ${tool.name} failed`, err);
-        return refuse(toolError('Something went wrong on the server. Try again in a moment.'), {
-          outcome: 'failed',
-          reason: 'server_error',
-        });
-      }
-      if (result.isError) return refuse(result, refusalOf(result));
-      return resultFor(result, credential, server.server.getClientCapabilities());
-    },
+    (args: unknown) => executeMcpTool(tool, args, credential, server.server.getClientCapabilities()),
   );
 }
