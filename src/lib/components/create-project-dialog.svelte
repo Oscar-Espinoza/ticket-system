@@ -15,7 +15,7 @@
 
   import { createProject, type CreateProjectState } from '@/lib/actions/projects';
   import TemplateSelect from '@/lib/components/project-templates/template-select.svelte';
-  import { useProjectTemplates } from '@/lib/components/project-templates/template-select.svelte.ts';
+  import { useProjectTemplates } from '@/lib/components/project-templates/template-select-state.svelte.ts';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,

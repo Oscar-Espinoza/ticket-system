@@ -1,6 +1,7 @@
 // SvelteKit 3 app + Vitest config (SvelteKit 3 reads its options from here;
 // there is no svelte.config.js).
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import adapterNode from '@sveltejs/adapter-node';
 import adapterVercel from '@sveltejs/adapter-vercel';
@@ -54,6 +55,47 @@ function mcpUiBundle(command: 'build' | 'serve'): Plugin {
   };
 }
 
+function newestMtime(dir: string): number {
+  if (!existsSync(dir)) return 0;
+  const st = statSync(dir);
+  if (!st.isDirectory()) return st.mtimeMs;
+  let max = st.mtimeMs;
+  for (const name of readdirSync(dir)) {
+    const t = newestMtime(join(dir, name));
+    if (t > max) max = t;
+  }
+  return max;
+}
+
+/**
+ * Vitest uses pre-compiled `locale-modules` in `.svelte-kit/paraglide-test`
+ * (loaded natively by Node via `server.deps.external`) instead of Paraglide's
+ * 1,500+ virtual modules. Recompiles only when `messages/` changes and leaves
+ * `src/lib/paraglide` untouched so `svelte-check --incremental` stays warm.
+ */
+async function vitestParaglide(): Promise<Plugin> {
+  const outdir = fileURLToPath(new URL('./.svelte-kit/paraglide-test', import.meta.url));
+  const marker = join(outdir, 'messages', '_index.js');
+  const outMtime = existsSync(marker) ? statSync(marker).mtimeMs : 0;
+  const inMtime = Math.max(newestMtime('messages'), newestMtime('project.inlang/settings.json'), newestMtime('paraglide.options.js'));
+  if (outMtime <= inMtime) {
+    const { compile } = await import('@inlang/paraglide-js');
+    await compile({ ...PARAGLIDE_OPTIONS, outdir, outputStructure: 'locale-modules', emitTsDeclarations: false });
+  }
+  return {
+    name: 'vitest-paraglide',
+    enforce: 'pre',
+    resolveId: {
+      filter: { id: /(?:^@\/lib\/paraglide\/|\/src\/lib\/paraglide\/)/ },
+      handler(source) {
+        const sub = source.replace(/^.*\/paraglide\//, '');
+        const candidate = join(outdir, sub.endsWith('.js') ? sub : `${sub}.js`);
+        return existsSync(candidate) ? candidate : null;
+      },
+    },
+  };
+}
+
 export default defineConfig(async ({ mode, command }) => {
   // Vite and SvelteKit don't put .env / .env.local into process.env, and the
   // server code reads process.env. Real environment variables win over files.
@@ -67,11 +109,7 @@ export default defineConfig(async ({ mode, command }) => {
   return {
     plugins: [
       mcpUiBundle(command),
-      // Interface language (src/lib/i18n.ts, messages/*.json); options and
-      // locale order in paraglide.options.js. Vitest uses locale-modules
-      // (2 files instead of 1,500+ virtual modules) to avoid multi-second
-      // per-worker import overhead.
-      paraglideVitePlugin(isVitest ? { ...PARAGLIDE_OPTIONS, outputStructure: 'locale-modules' } : PARAGLIDE_OPTIONS),
+      isVitest ? await vitestParaglide() : paraglideVitePlugin(PARAGLIDE_OPTIONS),
       ...(!isVitest ? [tailwindcss()] : []),
       await sveltekit({
         adapter: process.env.VERCEL ? adapterVercel({ runtime: 'nodejs24.x' }) : adapterNode(),
@@ -110,6 +148,11 @@ export default defineConfig(async ({ mode, command }) => {
       environment: 'node',
       globals: true,
       setupFiles: ['src/tests/setup.ts'],
+      server: {
+        deps: {
+          external: [/\/\.svelte-kit\/paraglide-test\//],
+        },
+      },
     },
     build: {
       reportCompressedSize: false,

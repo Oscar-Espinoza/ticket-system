@@ -23,7 +23,7 @@
   } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import type { TemplateSourceProject, TemplateWorkspaceOption } from './template-types';
-  import { invalidateProjectTemplates } from './template-select.svelte.ts';
+  import { invalidateProjectTemplates } from './template-select-state.svelte.ts';
 
   const PRIVATE = 'private';
 

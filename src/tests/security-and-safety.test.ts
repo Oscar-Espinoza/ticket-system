@@ -130,7 +130,7 @@ describe('database safety guard & driver selection', () => {
 
     const push = spawnSync('node_modules/.bin/drizzle-kit', ['push'], {
       encoding: 'utf8',
-      env: { ...process.env, DATABASE_URL: HOSTED, DRIZZLE_ALLOW_REMOTE: '' },
+      env: { ...process.env, DATABASE_URL: HOSTED, DRIZZLE_ALLOW_REMOTE: '', LOCAL_DB_TESTS: '' },
       timeout: 30_000,
     });
     expect(push.status).not.toBe(0);

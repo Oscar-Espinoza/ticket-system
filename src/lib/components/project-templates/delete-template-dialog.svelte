@@ -14,7 +14,7 @@
     AlertDialogTitle,
   } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
-  import { invalidateProjectTemplates } from './template-select.svelte.ts';
+  import { invalidateProjectTemplates } from './template-select-state.svelte.ts';
 
   let { template, onClose }: { template: ProjectTemplateRow | null; onClose: () => void } =
     $props();

@@ -4,7 +4,7 @@
   `templates` is undefined while loading; `value` '' = default workflow.
 -->
 <script module lang="ts">
-  export { invalidateProjectTemplates, useProjectTemplates } from './template-select.svelte.ts';
+  export { invalidateProjectTemplates, useProjectTemplates } from './template-select-state.svelte.ts';
 
   const DEFAULT = 'default';
 </script>

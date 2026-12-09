@@ -43,7 +43,7 @@
   import { onProjectChanged } from '@/lib/sync/broadcast';
   import { setSyncUser } from '@/lib/svelte/outbox.svelte';
   import { refreshAfterWrite } from '@/lib/svelte/refresh.svelte';
-  import { useProjectPresence } from './live-updates.svelte.ts';
+  import { useProjectPresence } from './live-updates-state.svelte.ts';
 
   let { projectId }: { projectId: string } = $props();
 

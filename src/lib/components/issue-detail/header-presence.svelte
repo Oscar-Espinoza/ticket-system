@@ -11,7 +11,7 @@
   import { formatList, m } from '@/lib/i18n';
   import { Avatar } from '@/lib/components/ui-icons';
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/lib/components/ui/tooltip';
-  import { useProjectPresence } from '@/lib/components/project/slots/live-updates.svelte.ts';
+  import { useProjectPresence } from '@/lib/components/project/slots/live-updates-state.svelte.ts';
   import { isPendingIssue, type IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import type { IssueRow } from '@/lib/issue-model';
 
