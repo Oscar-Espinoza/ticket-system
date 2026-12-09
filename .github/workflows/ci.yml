@@ -159,3 +159,4 @@ jobs:
           set -euo pipefail
           npm run test:db:neon -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-neon.json"
           node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-neon.json"
+          node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-neon.json"
