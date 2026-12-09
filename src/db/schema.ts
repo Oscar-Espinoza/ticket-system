@@ -12,6 +12,7 @@
 
 import {
   type AnyPgColumn,
+  customType,
   pgTable,
   text,
   timestamp,
@@ -26,7 +27,13 @@ import {
   uniqueIndex,
   index,
 } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return 'tsvector';
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Better Auth core tables
@@ -487,6 +494,9 @@ export const tickets = pgTable(
     deletedAt: timestamp('deleted_at'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      (): SQL => sql`to_tsvector('english', coalesce("title", '') || ' ' || coalesce("description", ''))`,
+    ),
   },
   (table) => ({
     // D-08: per-project ticket-number uniqueness enforced at schema level.
@@ -503,6 +513,7 @@ export const tickets = pgTable(
       ),
     cycleIdx: index('ticket_cycle_idx').on(table.cycleId),
     epicIdx: index('ticket_epic_idx').on(table.epicId),
+    searchVectorIdx: index('ticket_search_vector_idx').using('gin', table.searchVector),
   }),
 );
 
@@ -574,8 +585,14 @@ export const comments = pgTable(
     editedAt: timestamp('edited_at'),
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
+    searchVector: tsvector('search_vector').generatedAlwaysAs(
+      (): SQL => sql`to_tsvector('english', coalesce("body", ''))`,
+    ),
   },
-  (table) => [index('comment_ticket_idx').on(table.ticketId, table.createdAt)],
+  (table) => [
+    index('comment_ticket_idx').on(table.ticketId, table.createdAt),
+    index('comment_search_vector_idx').using('gin', table.searchVector),
+  ],
 );
 
 export const commentReactions = pgTable(

@@ -259,7 +259,7 @@ export function searchTermConditions(terms: SearchTerm[], userId: string, now = 
   });
 }
 
-const commentDocument = sql`to_tsvector('english', ${comments.body})`;
+const commentDocument = sql`${comments.searchVector}`;
 
 function hasMark(text: string | null): text is string {
   return !!text && text.includes(MARK_START);

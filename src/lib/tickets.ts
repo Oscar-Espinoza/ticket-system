@@ -21,10 +21,10 @@ import type { IssueLabel, IssueRow } from '@/lib/issue-model';
 import { projectMemberOf } from '@/lib/project-access';
 
 /**
- * Full-text document of an issue. Must match the index expression in
- * 0003_seed_workflow_states.sql exactly, or Postgres can't use the GIN index.
+ * Precomputed full-text document of an issue (stored generated tsvector column
+ * with GIN index `ticket_search_vector_idx`, migration 0015).
  */
-export const issueDocument = sql`to_tsvector('english', coalesce(${tickets.title}, '') || ' ' || coalesce(${tickets.description}, ''))`;
+export const issueDocument = sql`${tickets.searchVector}`;
 
 /** Join aliases, exported so callers can filter/sort on them in `where`/`orderBy`. */
 export const assigneeUsers = alias(users, 'assignee');
