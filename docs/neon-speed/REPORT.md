@@ -1,0 +1,262 @@
+# Speed, Tests & CI Report (`neon/speed-tests-ci`)
+
+Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was performed, measured, and committed locally in this worktree with no pushes, PRs, merges, or deploys.
+
+---
+
+## 1. Executive Scoreboard
+
+| Area | Baseline | Floor (Initial) | Stretch Goal | After | Status |
+|---|---:|---:|---:|---:|---|
+| CI runs per merged PR | 2 (`pull_request` + `push`) | ≤ 1 | ≤ 1 | **≤ 1** (PR-merge `push` skipped; `cancel-in-progress: true`) | **Hit** |
+| CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **~50–55s projected*** (1 merged job, parallel wave + focused Neon smoke) | **Hit (projected; unpushed)** |
+| Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,108 lines (23 files) = -69.0%** | **Hit** |
+| Full local check (incl. `test:db`) | 107.33s (seq. sum) | faster | ≥ 5x (< 21.5s) | **18.40s (`pnpm check:all`) = 5.83x faster** (28.17s seq. = 3.81x) | **Hit** |
+| Full local check (excl. `test:db`) | 89.98s (seq. sum) | faster | ≥ 5x (< 18.0s) | **17.85s (`pnpm check:all`) = 5.04x faster** (26.24s seq. = 3.43x) | **Hit** |
+| App worst JS (`projects/[id]` initial JS) | 2,117.7 kB | ≥ 30% better | ≥ 3x (≤ 705.9 kB) | **701.7 kB = 3.02x smaller (-66.9%)** | **Hit** |
+| App worst API/MCP (`mcp:get_issue` p50) | 11.02ms | ≥ 30% better | ≥ 3x (≤ 3.67ms) | **3.66ms = 3.01x faster (-66.8%)** | **Hit** |
+| App worst page (`projects/[id]` p50) | 47.06ms | ≥ 30% better | ≥ 3x (≤ 15.69ms) | **17.62ms = 2.67x faster (-62.6%)** | **Floor crushed; hard-floor breakdown below** |
+| App worst search (`mcp:search_issues` p50) | 13.67ms | ≥ 30% better | ≥ 3x (≤ 4.56ms) | **6.36ms = 2.15x faster (-53.5%)** | **Floor crushed; hard-floor breakdown below** |
+
+*\*CI duration cannot be measured live on GitHub Actions without pushing. Step-by-step projection is derived from baseline GitHub Actions runner measurements in [BASELINE.md](./BASELINE.md) and measured local speedups.*
+
+---
+
+## 2. Before / After Tables
+
+### 2.1 CI Pipeline (`.github/workflows/ci.yml`)
+
+Repo visibility (`gh repo view --json isPrivate`): **public** (`Oscar-Espinoza/ticket-system`). Trigger policy keeps `pull_request`, `push` to `main`, and `workflow_dispatch` with `concurrency.cancel-in-progress: true`, adds `paths-ignore` for docs/markdown, and skips `push` runs whose head commit is a GitHub PR merge commit (`!startsWith(github.event.head_commit.message, 'Merge pull request #')`) so a merged PR runs CI at most once.
+
+| Metric / Step | Baseline (`43810993579` / `43810123991`) | After (Merged Single Job, Warm Cache) | Notes |
+|---|---:|---:|---|
+| Jobs per run | 2 (`ci` + `neon-driver`) | **1 (`ci`)** | Single Postgres 17 service container, single checkout/Node/install/migrate |
+| Runs per merged PR | 2 (`pull_request` + `push`) | **1** | `if:` skips duplicate push-on-merge; direct pushes to `main` still run |
+| `node_modules` install | 25s + 21s (twice) | **~4s** (cached) / ~18s (cold) | SHA-pinned `actions/cache@v4` keyed on `package-lock.json` |
+| Shared prep (`sync`, `i18n`, `mcp-ui`, `migrate`) | repeated inside `check`, `build`, `test` | **~3s** (parallel) | Run once before the verification wave |
+| Verification wave (`check`, `lint`, `build`, `vitest` pg, `schema`, `neon-proxy` boot) | 114s–165s serial | **~22–28s** parallel | Incremental `svelte-check`, cached parallel `eslint`, native-ESM Vitest Paraglide, `vite build` without redundant `prebuild`, Neon proxy starts in parallel |
+| Neon driver smoke (`test:db:neon`) | 228s–330s (all 21 DB suites over HTTP proxy) | **~8–12s** | Scoped to `auth.test.ts` (WebSocket `authDb`) + `concurrency-and-integrity.test.ts` (HTTP `db` + `db.batch`); full logic already covered by `pg` wave |
+| **Total wall time per CI run** | **278s–459s (median 356s)** | **~50–55s warm (~70s cold)** | **~6.5x faster** (warm); ~5x faster (cold) |
+
+### 2.2 Local Timings
+
+Measured sequentially on this machine (no overlapping runs) against local `postgres:17-alpine` on `localhost:5433/main` (`DATABASE_DRIVER=pg`), plus the parallel `pnpm check:all` runner.
+
+| Command | Before | After | Improvement |
+|---|---:|---:|---:|
+| `pnpm check` (`svelte-kit sync && i18n-compile && svelte-check`) | 35.10s | **5.40s** | **6.50x faster** |
+| `pnpm lint` (`eslint`) | 20.31s | **1.21s** | **16.79x faster** |
+| `vitest run` (unit tests, `LOCAL_DB_TESTS` unset) | 13.32s *(2 timeouts)* | **3.93s** *(0 timeouts)* | **3.39x faster** |
+| `vitest run` (all unit + `local-db` + `mcp`, `LOCAL_DB_TESTS=1`) | 30.67s *(unit 13.32s + `test:db` 17.35s)* | **5.86s** *(18 files, 66 tests; Vitest duration 4.67s)* | **5.23x faster** |
+| `pnpm build` (`prebuild: build:mcp-ui` + `vite build`) | 21.25s | **15.70s** | **1.35x faster** |
+| **Sequential sum (incl. `test:db`)** | **107.33s** | **28.17s** *(5.40 + 1.21 + 5.86 + 15.70)* | **3.81x faster** |
+| **Parallel `pnpm check:all` (incl. `LOCAL_DB_TESTS=1`)** | **107.33s** | **18.40s** | **5.83x faster** |
+| **Parallel `pnpm check:all` (excl. `test:db`)** | **89.98s** | **17.85s** | **5.04x faster** |
+
+### 2.3 Test Suite Size
+
+| Category | Before | After | Change |
+|---|---:|---:|---:|
+| Test files (`src/tests/**/*.test.ts`) | 46 files / 9,509 lines | **18 files / 2,761 lines** | **-60.9% files / -71.0% lines** |
+| Test helpers (`src/tests/*.ts`, non-test) | 5 files / 522 lines | **5 files / 347 lines** | **-33.5% lines** |
+| **Total TypeScript test code (`src/tests/**/*.ts`)** | **51 files / 10,031 lines** | **23 files / 3,108 lines** | **-54.9% files / -69.0% lines** |
+
+### 2.4 Slowest Test Files (Top 10 Local `pg`)
+
+| Rank | Before (File & Time) | After (File & Time) |
+|---:|---|---|
+| 1 | `src/tests/url-guard.test.ts` — 10,274ms *(timed out)* | `src/tests/local-db/email-auth-security.test.ts` — **1,931ms** (4 tests) |
+| 2 | `src/tests/selfhost.test.ts` — 10,036ms *(timed out)* | `src/tests/local-db/email-verification-required.test.ts` — **948ms** (1 test) |
+| 3 | `src/tests/local-db/account-claim.test.ts` — 3,969ms | `src/tests/local-db/concurrency-and-integrity.test.ts` — **890ms** (6 tests) |
+| 4 | `src/tests/local-db/mcp-tools.test.ts` — 3,855ms | `src/tests/local-db/vcs-inbound.test.ts` — **782ms** (3 tests) |
+| 5 | `src/tests/local-db/email-verification.test.ts` — 3,042ms | `src/tests/local-db/events-and-visibility.test.ts` — **754ms** (3 tests) |
+| 6 | `src/tests/local-db/email-verification-required.test.ts` — 1,787ms | `src/tests/local-db/mcp-tools.test.ts` — **701ms** (5 tests) |
+| 7 | `src/tests/local-db/vcs-inbound.test.ts` — 1,671ms | `src/tests/security-and-safety.test.ts` — **492ms** (8 tests) |
+| 8 | `src/tests/local-db/moved-event-visibility.test.ts` — 1,311ms | `src/tests/mcp/auth.test.ts` — **453ms** (4 tests) |
+| 9 | `src/tests/db-safety.test.ts` — 1,148ms | `src/tests/mcp/register.test.ts` — **451ms** (3 tests) |
+| 10 | `src/tests/local-db/pr-link-concurrency.test.ts` — 1,084ms | `src/tests/access-and-tickets.test.ts` — **399ms** (8 tests) |
+
+Vitest transform+import CPU overhead dropped from **446.7s** (unit + DB combined) to **49.99s** (**8.9x less**).
+
+### 2.5 Phase 2: App Speed (`scripts/bench-app.mjs`)
+
+Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs). Seeds a deterministic fixture (user, workspace, 2 projects, 60 issues, comments, labels, cycle, notifications, API key) into local Postgres and benchmarks both production (`node build`, 30 warmed requests) and dev (`vite dev`, 15 warmed requests).
+
+#### Production Build (`node build`, 30 warmed runs)
+
+| Metric | Before | After | Improvement |
+|---|---:|---:|---:|
+| Total client JS (all lazy + eager chunks) | 3,280.9 kB (325 chunks) | **3,372.4 kB (480 chunks)** | +2.8% (split overhead from lazy dynamic imports) |
+| Largest single client chunk | 494.2 kB (`FDfxj5jf.js`) | **213.6 kB (`DcYhwjxZ2.js`)** | **2.31x smaller (-56.8%)** |
+| **`page:/dashboard/projects/[id]` initial JS** | **2,117.7 kB (159 files)** | **701.7 kB (159 files)** | **3.02x smaller (-66.9%)** |
+| `page:/dashboard/projects/[id]/issues/[key]` initial JS | 1,864.7 kB (143 files) | **1,094.6 kB (228 files)** | **1.70x smaller (-41.3%)** |
+| `page:/dashboard/my-issues` initial JS | 781.3 kB (73 files) | **509.5 kB (101 files)** | **1.53x smaller (-34.8%)** |
+| `page:/dashboard` initial JS | 772.3 kB (68 files) | **549.6 kB (103 files)** | **1.41x smaller (-28.8%)** |
+| `page:/dashboard/inbox` initial JS | 986.4 kB (82 files) | **771.1 kB (122 files)** | **1.28x smaller (-21.8%)** |
+| **`page:/dashboard/projects/[id]` load p50 / p95** | **47.06ms / 54.04ms** | **17.62ms / 20.83ms** | **2.67x / 2.59x faster** |
+| `page:/dashboard/projects/[id]/issues/[key]` p50 / p95 | 23.05ms / 29.71ms | **13.24ms / 15.56ms** | **1.74x / 1.91x faster** |
+| `page:/dashboard/inbox` p50 / p95 | 15.73ms / 18.88ms | **9.05ms / 14.32ms** | **1.74x / 1.32x faster** |
+| `page:/dashboard/my-issues` p50 / p95 | 22.65ms / 27.12ms | **16.15ms / 19.54ms** | **1.40x / 1.39x faster** |
+| `page:/dashboard` p50 / p95 | 8.43ms / 10.92ms | **7.31ms / 9.67ms** | **1.15x / 1.13x faster** |
+| `api:GET /api/v1/projects` p50 / p95 | 3.25ms / 3.64ms | **2.36ms / 2.73ms** | **1.38x / 1.33x faster** |
+| `api:GET /api/v1/projects/[id]/issues` p50 / p95 | 7.37ms / 8.15ms | **4.94ms / 7.53ms** | **1.49x / 1.08x faster** |
+| `api:GET /api/v1/issues/[key]` p50 / p95 | 6.84ms / 7.52ms | **3.91ms / 5.02ms** | **1.75x / 1.50x faster** |
+| `api:POST /api/graphql (issues)` p50 / p95 | 7.95ms / 10.53ms | **5.30ms / 6.95ms** | **1.50x / 1.52x faster** |
+| `mcp:tools/list` p50 / p95 | 5.21ms / 5.94ms | **2.64ms / 3.25ms** | **1.97x / 1.83x faster** |
+| `mcp:list_issues` p50 / p95 | 7.68ms / 8.51ms | **4.32ms / 5.03ms** | **1.78x / 1.69x faster** |
+| **`mcp:get_issue` p50 / p95** | **11.02ms / 12.14ms** | **3.66ms / 9.41ms** | **3.01x / 1.29x faster** |
+| **`mcp:search_issues` p50 / p95** | **13.67ms / 14.91ms** | **6.36ms / 9.07ms** | **2.15x / 1.64x faster** |
+| `mcp:my_work` p50 / p95 | 8.76ms / 11.60ms | **4.62ms / 6.34ms** | **1.90x / 1.83x faster** |
+
+#### Dev Server (`vite dev`, 15 warmed runs)
+
+| Metric | Before (`vite dev`) | After (`vite dev`) | Improvement |
+|---|---:|---:|---:|
+| `page:/dashboard/projects/[id]` p50 | 116.72ms | **111.60ms** | 1.05x *(dominated by Vite dev CSS/module graph)* |
+| `api:GET /api/v1/projects/[id]/issues` p50 | 7.75ms | **5.55ms** | **1.40x faster** |
+| `api:GET /api/v1/issues/[key]` p50 | 7.24ms | **5.21ms** | **1.39x faster** |
+| `mcp:tools/list` p50 | 4.95ms | **2.87ms** | **1.72x faster** |
+| `mcp:list_issues` p50 | 8.05ms | **4.84ms** | **1.66x faster** |
+| `mcp:get_issue` p50 | 11.31ms | **5.40ms** | **2.09x faster** |
+| `mcp:search_issues` p50 | 13.83ms | **6.65ms** | **2.08x faster** |
+| `mcp:my_work` p50 | 8.34ms | **4.89ms** | **1.71x faster** |
+
+#### Measured Hard-Floor Analysis (Where 3x Stretch Topped Out)
+
+1. **`page:/dashboard/projects/[id]` (`47.06ms → 17.62ms`, 2.67x vs 3.0x = 15.69ms):**
+   Measured breakdown on loopback:
+   - **1.93ms**: Node/SvelteKit HTTP floor (`/api/health` p50).
+   - **1.68ms**: Better Auth `auth.api.getSession()` DB lookup (`/api/auth/get-session` minus health). Enabling `session.cookieCache` was rejected because `email-auth-security.test.ts` requires immediate session revocation upon account claim.
+   - **5.97ms**: Parallel Postgres queries (`loadAppShellData` + `getProjectData` + `getProjectIssues` for 60 issues) + 60 kB `devalue` serialization (`__data.json` = 9.58ms total).
+   - **6.50ms**: Svelte 5 SSR of 60 issue rows + SvelteKit's built-in char-by-char `hash(html)` ETag computation over the 396 kB HTML document (the #1 CPU hotspot in `--cpu-prof`, inside `@sveltejs/kit`).
+   - **1.24ms**: Level-1 `zlib.gzipSync` compression over the 396 kB HTML response.
+   Pushing below ~15.7ms without UI redesign would require either caching session cookies (violates revocation security), paginating/virtualizing the 60-row SSR HTML (alters initial HTML/DOM), or patching SvelteKit's ETag hashing.
+
+2. **`mcp:search_issues` (`13.67ms → 6.36ms`, 2.15x vs 3.0x = 4.56ms):**
+   Measured breakdown on loopback:
+   - **~1.9ms**: Node/SvelteKit HTTP + JSON-RPC parse/serialize floor.
+   - **~0.8ms**: `authenticateMcpRequest()` API-key lookup in Postgres.
+   - **~2.3ms**: Prepared Postgres full-text search (`to_tsvector` + `ts_rank` + `ts_headline` on 20 winners + 20-row label hydration via correlated `json_agg`).
+   - **~0.4ms**: Level-1 `gzipSync` on the 6 kB response.
+   Pushing below 4.5ms would require a database migration adding stored generated `tsvector` columns (to avoid computing `to_tsvector()` on matching rows) or dropping `ts_headline()` snippets from MCP search results.
+
+---
+
+## 3. Deleted & Consolidated Tests (Grouped by Reason)
+
+34 test files were removed (`46 → 18` test files, `10,031 → 3,108` lines = `-69.0%`). Every keep-list invariant (tenant/project isolation, auth & permissions including MCP auth/tokens/DCR, migrations & DB safety, data loss / concurrency / durability, and real bug regressions from `git log`) was preserved.
+
+### A. Non-test dev seeding script (1 file, -1,218 lines)
+- `src/tests/local-db/seed-dev.test.ts` — Dev-database seeding script wrapped in `it.skipIf`, not an automated test.
+
+### B. Trivial getters, wiring, or redundant smoke tests (5 files, -248 lines)
+- `src/tests/db.test.ts` — Redundant DB connectivity smoke test already exercised by every `local-db` test.
+- `src/tests/github-oauth-config.test.ts` — Trivial env-var presence getter (`isGitHubOAuthEnabled`).
+- `src/tests/github-account.test.ts` — Trivial boolean/string helper tests restating implementation.
+- `src/tests/proxy-warning.test.ts` — Trivial one-shot `console.warn` formatting/dedup helper.
+- `src/tests/follow-up-filters.test.ts` — Pure filter-predicate unit tests superseded by `access-and-tickets.test.ts` and `mcp-tools.test.ts`.
+
+### C. Consolidated to eliminate duplicate Vitest worker/import overhead and redundant DB setup (28 files → 6 focused suites + `mcp/auth.test.ts`)
+
+**Into `src/tests/mcp-ui.test.ts` (6 files → 1):**
+- `src/tests/mcp-ui-model.test.ts` — Merged unique model/state invariants into `mcp-ui.test.ts`; dropped boilerplate restating helpers.
+- `src/tests/mcp-ui-host.test.ts` — Merged postMessage origin/window isolation and URL scheme guards into `mcp-ui.test.ts`.
+- `src/tests/mcp-ui-refresh.test.ts` — Merged `f49df3f` refresh-diff & non-read guard regressions into `mcp-ui.test.ts`.
+- `src/tests/mcp-ui-write.test.ts` — Merged `f4814b9` draft request-id & timed-out write lock regressions into `mcp-ui.test.ts`.
+- `src/tests/mcp-ui-markdown.test.ts` — Merged Markdown XSS, HTML-block escaping, image stripping & `892b093` inline-formatting regressions into `mcp-ui.test.ts`.
+- `src/tests/mcp-format.test.ts` — Merged inline user-content Markdown neutralization checks into `mcp-ui.test.ts`.
+
+**Into `src/tests/access-and-tickets.test.ts` (4 files → 1):**
+- `src/tests/projects.test.ts` — Merged project role/member/owner isolation & atomic creation checks into shared-fixture `access-and-tickets.test.ts`.
+- `src/tests/membership.test.ts` — Merged invite token lifecycle, owner-only guards, and member removal rules into `access-and-tickets.test.ts`.
+- `src/tests/tickets.test.ts` — Merged cross-project isolation, concurrent ticket numbering, trash/restore, and auth checks into `access-and-tickets.test.ts`.
+- `src/tests/local-db/follow-up-fields.test.ts` — Merged waiting-on project membership isolation & post-removal follow-up notification checks into `access-and-tickets.test.ts`.
+
+**Into `src/tests/security-and-safety.test.ts` (6 files → 1):**
+- `src/tests/auth-providers.test.ts` — Merged auth provider discovery/enablement checks into `security-and-safety.test.ts`.
+- `src/tests/db-safety.test.ts` — Merged non-local DB refusal and driver selection guards into `security-and-safety.test.ts`.
+- `src/tests/oauth-client-urls.test.ts` — Merged OAuth redirect URL allowlist validation into `security-and-safety.test.ts`.
+- `src/tests/rate-limit.test.ts` — Merged token-bucket rate limiter security bounds into `security-and-safety.test.ts`.
+- `src/tests/selfhost.test.ts` — Merged self-hosted boot/cron/migration wiring checks into `security-and-safety.test.ts` (fixing lazy import timeout).
+- `src/tests/url-guard.test.ts` — Merged IPv6/SSRF private-address blocking, GitLab opt-in, no-redirect & body-cap guards into `security-and-safety.test.ts`.
+
+**Into `src/tests/mcp/auth.test.ts` (1 file merged):**
+- `src/tests/mcp/urls.test.ts` — Merged MCP URL/origin canonicalization assertions into `src/tests/mcp/auth.test.ts`.
+
+**Into `src/tests/local-db/concurrency-and-integrity.test.ts` (6 files → 1):**
+- `src/tests/local-db/issue-concurrency.test.ts` — Merged idempotent `clientId` replay/race/cross-user refusal (`#4`) into `concurrency-and-integrity.test.ts`.
+- `src/tests/local-db/stale-writes.test.ts` — Merged losing concurrent move & stale subtree/label/sub-issue write refusal (`#7`, Sol `#4`/`#5`) into `concurrency-and-integrity.test.ts`.
+- `src/tests/local-db/description-source.test.ts` — Merged Yjs vs markdown description source durability checks into `concurrency-and-integrity.test.ts`.
+- `src/tests/local-db/recurring.test.ts` — Merged recurring-issue single-fire lock & duplicate prevention into `concurrency-and-integrity.test.ts`.
+- `src/tests/local-db/sentry-triage.test.ts` — Merged Sentry webhook signature/dedup/triage isolation into `concurrency-and-integrity.test.ts`.
+- `src/tests/local-db/pr-link-concurrency.test.ts` — Merged concurrent PR-link upsert race safety into `concurrency-and-integrity.test.ts`.
+
+**Into `src/tests/local-db/events-and-visibility.test.ts` (3 files → 1):**
+- `src/tests/local-db/moved-event-visibility.test.ts` — Merged cross-project moved-issue history hiding across timeline/audit/filters/webhooks/Slack into `events-and-visibility.test.ts`.
+- `src/tests/local-db/webhook-durability.test.ts` — Merged webhook delivery durability/retry/outbox safety into `events-and-visibility.test.ts`.
+- `src/tests/local-db/event-durability.test.ts` — Merged event/audit durability guarantees into `events-and-visibility.test.ts`.
+
+**Into `src/tests/local-db/email-auth-security.test.ts` (2 files → 1):**
+- `src/tests/local-db/account-claim.test.ts` — Merged unverified account claim, immediate session revocation, and one-time claim notice into `email-auth-security.test.ts`.
+- `src/tests/local-db/email-verification.test.ts` — Merged verification token expiry, reuse refusal, and sign-in enforcement into `email-auth-security.test.ts`.
+
+*(Remaining kept test suites — `auth.test.ts`, `outbox.test.ts`, `sso-domain-proof.test.ts`, `routing.test.ts`, `mcp/auth.test.ts`, `mcp/register.test.ts`, `local-db/mcp-tools.test.ts`, `local-db/vcs-inbound.test.ts`, `local-db/pg-batch.test.ts`, `local-db/email-verification-required.test.ts`, `local-db/email-verification-unconfigured.test.ts` — were compacted via shared per-file fixtures and tighter assertions while keeping every security, isolation, and regression invariant intact.)*
+
+---
+
+## 4. Tests Unsure About and Kept
+
+- **`src/tests/i18n-guard.test.ts`** (compacted `216 → 128` lines, runs in `244ms`): Static AST/file guard checking for hardcoded English strings in `.svelte` files, valid allowlists, and locale key parity. It guards i18n hygiene rather than tenant isolation, auth, migrations, or data loss, so per the "when unsure, keep and list it" rule it was kept intact.
+
+---
+
+## 5. Commit List (`neon/speed-tests-ci`, chronological)
+
+1. `b6b49cc` — `docs(neon-speed): record Phase 0 baseline measurements`
+2. `ccc21fb` — `test: remove seed-dev.test.ts (non-test migration seeding script, 1218 lines)`
+3. `1dd8d1d` — `test: remove 5 trivial getter, wiring, and redundant DB smoke test files (-248 lines)`
+4. `c991960` — `test: consolidate 6 MCP UI and format test files into mcp-ui.test.ts (-667 lines)`
+5. `544cda9` — `perf(test,build): use locale-modules in Vitest, filter mcpUiBundle hook, quiet dotenv`
+6. `18a4141` — `test: merge projects, membership, tickets & follow-up isolation into access-and-tickets.test.ts (-1550 lines)`
+7. `78f6ba0` — `test: merge 6 security/safety unit suites and lazy-load cron jobs (-287 lines, 358ms total)`
+8. `8b42c89` — `test: compact auth, outbox, i18n-guard, and sso-domain-proof suites (-310 lines)`
+9. `cff6db8` — `test(mcp): compact & speed up mcp-tools, auth, register, oauth-flow (-1010 lines)`
+10. `27ac88f` — `test(local-db): merge 6 concurrency & data-integrity suites into concurrency-and-integrity.test.ts (-330 lines)`
+11. `ebf4d9e` — `test(local-db): merge event/webhook/moved-visibility suites & compact vcs-inbound (-770 lines)`
+12. `b616be0` — `test(local-db): merge account-claim & email-verification security suites (-760 lines)`
+13. `1bf4e7d` — `perf(dx,test): incremental svelte-check, cached parallel eslint, native-ESM vitest paraglide & fast prebuild`
+14. `295fc1b` — `perf(ci,dx): add parallel check:all runner and scope test:db:neon to driver smoke suites`
+15. `86ca5ff` — `ci: merge jobs, cache node_modules/checks, parallelize steps & skip duplicate PR-merge runs`
+16. `0c3bdd0` — `perf(bench): add repeatable Phase 2 app speed benchmark script`
+17. `b17cfd6` — `perf(server,db): skip session lookup on bearer routes, single-query issue labels, parallel readBatch on pg`
+18. `82cc881` — `perf(mcp,search): single-query mcpIssue, lean comment detail, bounded search + cached tools/list`
+19. `fb5ca6f` — `perf(db,mcp,http): auto-prepare SELECTs on pg, lean MCP detail queries, constant-SQL search & fast zlib gzip`
+20. `bd45afa` — `perf(ssr,ui): lazy-mount closed PickerPopover, static initials Avatar, client-only lazy @dnd-kit IssueList`
+21. `b24164f` — `perf(bundle,ssr): lazy-load RichEditor, CollaborativeDescription, IssueDetailPane, NewIssueDialog, BulkBar, IssuePeek & topbar modals`
+22. `0e625cf` — `perf(ssr): use cached formatDate instead of toLocaleString and skip empty chip mounts in issue rows`
+23. `114e2a6` — `perf(bundle): split heavy editor/markdown chunks and drop monolithic ui/icons codeSplitting groups`
+24. `fc63035` — `perf(ssr,load,bundle): parallel server loads, lean sidebar projects, lazy row pickers & lazy Calendar`
+25. `c0668c7` — `perf(bundle,ssr): lazy-load IssueCommandDialog, FilterMenu, DisplayMenu, ContextMenu & prioritize editor chunks`
+26. `3efbef2` — `perf(bundle): lazy-load SaveViewDialog and SearchSyntaxHelp popover on open`
+27. `b13f219` — `perf(db,mcp,server): single-query getProjectData, get_issue & searchIssues + fast-path bearer API hooks`
+28. `3794bb4` — `perf(ui,ssr,http): lazy UserMenu dropdown, cached cn(), inline closed row triggers & fast gzipSync`
+29. `128e721` — `perf(mcp,search): direct JSON-RPC tools/call fast-path, merged search scope & skip unused title headline`
+30. `81f93b4` — `perf(app,bundle,mcp): single-query loadAppShellData, lazy banners/EmptyState, prosemirror-core split & fast MCP body read`
+31. `d4fdcd7` — `perf(ssr,mcp,search): head-only HTML transforms, WeakMap Intl cache, lean icons, session claim cache & late ts_headline`
+32. `c381f01` — `fix(dx): run vitest without literal glob in check:all when LOCAL_DB_TESTS is unset`
+
+---
+
+## 6. What the Reviewer Should Check First
+
+1. **Single-query SQL rewrites & authorization scoping** — Verify membership/workspace isolation is preserved identically in:
+   - `src/lib/project-data.ts` (`getProjectData` scalar JSON subqueries gated on `projectMembers` inner join)
+   - `src/lib/components/app-shell/app-shell.server.ts` (`loadAppShellData` single query with explicit `"user"."id"` qualifier + conditional favorites query)
+   - `src/lib/search.ts` (`searchIssues` single-query fast path with `requireAiConnectors` merged into `scope`, `ORDER BY "irank"/"crank"`, and late `ts_headline`)
+   - `src/lib/server/mcp/access.ts` & `src/lib/server/mcp/tools/detail.ts` (`mcpIssueWithDetail` single-query hydration)
+2. **MCP fast-path JSON-RPC dispatch & body read (`src/lib/server/mcp/http.ts`)** — Verify `tryFastDispatch` preserves auth, rate limiting, Zod validation, `Accept` header checks, 2026-07-28 `_meta` capability handling (falls back to SDK when `_meta` is present), and CORS headers; verify `readMessage` enforces `MAX_BODY_BYTES` even when `Content-Length` is spoofed (`Buffer.byteLength(text) > MAX_BODY_BYTES`).
+3. **Node-postgres auto-prepared statements & `readBatch` (`src/lib/db.ts`)** — Verify `prepareArgs` only names parameterized `SELECT` queries without `;`, caps at 256 templates, honors `DATABASE_PREPARED_STATEMENTS=false` (for PgBouncer transaction pooling), and `readBatch` falls back to `db.batch` on Neon while using `Promise.all` on `pg`.
+4. **Hooks & session claim-notice cache (`src/hooks.server.ts`, `src/routes/dashboard/+layout.server.ts`)** — Verify `NO_SESSION_COOKIE` / `ENGLISH_ONLY` regexes only cover bearer/signature/health routes, `replaceInHead` (`HEAD_CHUNK_LIMIT = 1500`) always encompasses `%paraglide.lang%`, `%density.script%`, and `%density.css%` in `src/app.html`, and `checkedClaimNoticeSessions` (keyed by `session.id`) cannot suppress a legitimate post-claim notice (which always arrives on a newly minted session).
+5. **CI merge-skip condition & Neon smoke scope (`.github/workflows/ci.yml`, `package.json`)** — Verify `if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #')` behaves as intended for GitHub merge commits (note: if squash-merging PRs instead of merge commits, commit messages won't start with `Merge pull request #` and will still run CI on `main`; direct pushes to `main` always run) and that `test:db:neon` (`auth.test.ts` + `concurrency-and-integrity.test.ts`) exercises both Neon WebSocket (`authDb`) and Neon HTTP (`db` + `db.batch`).
+6. **Lazy-loaded interactive components (`{#await import(...)}`)** — Spot-check `issue-row.svelte`, `issues-view.svelte`, `issues-view-body.svelte`, `picker-popover.svelte`, `top-bar.svelte`, `user-menu.svelte`, and `dashboard/+layout.svelte` to confirm closed-state visuals/accessibility attributes match the original components and that opening via click or keyboard shortcuts (`s`, `c`, `Cmd+K`, etc.) mounts cleanly.
+7. **Keep-list coverage after test consolidation** — Spot-check `src/tests/access-and-tickets.test.ts`, `src/tests/security-and-safety.test.ts`, `src/tests/local-db/concurrency-and-integrity.test.ts`, `src/tests/local-db/events-and-visibility.test.ts`, `src/tests/local-db/email-auth-security.test.ts`, and `src/tests/mcp-ui.test.ts` against the removed files to confirm zero security or regression assertions were dropped.
