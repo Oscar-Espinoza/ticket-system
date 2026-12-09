@@ -40,6 +40,7 @@ import { getSharedProjects } from '@/lib/project-access';
 import {
   getPendingWorkspaceInvite,
   newWorkspaceInviteToken,
+  revokeWorkspaceMembership,
   WORKSPACE_INVITE_TTL_MS,
   workspaceInviteUrl,
   type WorkspaceInviteRole,
@@ -158,14 +159,8 @@ export async function leaveWorkspace(input: { workspaceId: string }): Promise<Wo
     return fail(m.auth_ws_owner_cant_leave());
   }
 
-  await db
-    .delete(workspaceMembers)
-    .where(
-      and(
-        eq(workspaceMembers.workspaceId, authz.membership.workspaceId),
-        eq(workspaceMembers.userId, authz.userId),
-      ),
-    );
+  const revoked = await revokeWorkspaceMembership(authz.membership.workspaceId, authz.userId);
+  if (!revoked) return fail(m.auth_ws_owner_cant_leave());
   refreshesData();
   redirect('/dashboard');
 }
@@ -568,11 +563,8 @@ export async function removeWorkspaceMember(input: {
   if (target.role === 'owner') return fail(m.auth_ws_owner_cant_remove());
   if (target.role === 'admin' && authz.membership.role !== 'owner') return FORBIDDEN;
 
-  await db
-    .delete(workspaceMembers)
-    .where(
-      and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, input.userId)),
-    );
+  const revoked = await revokeWorkspaceMembership(workspaceId, input.userId);
+  if (!revoked) return fail(m.auth_ws_owner_cant_remove());
   await recordWorkspaceEvent(workspaceId, {
     actorId: authz.userId,
     type: 'workspace.member_removed',

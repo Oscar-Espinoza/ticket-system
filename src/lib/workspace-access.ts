@@ -5,11 +5,11 @@
 
 import { randomBytes } from 'node:crypto';
 import { cache } from '@/lib/kit/request';
-import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { appUrl } from '@/lib/integrations/app-url';
-import { workspaceInvitations, workspaceMembers, workspaces } from '@/db/schema';
+import { projectMembers, projects, workspaceInvitations, workspaceMembers, workspaces } from '@/db/schema';
 
 import type { WorkspaceRole } from '@/lib/workspace-types';
 
@@ -117,4 +117,88 @@ export async function getPendingWorkspaceInvite(
     )
     .limit(1);
   return row ?? null;
+}
+
+type BatchQuery = Parameters<typeof db.batch>[0][number];
+
+/**
+ * Remove a non-owner user from a workspace and every project belonging to it
+ * in one atomic `db.batch` transaction. If the departing user owns any project
+ * inside the workspace (e.g. created via `createWorkspaceProject`), ownership
+ * transfers to the workspace owner so no project is left ownerless and the
+ * departing user retains zero access to workspace projects.
+ *
+ * Project-only guests/members (who were invited directly to a project without
+ * being workspace members) are never passed here and keep their project access.
+ */
+export async function revokeWorkspaceMembership(
+  workspaceId: string,
+  userId: string,
+  options: { workspaceOwnerId?: string; extraStatements?: readonly BatchQuery[] } = {},
+): Promise<boolean> {
+  const workspaceOwnerId =
+    options.workspaceOwnerId ??
+    (
+      await db
+        .select({ ownerId: workspaces.ownerId })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .limit(1)
+    )[0]?.ownerId;
+  if (!workspaceOwnerId || workspaceOwnerId === userId) return false;
+
+  const owned = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.workspaceId, workspaceId), eq(projects.ownerId, userId)));
+  const ownedIds = owned.map((p) => p.id);
+  const now = new Date();
+
+  const workspaceProjectIds = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.workspaceId, workspaceId));
+
+  const ownershipTransfers: BatchQuery[] =
+    ownedIds.length > 0
+      ? [
+          db
+            .update(projects)
+            .set({ ownerId: workspaceOwnerId, updatedAt: now })
+            .where(and(eq(projects.workspaceId, workspaceId), inArray(projects.id, ownedIds))),
+          db
+            .insert(projectMembers)
+            .values(
+              ownedIds.map((projectId) => ({
+                id: crypto.randomUUID(),
+                projectId,
+                userId: workspaceOwnerId,
+                role: 'owner' as const,
+                createdAt: now,
+              })),
+            )
+            .onConflictDoUpdate({
+              target: [projectMembers.projectId, projectMembers.userId],
+              set: { role: 'owner' },
+            }),
+        ]
+      : [];
+
+  await db.batch([
+    db
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+          ne(workspaceMembers.role, 'owner'),
+        ),
+      ),
+    ...ownershipTransfers,
+    db
+      .delete(projectMembers)
+      .where(and(eq(projectMembers.userId, userId), inArray(projectMembers.projectId, workspaceProjectIds))),
+    ...(options.extraStatements ?? []),
+  ]);
+  return true;
 }

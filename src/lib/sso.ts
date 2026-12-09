@@ -22,7 +22,7 @@ import { lookup, resolveTxt } from 'node:dns/promises';
 import { isPublicRoutableHost } from '@better-auth/core/utils/host';
 import { discoverOIDCConfig } from '@better-auth/sso';
 import { APIError } from 'better-auth/api';
-import { and, eq, gt, inArray, isNull, ne, notLike, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import {
@@ -33,8 +33,6 @@ import {
   oauthClients,
   oauthConsents,
   oauthRefreshTokens,
-  projectMembers,
-  projects,
   pushSubscriptions,
   scimProviders,
   sessions,
@@ -52,6 +50,7 @@ import { claimNoticeWrites, type ClaimVia, sendAccountSecuredEmail } from '@/lib
 import { authBaseUrl } from '@/lib/integrations/app-url';
 import { appSecret, hmacHex, safeEqual } from '@/lib/server/secrets';
 import { recordUserSecurityEvent, recordWorkspaceEvent } from '@/lib/audit';
+import { revokeWorkspaceMembership } from '@/lib/workspace-access';
 import { workspaceRoleAllows } from '@/lib/workspace-types';
 
 // ---------------------------------------------------------------------------
@@ -432,8 +431,9 @@ export async function addWorkspaceMember(workspaceId: string, userId: string, vi
 
 /**
  * SCIM deprovisioning: remove the user from the workspace and its teams and
- * sign them out. The workspace owner and team owners keep their seats (a team
- * can't be left without an owner) — reported in the audit event.
+ * sign them out. The workspace owner keeps their seat (reported in the audit
+ * event); any team owned by the deprovisioned user transfers to the workspace
+ * owner so no project is left ownerless and no access remains.
  */
 export async function removeFromWorkspace(workspaceId: string, userId: string) {
   const [workspace] = await db
@@ -453,33 +453,10 @@ export async function removeFromWorkspace(workspaceId: string, userId: string) {
     return;
   }
 
-  const teams = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.workspaceId, workspaceId), ne(projects.ownerId, userId)));
-  const teamIds = teams.map((t) => t.id);
-
-  await db.batch([
-    db
-      .delete(projectMembers)
-      .where(
-        and(
-          eq(projectMembers.userId, userId),
-          inArray(projectMembers.projectId, teamIds.length ? teamIds : ['']),
-          ne(projectMembers.role, 'owner'),
-        ),
-      ),
-    db
-      .delete(workspaceMembers)
-      .where(
-        and(
-          eq(workspaceMembers.workspaceId, workspaceId),
-          eq(workspaceMembers.userId, userId),
-          ne(workspaceMembers.role, 'owner'),
-        ),
-      ),
-    db.delete(sessions).where(eq(sessions.userId, userId)),
-  ]);
+  await revokeWorkspaceMembership(workspaceId, userId, {
+    workspaceOwnerId: workspace.ownerId,
+    extraStatements: [db.delete(sessions).where(eq(sessions.userId, userId))],
+  });
 
   await recordWorkspaceEvent(workspaceId, {
     actorId: null,
