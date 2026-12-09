@@ -40,7 +40,7 @@
     ContextMenuTrigger,
   } from '@/lib/components/ui/context-menu';
   import { Avatar, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
-  import { PRIORITY_MENU_ORDER, dueDateQuickOptions, viewerFirst } from '@/lib/components/issue-pickers';
+  import { PRIORITY_MENU_ORDER, dueDateQuickOptions, viewerFirst } from '@/lib/components/issue-pickers/option-builders';
   import { formatDueDate } from '@/lib/dates';
   import { formatHotkey } from '@/lib/svelte/hotkeys.svelte';
   import { issuePath } from '@/lib/issue-links';
@@ -267,14 +267,16 @@
   {/if}
 </ContextMenu>
 
-<ConfirmTrashDialog
-  issues={trash}
-  onOpenChange={(open) => {
-    if (!open) trash = [];
-  }}
-  onConfirm={() => {
-    mutations.removeMany(trash);
-    if (trash.length > 1) selection.clear();
-    trash = [];
-  }}
-/>
+{#if trash.length > 0}
+  <ConfirmTrashDialog
+    issues={trash}
+    onOpenChange={(open) => {
+      if (!open) trash = [];
+    }}
+    onConfirm={() => {
+      mutations.removeMany(trash);
+      if (trash.length > 1) selection.clear();
+      trash = [];
+    }}
+  />
+{/if}

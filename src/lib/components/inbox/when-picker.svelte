@@ -7,7 +7,6 @@
 
   import { formatDate, m } from '@/lib/i18n';
   import { Button } from '@/lib/components/ui/button';
-  import { Calendar } from '@/lib/components/ui/calendar';
   import { Input } from '@/lib/components/ui/input';
   import { atMorning, type WhenPreset } from '@/lib/components/inbox/when-options';
 
@@ -68,19 +67,21 @@
     {/each}
   </div>
   <div class="border-t border-border">
-    <Calendar
-      mode="single"
-      selected={day}
-      onSelect={(date: Date | undefined) => {
-        if (!date) return;
-        if (withTime) {
-          day = date;
-          error = null;
-        } else onPick(atMorning(date));
-      }}
-      disabled={{ before: firstDay }}
-      class="mx-auto"
-    />
+    {#await import('@/lib/components/ui/calendar') then { Calendar }}
+      <Calendar
+        mode="single"
+        selected={day}
+        onSelect={(date: Date | undefined) => {
+          if (!date) return;
+          if (withTime) {
+            day = date;
+            error = null;
+          } else onPick(atMorning(date));
+        }}
+        disabled={{ before: firstDay }}
+        class="mx-auto"
+      />
+    {/await}
   </div>
   {#if withTime}
     <form onsubmit={submit} class="flex items-center gap-2 border-t border-border p-2">

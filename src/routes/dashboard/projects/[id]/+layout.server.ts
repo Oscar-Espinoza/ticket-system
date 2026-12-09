@@ -13,6 +13,11 @@ import { getProjectData } from '@/lib/project-data';
 import { requireUser } from '@/lib/session';
 import type { LayoutServerLoad } from './$types';
 
+// Skip redundant background UPDATE checks for projects already checked recently
+// by this process (runProjectAutomations still enforces the 1/day DB lock).
+const AUTOMATION_CHECK_TTL_MS = 5 * 60_000;
+const automationCheckedAt = new Map<string, number>();
+
 export const load: LayoutServerLoad = async ({ params }) => {
   const { id } = params;
   const user = await requireUser();
@@ -22,13 +27,18 @@ export const load: LayoutServerLoad = async ({ params }) => {
   if (!projectData) error(404, 'Not found');
 
   // Lazy automations (no cron on the free tier) — after the response, never blocking it.
-  after(async () => {
-    try {
-      await runProjectAutomations(id);
-    } catch (err) {
-      console.error('[automation] failed', err);
-    }
-  });
+  const now = Date.now();
+  if (now - (automationCheckedAt.get(id) ?? 0) > AUTOMATION_CHECK_TTL_MS) {
+    automationCheckedAt.set(id, now);
+    after(async () => {
+      try {
+        await runProjectAutomations(id);
+      } catch (err) {
+        automationCheckedAt.delete(id);
+        console.error('[automation] failed', err);
+      }
+    });
+  }
 
   return { projectData };
 };

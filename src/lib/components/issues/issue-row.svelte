@@ -23,7 +23,6 @@
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
 
   import { rowAttr } from '@/lib/components/issues/issue-dom';
-  import { AssigneePicker, PriorityPicker, StatePicker } from '@/lib/components/issue-pickers';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import SlaChip from '@/lib/components/sla/sla-chip.svelte';
   import { Avatar, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
@@ -75,6 +74,11 @@
   const anySelected = useHasSelection();
   const selectable = $derived(selection.enabled && !isPendingIssue(issue));
 
+  // Pickers mount on demand (click or `s` hotkey) so 60+ list rows don't
+  // instantiate 180+ picker components on SSR or initial hydration.
+  let openPicker = $state<'priority' | 'state' | 'assignee' | null>(null);
+  const statePickerOpen = $derived(statusMenuOpen || openPicker === 'state');
+
   // Pickers hand focus back to the row, not their trigger, so j/k keep working.
   const refocusRow = (event: Event) => {
     event.preventDefault();
@@ -119,17 +123,34 @@
   {/if}
   {#if show.priority && !canWrite.current}<PriorityIcon priority={issue.priority} size={14} />{/if}
   {#if show.priority && canWrite.current}
-    <PriorityPicker
-      value={issue.priority}
-      onChange={(priority) => onUpdate({ priority })}
-      onCloseAutoFocus={refocusRow}
-    >
-      {#snippet children({ props })}
-        <RowButton {...props} label={m.shared_table_change_priority({ priority: PRIORITY_LABEL[issue.priority] })}>
-          <PriorityIcon priority={issue.priority} size={14} />
-        </RowButton>
-      {/snippet}
-    </PriorityPicker>
+    {#if openPicker === 'priority'}
+      {#await import('@/lib/components/issue-pickers/priority-picker.svelte') then { default: PriorityPicker }}
+        <PriorityPicker
+          open
+          onOpenChange={(next) => {
+            if (!next) openPicker = null;
+          }}
+          value={issue.priority}
+          onChange={(priority) => onUpdate({ priority })}
+          onCloseAutoFocus={refocusRow}
+        >
+          {#snippet children({ props })}
+            <RowButton {...props} label={m.shared_table_change_priority({ priority: PRIORITY_LABEL[issue.priority] })}>
+              <PriorityIcon priority={issue.priority} size={14} />
+            </RowButton>
+          {/snippet}
+        </PriorityPicker>
+      {/await}
+    {:else}
+      <RowButton
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onclick={() => (openPicker = 'priority')}
+        label={m.shared_table_change_priority({ priority: PRIORITY_LABEL[issue.priority] })}
+      >
+        <PriorityIcon priority={issue.priority} size={14} />
+      </RowButton>
+    {/if}
   {/if}
 
   {#if show.id}
@@ -138,19 +159,35 @@
 
   {#if show.status && !canWrite.current}<StateIcon state={issue.state} size={14} />{/if}
   {#if show.status && canWrite.current}
-    <StatePicker
-      value={issue.stateId}
-      onChange={(stateId) => onUpdate({ stateId })}
-      open={statusMenuOpen}
-      onOpenChange={onStatusMenuOpenChange}
-      onCloseAutoFocus={refocusRow}
-    >
-      {#snippet children({ props })}
-        <RowButton {...props} label={m.shared_table_change_status({ state: issue.state.name })}>
-          <StateIcon state={issue.state} size={14} />
-        </RowButton>
-      {/snippet}
-    </StatePicker>
+    {#if statePickerOpen}
+      {#await import('@/lib/components/issue-pickers/state-picker.svelte') then { default: StatePicker }}
+        <StatePicker
+          value={issue.stateId}
+          onChange={(stateId) => onUpdate({ stateId })}
+          open={statePickerOpen}
+          onOpenChange={(next) => {
+            if (!next) openPicker = null;
+            onStatusMenuOpenChange(next);
+          }}
+          onCloseAutoFocus={refocusRow}
+        >
+          {#snippet children({ props })}
+            <RowButton {...props} label={m.shared_table_change_status({ state: issue.state.name })}>
+              <StateIcon state={issue.state} size={14} />
+            </RowButton>
+          {/snippet}
+        </StatePicker>
+      {/await}
+    {:else}
+      <RowButton
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onclick={() => (openPicker = 'state')}
+        label={m.shared_table_change_status({ state: issue.state.name })}
+      >
+        <StateIcon state={issue.state} size={14} />
+      </RowButton>
+    {/if}
   {/if}
 
   <span class="min-w-0 flex-1 truncate">{issue.title}</span>
@@ -175,22 +212,43 @@
     <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} class="shrink-0" />
   {/if}
   {#if show.assignee && canWrite.current}
-    <AssigneePicker
-      value={issue.assignee?.id ?? null}
-      onChange={(assigneeId) => onUpdate({ assigneeId })}
-      align="end"
-      onCloseAutoFocus={refocusRow}
-    >
-      {#snippet children({ props })}
-        <RowButton {...props} label={issue.assignee ? m.shared_table_assigned_to({ name: issue.assignee.name }) : m.shared_table_assign()}>
-          {#if issue.assignee}
-            <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} />
-          {:else}
-            <UserRoundIcon class="size-5 p-0.5 text-muted-foreground/60" />
-          {/if}
-        </RowButton>
-      {/snippet}
-    </AssigneePicker>
+    {#if openPicker === 'assignee'}
+      {#await import('@/lib/components/issue-pickers/assignee-picker.svelte') then { default: AssigneePicker }}
+        <AssigneePicker
+          open
+          onOpenChange={(next) => {
+            if (!next) openPicker = null;
+          }}
+          value={issue.assignee?.id ?? null}
+          onChange={(assigneeId) => onUpdate({ assigneeId })}
+          align="end"
+          onCloseAutoFocus={refocusRow}
+        >
+          {#snippet children({ props })}
+            <RowButton {...props} label={issue.assignee ? m.shared_table_assigned_to({ name: issue.assignee.name }) : m.shared_table_assign()}>
+              {#if issue.assignee}
+                <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} />
+              {:else}
+                <UserRoundIcon class="size-5 p-0.5 text-muted-foreground/60" />
+              {/if}
+            </RowButton>
+          {/snippet}
+        </AssigneePicker>
+      {/await}
+    {:else}
+      <RowButton
+        aria-haspopup="dialog"
+        aria-expanded={false}
+        onclick={() => (openPicker = 'assignee')}
+        label={issue.assignee ? m.shared_table_assigned_to({ name: issue.assignee.name }) : m.shared_table_assign()}
+      >
+        {#if issue.assignee}
+          <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} />
+        {:else}
+          <UserRoundIcon class="size-5 p-0.5 text-muted-foreground/60" />
+        {/if}
+      </RowButton>
+    {/if}
   {/if}
 
   {#if show.created}

@@ -12,12 +12,13 @@ import type { LayoutServerLoad } from './$types';
 export const load: LayoutServerLoad = async () => {
   const { user, session } = await requireSession();
   const { id, email, name, image, emailVerified } = user;
-  // Memoized per request — the dashboard page reuses getProjectsForUser.
-  const shell = await loadAppShellData(id);
   // "Your account was secured" (an unverified account claimed by a reset or
   // a first SSO sign-in): shown once, on the first page of a new session.
   const fresh = Date.now() - new Date(session.createdAt).getTime() < CLAIM_NOTICE_SESSION_AGE_MS;
-  const claimNotice = fresh ? await takeClaimNotice(id) : null;
+  const [shell, claimNotice] = await Promise.all([
+    loadAppShellData(id),
+    fresh ? takeClaimNotice(id) : Promise.resolve(null),
+  ]);
 
   return {
     user: { id, email, name, image: image ?? null },

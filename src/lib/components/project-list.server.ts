@@ -61,5 +61,23 @@ export const getProjectsForUser = cache(async (userId: string) =>
     .orderBy(sql`${projects.createdAt} desc`),
 );
 
+/**
+ * Lean project list for the sidebar and name maps — no ticket join or counts.
+ * Memoized per request (layout + pages like My Issues share one query).
+ */
+export const getSidebarProjects = cache(async (userId: string) =>
+  db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      ticketKey: projects.ticketKey,
+      parentId: projects.parentId,
+    })
+    .from(projectMembers)
+    .innerJoin(projects, eq(projectMembers.projectId, projects.id))
+    .where(eq(projectMembers.userId, userId))
+    .orderBy(sql`${projects.createdAt} desc`),
+);
+
 /** One row of getProjectsForUser (what <ProjectList projects> renders). */
 export type UserProject = Awaited<ReturnType<typeof getProjectsForUser>>[number];

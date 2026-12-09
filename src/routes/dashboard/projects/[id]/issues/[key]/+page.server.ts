@@ -24,10 +24,19 @@ export const load: PageServerLoad = async ({ params }) => {
   const { id, key } = params;
   const { id: userId } = await requireUser();
   const number = parseKeyNumber(key);
+  if (number === null) error(404, 'Issue not found');
 
-  // Passing the viewer enables the moved-issue alias fallback (ticket_key_alias).
-  const member = number !== null && (await getProjectData(id, userId)) !== null;
-  const issue = member ? await getIssueByKey(id, number, userId) : null;
+  // Run project metadata and active issues in parallel (both membership-gated
+  // in SQL). Most views hit an active issue already in projectIssues; fall back
+  // to getIssueByKey only for archived, trashed, or moved-issue keys.
+  const [projectData, projectIssues] = await Promise.all([
+    getProjectData(id, userId),
+    getProjectIssues(id, userId),
+  ]);
+  if (!projectData) error(404, 'Issue not found');
+
+  const issue =
+    projectIssues.find((item) => item.number === number) ?? (await getIssueByKey(id, number, userId));
   if (!issue) error(404, 'Issue not found');
 
   // Lowercase keys, keys from before a project-key rename and issues moved to
@@ -36,7 +45,5 @@ export const load: PageServerLoad = async ({ params }) => {
     redirect(303, issuePath(issue.projectId, issue.key));
   }
 
-  // The project's active issues feed the sub-issue / relation sections.
-  const projectIssues = await getProjectIssues(id, userId);
   return { issue, projectIssues };
 };

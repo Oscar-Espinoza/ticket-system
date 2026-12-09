@@ -2,7 +2,7 @@
 // plus the ones they recently acted on, across every project they belong to.
 // Tabs are search params so each tab is one server query.
 
-import { getProjectsForUser } from '@/lib/components/project-list.server';
+import { getSidebarProjects } from '@/lib/components/project-list.server';
 import { requireUser } from '@/lib/session';
 import type { PageServerLoad } from './$types';
 import {
@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ url }) => {
   const tab: MyIssuesTab = isMyIssuesTab(raw) ? raw : 'assigned';
 
   const [projects, content] = await Promise.all([
-    getProjectsForUser(userId),
+    getSidebarProjects(userId),
     tab === 'activity'
       ? getMyRecentActivity(userId).then((rows) => ({ kind: 'activity' as const, rows }))
       : getMyIssues(userId, tab).then((issues) => ({ kind: 'grouped' as const, issues })),

@@ -19,7 +19,6 @@
   import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
   import XIcon from '@lucide/svelte/icons/x';
 
-  import { Calendar } from '@/lib/components/ui/calendar';
   import { Command, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/lib/components/ui/command';
   import { formatDueDate, fromDateString } from '@/lib/dates';
 
@@ -57,11 +56,13 @@
     </CommandList>
     <CommandSeparator />
   </Command>
-  <Calendar
-    mode="single"
-    {selected}
-    defaultMonth={selected}
-    onSelect={(date) => date && onSelect(toDateString(date))}
-    class="mx-auto"
-  />
+  {#await import('@/lib/components/ui/calendar') then { Calendar }}
+    <Calendar
+      mode="single"
+      {selected}
+      defaultMonth={selected}
+      onSelect={(date) => date && onSelect(toDateString(date))}
+      class="mx-auto"
+    />
+  {/await}
 </div>
