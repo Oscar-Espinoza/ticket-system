@@ -96,6 +96,20 @@ async function vitestParaglide(): Promise<Plugin> {
   };
 }
 
+async function ensureParaglideCompiled(): Promise<void> {
+  const marker = join(PARAGLIDE_OPTIONS.outdir, 'messages.d.ts');
+  const outMtime = existsSync(marker) ? statSync(marker).mtimeMs : 0;
+  const inMtime = Math.max(
+    newestMtime('messages'),
+    newestMtime('project.inlang/settings.json'),
+    newestMtime('paraglide.options.js'),
+  );
+  if (outMtime <= inMtime) {
+    const { compile } = await import('@inlang/paraglide-js');
+    await compile(PARAGLIDE_OPTIONS);
+  }
+}
+
 export default defineConfig(async ({ mode, command }) => {
   // Vite and SvelteKit don't put .env / .env.local into process.env, and the
   // server code reads process.env. Real environment variables win over files.
@@ -106,10 +120,18 @@ export default defineConfig(async ({ mode, command }) => {
   const vapidKey = process.env.PUBLIC_VAPID_PUBLIC_KEY ?? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const isVitest = Boolean(process.env.VITEST);
 
+  if (!isVitest && command === 'build') {
+    await ensureParaglideCompiled();
+  }
+
   return {
     plugins: [
       mcpUiBundle(command),
-      isVitest ? await vitestParaglide() : paraglideVitePlugin(PARAGLIDE_OPTIONS),
+      ...(isVitest
+        ? [await vitestParaglide()]
+        : command === 'build'
+          ? []
+          : [paraglideVitePlugin(PARAGLIDE_OPTIONS)]),
       ...(!isVitest ? [tailwindcss()] : []),
       await sveltekit({
         adapter: process.env.VERCEL ? adapterVercel({ runtime: 'nodejs24.x' }) : adapterNode(),
