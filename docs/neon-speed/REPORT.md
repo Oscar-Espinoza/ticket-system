@@ -1,6 +1,6 @@
 # Speed, Tests & CI Report (`neon/speed-tests-ci`)
 
-Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was performed, measured, and committed locally in this worktree with no pushes, PRs, merges, or deploys.
+Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`), merged fast-forward into `main` and verified live on GitHub Actions.
 
 ---
 
@@ -9,7 +9,7 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 | Area | Baseline | Floor (Initial) | Stretch Goal | After | Status |
 |---|---:|---:|---:|---:|---|
 | CI runs per merged PR | 2 (`pull_request` + `push`) | ≤ 1 | ≤ 1 | **≤ 1** (PR-merge `push` skipped; `cancel-in-progress: true`) | **Hit** |
-| CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **57s job wall time / 60s total incl. 3s queue** (live run `48403738884`: `static` **38s**, `tests` **57s** = **6.2x faster** than median) | **Hit (measured live)** |
+| CI wall time (warm) | 278s–459s (median 356s) | < 150s (2.5m) | < 60s (1m) | **44s job wall time / 48s total incl. 4s queue** (live run `48440075511`: `static` **44s**, `tests` **44s** = **8.1x faster** than median) | **Hit (measured live)** |
 | Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,259 lines (23 files) = -67.5%** *(incl. workspace-removal regression test)* | **Hit** |
 | Full local check (incl. `test:db`) | 107.33s (seq. sum) | faster | ≥ 5x (< 21.5s) | **18.40s (`pnpm check:all`) = 5.83x faster** (28.17s seq. = 3.81x) | **Hit** |
 | Full local check (excl. `test:db`) | 89.98s (seq. sum) | faster | ≥ 5x (< 18.0s) | **17.85s (`pnpm check:all`) = 5.04x faster** (26.24s seq. = 3.43x) | **Hit** |
@@ -18,7 +18,7 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 | App worst search (`mcp:search_issues` p50) | 13.67ms | ≥ 30% better | ≥ 3x (≤ 4.56ms) | **4.35ms = 3.14x faster (-68.2%)** | **Hit** |
 | App 2nd worst MCP (`mcp:get_issue` p50) | 11.02ms | ≥ 30% better | ≥ 3x (≤ 3.67ms) | **3.30ms = 3.34x faster (-70.1%)** | **Hit** |
 
-*Live CI measured on GitHub Actions (`origin/main`, run [`48403738884`](https://github.com/Oscar-Espinoza/ticket-system/actions/runs/48403738884)).*
+*Live CI measured on GitHub Actions (`origin/main`, run [`48440075511`](https://github.com/Oscar-Espinoza/ticket-system/actions/runs/48440075511)).*
 
 ---
 
@@ -28,14 +28,14 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 
 Repo visibility (`gh repo view --json isPrivate`): **public** (`Oscar-Espinoza/ticket-system`). Trigger policy keeps `pull_request`, `push` to `main`, and `workflow_dispatch` with `concurrency.cancel-in-progress: true`, adds `paths-ignore` for docs/markdown, and skips `push` runs whose head commit is a GitHub PR merge commit (`!startsWith(github.event.head_commit.message, 'Merge pull request #')`) so a merged PR runs CI at most once.
 
-| Metric / Step | Baseline (`43810993579` / `43810123991`) | After (Live Run `48403738884`, Warm Cache) | Notes |
+| Metric / Step | Baseline (`43810993579` / `43810123991`) | After (Live Run `48440075511`, Warm Cache) | Notes |
 |---|---:|---:|---|
 | Jobs per run | 2 redundant (`ci` + `neon-driver`) | **2 non-overlapping (`static` + `tests`)** | Zero duplicate steps; `static` skips Postgres container, `tests` dedicates 4 vCPUs to DB suites (broke the 80s 4-vCPU single-job ceiling) |
 | Runs per merged PR | 2 (`pull_request` + `push`) | **1** | `if:` skips duplicate push-on-merge; direct pushes to `main` still run; `paths-ignore` skips docs-only changes |
 | `node_modules` install | 25s + 21s (twice) | **3s** (cached) / ~14s (cold) | SHA-pinned `actions/cache@v4` keyed on `package-lock.json` |
-| `static` job (`check` + `lint` + `build` + `schema`) | 158s–196s (bundled with tests) | **38s total** (`check` **14s**, `lint` **5s**, `build` **25s**, `schema` **2s**) | Incremental `.svelte-kit/.svelte-check`, content-hashed `eslint --cache-strategy content`, parallel wave |
-| `tests` job (`pg` full suite + Neon smoke) | 275s–377s (`neon-driver` alone) | **57s total** (`pg vitest` **23s**, `neon smoke` **10s**) | Neon proxy Docker pull overlaps with `pg vitest`; `test:db:neon` exercises both Neon WebSocket (`authDb`) and HTTP `db.batch` + `23505` |
-| **Total wall time per CI run** | **278s–459s (median 356s)** | **57s job wall time (60s incl. 3s queue)** | **6.2x faster** than median baseline (5.9x incl. queue) |
+| `static` job (`check` + `lint` + `build` + `schema`) | 158s–196s (bundled with tests) | **44s total** (`check` **20s**, `lint` **6s**, `build` **31s**, `schema` **2s**) | Incremental `.svelte-kit/.svelte-check` on compact 17-file `locale-modules`, content-hashed `eslint --cache-strategy content`, Rolldown-filtered `virtual-modules` build in `.svelte-kit/paraglide-build` |
+| `tests` job (`pg` full suite + Neon smoke) | 275s–377s (`neon-driver` alone) | **44s total** (`pg vitest` **19s** — 18 files / 67 tests, `neon smoke` **6s** — 3/3 passed) | Neon proxy Docker pull overlaps with `pg vitest`; `test:db:neon` exercises both Neon WebSocket (`authDb`) and HTTP `db.batch` + `23505` |
+| **Total wall time per CI run** | **278s–459s (median 356s)** | **44s job wall time (48s incl. queue)** | **8.1x faster** than median baseline (7.4x incl. queue) |
 
 ### 2.2 Local Timings
 
@@ -129,8 +129,9 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 2. **`mcp:search_issues` (`13.67ms → 4.35ms`, 3.14x):**
    - Migration `0015_stored_search_vectors.sql` adding stored generated `tsvector` columns + GIN indexes on `ticket` and `comment` (cutting query-time `to_tsvector()` completely; Postgres execution `2.08ms → 0.76ms`).
    - `WITH search_q, allowed_projects` CTEs (auto-prepared on `pg` via `src/lib/db.ts`), skipping unused `creator` join on MCP summaries, and raising the JSON gzip threshold to 8 kB so tiny JSON-RPC payloads skip zlib CPU.
-3. **Paraglide build speed (`vite.config.ts`, `paraglide.options.js`):**
-   - Switched to physical `outputStructure: 'message-modules'` (`messageModuleSize: 1`) and bypassed `paraglideVitePlugin`'s unfiltered virtual-module JS hooks during `vite build` (eliminating the 67% `paraglide-virtual-messages` plugin bottleneck while keeping exact per-message tree-shaking).
+3. **Paraglide build & check speed (`vite.config.ts`, `scripts/i18n-compile.mjs`, `paraglide.options.js`):**
+   - `scripts/i18n-compile.mjs` compiles compact `outputStructure: 'locale-modules'` (17 files in 0.4s instead of 7,102 individual `message-modules` files), keeping `svelte-check --incremental` and `eslint` fast.
+   - `vite.config.ts` wraps `paraglideVitePlugin` with native Rolldown hook `filter`s on `resolveId`, `load`, and `transform` (skipping JS bridge calls for non-Paraglide modules) and isolates `vite build`'s `virtual-modules` facade inside `.svelte-kit/paraglide-build` via a pre-alias plugin so parallel `svelte-check` never races with or invalidates `src/lib/paraglide`. Standalone `vite build` dropped to **14.4s** (client build **4.50s** with zero `[PLUGIN_TIMINGS]` warning and exact per-message tree-shaking), cutting live CI to **44s job wall time (48s total)**.
 
 ---
 
@@ -252,6 +253,8 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 46. `ee7e3b4` — `perf(build): compile physical Paraglide message-modules and bypass virtual-message hooks in vite build`
 47. `a7e731c` — `perf(auth,db,ssr): fast verified pg session lookup, single-scan project labels, CTE search & hoisted row formatting`
 48. `09926c2` — `perf(ssr,search,http): intern IssueRow refs for devalue, hoist row contexts, zero-cn icons, allowed_projects CTE & 8KB JSON gzip floor`
+49. `9a08e43` — `docs(neon-speed): update REPORT.md with >3x final app speed results`
+50. `3682e89` — `perf(build,ci): isolate virtual-modules Paraglide build with Rolldown filters and compact locale-modules for check`
 
 ---
 
