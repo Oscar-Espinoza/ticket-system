@@ -71,6 +71,7 @@ export const searchIssuesTool = defineTool({
       limit: cap,
       requireAiConnectors: !projectId,
       highlightTitle: false,
+      includeCreator: false,
     });
     const issues: IssueSummary[] = results
       .slice(0, cap)

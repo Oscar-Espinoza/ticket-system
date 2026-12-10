@@ -260,14 +260,42 @@ export function activeIssue(): SQL {
 
 /**
  * The project's active issues (sub-issues included), membership-gated in SQL:
- * a non-member gets []. Memoized per request.
+ * a non-member gets []. Uses a single pre-aggregated label LEFT JOIN scoped to
+ * `projectId` instead of one correlated subquery per row. Memoized per request.
  */
 export const getProjectIssues = cache(
   async (projectId: string, userId: string): Promise<IssueRow[]> => {
     if (!projectId || !userId) return [];
-    return queryIssues(
-      and(eq(tickets.projectId, projectId), activeIssue(), memberOfIssueProject(userId)),
-    );
+    const projectLabels = db
+      .select({
+        ticketId: issueLabels.ticketId,
+        labels: sql<IssueLabel[]>`json_agg(
+          json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})
+          order by ${labels.name}
+        )`.as('ticket_labels'),
+      })
+      .from(issueLabels)
+      .innerJoin(labels, eq(labels.id, issueLabels.labelId))
+      .where(eq(labels.projectId, projectId))
+      .groupBy(issueLabels.ticketId)
+      .as('proj_labels');
+
+    const rows = await db
+      .select({
+        ...issueColumns,
+        labels: sql<IssueLabel[]>`coalesce("proj_labels"."ticket_labels", '[]'::json)`,
+      })
+      .from(tickets)
+      .innerJoin(projects, eq(tickets.projectId, projects.id))
+      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
+      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
+      .leftJoin(projectLabels, eq(projectLabels.ticketId, tickets.id))
+      .where(and(eq(tickets.projectId, projectId), activeIssue(), memberOfIssueProject(userId)))
+      .orderBy(desc(tickets.createdAt), desc(tickets.ticketNumber));
+
+    return rows.map((row) => toIssueRow(row, Array.isArray(row.labels) ? row.labels : []));
   },
 );
 

@@ -90,7 +90,12 @@ function pgClients() {
       !(first as { name?: unknown }).name
     ) {
       const cfg = first as { text: string; values?: unknown[] };
-      if (/^select\s/i.test(cfg.text) && !cfg.text.includes(';') && (!cfg.values || cfg.values.length <= 32)) {
+      if (
+        /^(?:select|with)\s/i.test(cfg.text) &&
+        !/\b(?:insert|update|delete)\b/i.test(cfg.text) &&
+        !cfg.text.includes(';') &&
+        (!cfg.values || cfg.values.length <= 32)
+      ) {
         let name = preparedNames.get(cfg.text);
         if (!name && preparedNames.size < MAX_PREPARED) {
           name = `p_${createHash('sha256').update(cfg.text).digest('hex').slice(0, 16)}`;

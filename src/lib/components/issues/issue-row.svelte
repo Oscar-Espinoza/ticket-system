@@ -3,6 +3,7 @@
   e.g. the list's sortable) land on the row element.
 -->
 <script module lang="ts">
+  import type { AppLocale } from '@/lib/i18n';
   import type { IssuePatch, IssueRow as Issue } from '@/lib/issue-model';
 
   export interface IssueRowProps {
@@ -14,10 +15,18 @@
     onUpdate: (patch: IssuePatch) => void;
     onFocus: () => void;
     onSelect?: () => void;
+    /** Optional hoisted list-level timestamp & locale to avoid per-row calls. */
+    renderNow?: number;
+    locale?: AppLocale;
     ref?: HTMLDivElement | null;
   }
 
   const ROW_TIME_TITLE_OPTS: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'medium' };
+  const ROW_BASE_CLASS =
+    'group flex h-9 items-center gap-3 rounded-md px-2 text-sm outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+  const ROW_BTN_CLASS =
+    '-m-1 flex shrink-0 rounded p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+  const CHECKBOX_HIDDEN_CLASS = 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100';
 </script>
 
 <script lang="ts">
@@ -35,7 +44,6 @@
   import SubIssueChip from '@/lib/components/views/sub-issue-chip.svelte';
   import { useSubIssueCount } from '@/lib/components/views/view-context.svelte';
   import { PRIORITY_LABEL } from '@/lib/issue-model';
-  import { cn } from '@/lib/utils';
   import { useDisplayOptions } from './display-options.svelte';
   import DueDateChip from './due-date-chip.svelte';
   import WaitingOnChip from './waiting-on-chip.svelte';
@@ -62,6 +70,8 @@
     onUpdate,
     onFocus,
     onSelect,
+    renderNow,
+    locale,
     ref = $bindable(null),
     ...rest
   }: IssueRowProps = $props();
@@ -87,9 +97,10 @@
     focusIssueRow(issue.id);
   };
 
-  const ROW_BTN_CLASS =
-    '-m-1 flex shrink-0 rounded p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
   const asDate = (d: Date | string) => (d instanceof Date ? d : new Date(d));
+  const rowClass = $derived(
+    `${ROW_BASE_CLASS}${active ? ' bg-accent/40' : ''}${selected.current ? ' bg-primary/10 hover:bg-primary/15' : ''}${onSelect ? ' cursor-pointer' : ''}`,
+  );
 </script>
 
 <!-- The row is the tab stop and a click target (role-less div). -->
@@ -109,13 +120,7 @@
     if (selectable && handleSelectionClick(selection, event, issue.id)) return;
     onSelect?.();
   }}
-  class={cn(
-    'group flex h-9 items-center gap-3 rounded-md px-2 text-sm outline-none transition-colors',
-    'hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-    active && 'bg-accent/40',
-    selected.current && 'bg-primary/10 hover:bg-primary/15',
-    onSelect && 'cursor-pointer',
-  )}
+  class={rowClass}
 >
   {#if selection.enabled && !selectable}<span aria-hidden="true" class="size-4 shrink-0"></span>{/if}
   {#if selectable}
@@ -124,7 +129,7 @@
       label={`Select ${issue.key}`}
       onToggle={(event) =>
         event.shiftKey ? selection.extendTo(issue.id, event.currentTarget) : selection.toggle(issue.id)}
-      class={cn(!anySelected.current && 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100')}
+      class={anySelected.current ? '' : CHECKBOX_HIDDEN_CLASS}
     />
   {/if}
   {#if show.priority && !canWrite.current}<PriorityIcon priority={issue.priority} size={14} />{/if}
@@ -279,20 +284,20 @@
     {@const createdDate = asDate(issue.createdAt)}
     <time
       datetime={createdDate.toISOString()}
-      title={`Created ${formatDate(createdDate, ROW_TIME_TITLE_OPTS)}`}
+      title={`Created ${formatDate(createdDate, ROW_TIME_TITLE_OPTS, locale)}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
-      {relativeTime(createdDate)}
+      {relativeTime(createdDate, renderNow, locale)}
     </time>
   {/if}
   {#if show.updated}
     {@const updatedDate = asDate(issue.updatedAt)}
     <time
       datetime={updatedDate.toISOString()}
-      title={`Updated ${formatDate(updatedDate, ROW_TIME_TITLE_OPTS)}`}
+      title={`Updated ${formatDate(updatedDate, ROW_TIME_TITLE_OPTS, locale)}`}
       class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
-      {relativeTime(updatedDate)}
+      {relativeTime(updatedDate, renderNow, locale)}
     </time>
   {/if}
 </div>

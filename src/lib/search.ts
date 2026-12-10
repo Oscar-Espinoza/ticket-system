@@ -54,6 +54,8 @@ export interface SearchOptions {
   requireAiConnectors?: boolean;
   /** Run ts_headline on matched titles (default true; MCP text output uses raw title). */
   highlightTitle?: boolean;
+  /** Join the creator user row (default true; MCP summaries don't display creator). */
+  includeCreator?: boolean;
   includeArchived?: boolean;
   /** Max results to return (clamped to 1..50; default 50). */
   limit?: number;
@@ -321,29 +323,32 @@ export async function searchIssues(
   }
   const query = sql`websearch_to_tsquery('english', ${q})`;
 
-  // Single-query fast path: rank + combine + limit FIRST, then run ts_headline
-  // and hydrate full IssueRows + labels only on the final `<= cap` winners.
+  // Single-query fast path: compute tsquery ONCE in a CTE, rank + combine +
+  // limit FIRST using stored search_vector columns, then run ts_headline and
+  // hydrate full IssueRows + labels only on the final `<= cap` winners.
   const key = parseIssueKey(q);
   if (!key) {
+    const tsqCte = db.$with('search_q').as(db.select({ tsq: query.as('tsq') }).from(sql`(values (1)) as _one`));
+    const tsq = sql`(select "tsq" from "search_q")`;
     const issueHits = db
       .select({
         id: tickets.id,
-        irank: sql<number>`ts_rank(${issueDocument}, ${query})`.as('irank'),
+        irank: sql<number>`ts_rank(${issueDocument}, ${tsq})`.as('irank'),
       })
       .from(tickets)
-      .where(and(sql`${issueDocument} @@ ${query}`, ...scope))
+      .where(and(sql`${issueDocument} @@ ${tsq}`, ...scope))
       .orderBy(sql`"irank" desc`)
       .limit(cap)
       .as('issue_hits');
     const commentHits = db
       .selectDistinctOn([comments.ticketId], {
         id: comments.ticketId,
-        crank: sql<number>`ts_rank(${commentDocument}, ${query})`.as('crank'),
+        crank: sql<number>`ts_rank(${commentDocument}, ${tsq})`.as('crank'),
         body: comments.body,
       })
       .from(comments)
       .innerJoin(tickets, eq(comments.ticketId, tickets.id))
-      .where(and(sql`${commentDocument} @@ ${query}`, ...scope))
+      .where(and(sql`${commentDocument} @@ ${tsq}`, ...scope))
       .orderBy(comments.ticketId, sql`"crank" desc`)
       .as('comment_hits');
     const commentTop = db
@@ -369,26 +374,38 @@ export async function searchIssues(
       .limit(cap)
       .as('combined');
 
-    const rows = await db
-      .select({
-        ...issueColumns,
-        labels: issueLabelsSubquery,
-        projectName: projects.name,
-        hlTitle:
-          options.highlightTitle === false
-            ? sql<string | null>`null`
-            : sql<string | null>`case when "combined"."hit_from_issue" then ts_headline('english', ${tickets.title}, ${query}, ${`${HEADLINE}, HighlightAll=true`}) else null end`,
-        descSnippet: sql<string | null>`case when "combined"."hit_from_issue" and ${tickets.description} is not null then ts_headline('english', ${tickets.description}, ${query}, ${SNIPPET}) else null end`,
-        cmtSnippet: sql<string | null>`case when "combined"."hit_cmt_body" is not null then ts_headline('english', "combined"."hit_cmt_body", ${query}, ${SNIPPET}) else null end`,
-      })
+    const withCreator = options.includeCreator !== false;
+    const baseSelect = {
+      ...issueColumns,
+      ...(withCreator
+        ? {}
+        : {
+            creatorId: sql<string | null>`null`,
+            creatorName: sql<string | null>`null`,
+            creatorImage: sql<string | null>`null`,
+          }),
+      labels: issueLabelsSubquery,
+      projectName: projects.name,
+      hlTitle:
+        options.highlightTitle === false
+          ? sql<string | null>`null`
+          : sql<string | null>`case when "combined"."hit_from_issue" then ts_headline('english', ${tickets.title}, ${tsq}, ${`${HEADLINE}, HighlightAll=true`}) else null end`,
+      descSnippet: sql<string | null>`case when "combined"."hit_from_issue" and ${tickets.description} is not null then ts_headline('english', ${tickets.description}, ${tsq}, ${SNIPPET}) else null end`,
+      cmtSnippet: sql<string | null>`case when "combined"."hit_cmt_body" is not null then ts_headline('english', "combined"."hit_cmt_body", ${tsq}, ${SNIPPET}) else null end`,
+    };
+    const baseQuery = db
+      .with(tsqCte)
+      .select(baseSelect)
       .from(combined)
       .innerJoin(tickets, sql`${tickets.id} = "combined"."hit_id"`)
       .innerJoin(projects, eq(tickets.projectId, projects.id))
       .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
       .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-      .orderBy(sql`"combined"."hit_rank" desc`);
+      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id));
+    const rows = await (withCreator
+      ? baseQuery.leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
+      : baseQuery
+    ).orderBy(sql`"combined"."hit_rank" desc`);
 
     return rows.map((row) => {
       const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);

@@ -4,7 +4,7 @@
   GroupIcon is group-icon.svelte next to this file.
 -->
 <script lang="ts">
-  import { m } from '@/lib/i18n';
+  import { currentLocale, m } from '@/lib/i18n';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import type { Component } from 'svelte';
@@ -44,6 +44,8 @@
 
   const display = useDisplayOptions();
   const canWrite = useProjectPermission('write');
+  const renderNow = Date.now();
+  const locale = $derived(currentLocale());
   let cursorId = $state<string | null>(null);
   let statusMenuFor = $state<string | null>(null);
   const collapsed = new SvelteSet<string>();
@@ -227,6 +229,8 @@
                     onUpdate={(patch) => mutations.update(issue, patch)}
                     onFocus={() => (cursorId = issue.id)}
                     onSelect={onSelect ? () => onSelect(issue) : undefined}
+                    {renderNow}
+                    {locale}
                   />
                 </li>
               {/each}

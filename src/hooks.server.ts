@@ -1,11 +1,16 @@
 // Server hooks: self-hosted startup, CSRF, Better Auth session + /api/auth/*,
 // the interface language, the /dashboard sign-in guard, gzip, and the density boot snippet.
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { sequence } from '@sveltejs/kit/hooks';
 import { building, dev } from '$app/env';
 import { isAuthPath } from 'better-auth/svelte-kit';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { auth, CLIENT_IP_HEADER } from '@/lib/auth';
+import { db } from '@/lib/db';
+import { resolveDriver } from '@/lib/db-driver';
+import { sessions, users } from '@/db/schema';
 import { DENSITY_BOOT_SCRIPT, DENSITY_CSS } from '@/lib/density';
 import { warnIfBehindUnconfiguredProxy } from '@/lib/server/proxy-warning';
 import { setRequestUserLocale, withLocale } from '@/lib/server/i18n';
@@ -89,16 +94,69 @@ const NO_SESSION_COOKIE = [
   /^\/api\/health$/,
 ];
 
+const SESSION_UPDATE_AGE_MS = 24 * 60 * 60 * 1000;
+
+function extractSignedSessionToken(cookieHeader: string, secret: string): string | null {
+  const match = cookieHeader.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/);
+  if (!match) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  const dot = value.lastIndexOf('.');
+  if (dot < 1) return null;
+  const token = value.slice(0, dot);
+  const sig = value.slice(dot + 1);
+  if (sig.length !== 44 || !sig.endsWith('=')) return null;
+  const expected = createHmac('sha256', secret).update(token).digest();
+  const actual = Buffer.from(sig, 'base64');
+  if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) return null;
+  return token;
+}
+
+/**
+ * Fast-path session lookup on local/TCP Postgres (`pg`): verifies the Better
+ * Auth HMAC-SHA256 cookie signature synchronously and executes a single
+ * prepared SELECT joining `session` + `user`. Still hits Postgres on every
+ * request (immediate revocation preserved) and falls back to `auth.api.getSession`
+ * when sliding expiry refresh is due or on Neon (where cookieCache saves an HTTP trip).
+ */
+async function resolveSessionFast(
+  cookieHeader: string,
+): Promise<{ user: App.Locals['user']; session: App.Locals['session'] } | null | undefined> {
+  if (resolveDriver() !== 'pg') return undefined;
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) return undefined;
+  const token = extractSignedSessionToken(cookieHeader, secret);
+  if (!token) return undefined;
+  const [row] = await db
+    .select({ session: sessions, user: users })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(and(eq(sessions.token, token), gt(sessions.expiresAt, sql`now()`)))
+    .limit(1);
+  if (!row) return null;
+  if (Date.now() - row.session.updatedAt.getTime() >= SESSION_UPDATE_AGE_MS) return undefined;
+  return {
+    session: row.session as App.Locals['session'],
+    user: row.user as App.Locals['user'],
+  };
+}
+
 const session: Handle = async ({ event, resolve }) => {
   event.locals.user = null;
   event.locals.session = null;
   if (building) return resolve(event);
   // Answers /api/auth/* before routing.
   if (isAuthPath(event.url.toString(), auth.options)) return auth.handler(withClientIp(event));
-  if (!event.request.headers.get('cookie') || NO_SESSION_COOKIE.some((re) => re.test(event.url.pathname))) {
+  const cookieHeader = event.request.headers.get('cookie');
+  if (!cookieHeader || NO_SESSION_COOKIE.some((re) => re.test(event.url.pathname))) {
     return resolve(event);
   }
-  const s = await auth.api.getSession({ headers: event.request.headers });
+  const fast = await resolveSessionFast(cookieHeader);
+  const s = fast !== undefined ? fast : await auth.api.getSession({ headers: event.request.headers });
   event.locals.user = s?.user ?? null;
   event.locals.session = s?.session ?? null;
   if (s?.user) setRequestUserLocale(event.request, (s.user as { locale?: unknown }).locale);
