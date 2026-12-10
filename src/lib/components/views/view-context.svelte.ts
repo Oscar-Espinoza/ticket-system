@@ -38,6 +38,16 @@ export function setIssuesViewContext(value: () => IssuesViewContextValue): void 
   setContext(value);
 }
 
+/** Sub-issue counts map for the current view (read once in lists). */
+export function useSubIssueCounts(): { readonly current: ReadonlyMap<string, SubIssueCount> } {
+  const get = read();
+  return {
+    get current() {
+      return get().subIssues;
+    },
+  };
+}
+
 /** Sub-issues of `issueId` among the view's issues (null = none). Read `.current`. */
 export function useSubIssueCount(issueId: string | (() => string)): { readonly current: SubIssueCount | null } {
   const get = read();

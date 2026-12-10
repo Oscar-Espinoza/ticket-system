@@ -26,6 +26,10 @@
     event.stopPropagation();
     onToggle(event);
   }
+  const BASE_CLASS =
+    'relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input bg-background outline-none transition-[opacity,colors] after:absolute after:-inset-1.5 hover:border-ring focus-visible:ring-2 focus-visible:ring-ring';
+  const CHECKED_CLASS =
+    'relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-primary bg-primary text-primary-foreground outline-none transition-[opacity,colors] after:absolute after:-inset-1.5 hover:border-primary focus-visible:ring-2 focus-visible:ring-ring';
 </script>
 
 <button
@@ -36,12 +40,7 @@
   tabindex={tabIndex}
   onmousedown={preventShiftSelect}
   onclick={handleClick}
-  class={cn(
-    'relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input bg-background outline-none transition-[opacity,colors]',
-    'after:absolute after:-inset-1.5 hover:border-ring focus-visible:ring-2 focus-visible:ring-ring',
-    checked && 'border-primary bg-primary text-primary-foreground hover:border-primary',
-    className,
-  )}
+  class={className ? (checked ? cn(CHECKED_CLASS, className) : `${BASE_CLASS} ${className}`) : checked ? CHECKED_CLASS : BASE_CLASS}
 >
   {#if checked === 'mixed'}
     <MinusIcon class="size-3" aria-hidden="true" />

@@ -329,14 +329,36 @@ export async function searchIssues(
   const key = parseIssueKey(q);
   if (!key) {
     const tsqCte = db.$with('search_q').as(db.select({ tsq: query.as('tsq') }).from(sql`(values (1)) as _one`));
+    const allowedCte = db.$with('allowed_projects').as(
+      options.requireAiConnectors
+        ? db
+            .select({ projectId: projectMembers.projectId })
+            .from(projectMembers)
+            .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+            .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
+            .where(
+              and(
+                eq(projectMembers.userId, userId),
+                or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
+              ),
+            )
+        : db
+            .select({ projectId: projectMembers.projectId })
+            .from(projectMembers)
+            .where(eq(projectMembers.userId, userId)),
+    );
     const tsq = sql`(select "tsq" from "search_q")`;
+    const cteScope: SQL[] = [
+      sql`${tickets.projectId} in (select "project_id" from "allowed_projects")`,
+      ...scope.slice(1),
+    ];
     const issueHits = db
       .select({
         id: tickets.id,
         irank: sql<number>`ts_rank(${issueDocument}, ${tsq})`.as('irank'),
       })
       .from(tickets)
-      .where(and(sql`${issueDocument} @@ ${tsq}`, ...scope))
+      .where(and(sql`${issueDocument} @@ ${tsq}`, ...cteScope))
       .orderBy(sql`"irank" desc`)
       .limit(cap)
       .as('issue_hits');
@@ -348,7 +370,7 @@ export async function searchIssues(
       })
       .from(comments)
       .innerJoin(tickets, eq(comments.ticketId, tickets.id))
-      .where(and(sql`${commentDocument} @@ ${tsq}`, ...scope))
+      .where(and(sql`${commentDocument} @@ ${tsq}`, ...cteScope))
       .orderBy(comments.ticketId, sql`"crank" desc`)
       .as('comment_hits');
     const commentTop = db
@@ -394,7 +416,7 @@ export async function searchIssues(
       cmtSnippet: sql<string | null>`case when "combined"."hit_cmt_body" is not null then ts_headline('english', "combined"."hit_cmt_body", ${tsq}, ${SNIPPET}) else null end`,
     };
     const baseQuery = db
-      .with(tsqCte)
+      .with(tsqCte, allowedCte)
       .select(baseSelect)
       .from(combined)
       .innerJoin(tickets, sql`${tickets.id} = "combined"."hit_id"`)

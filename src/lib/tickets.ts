@@ -173,6 +173,83 @@ export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = 
 }
 
 /**
+ * Map rows to IssueRows while interning repeated state, user, and label objects
+ * within the result set so SvelteKit's `devalue` serializer emits compact
+ * back-references instead of duplicating identical objects per row.
+ */
+function mapIssueRowsInterned(rows: (IssueSelectRow & { labels: IssueLabel[] | null })[]): IssueRow[] {
+  const states = new Map<string, IssueRow['state']>();
+  const userRefs = new Map<string, NonNullable<IssueRow['assignee']>>();
+  const labelRefs = new Map<string, IssueLabel>();
+  const emptyLabels: IssueLabel[] = [];
+
+  const getUser = (id: string | null, name: string | null, image: string | null) => {
+    if (!id) return null;
+    let u = userRefs.get(id);
+    if (!u) userRefs.set(id, (u = { id, name: name ?? '', image }));
+    return u;
+  };
+
+  return rows.map((row) => {
+    let state = states.get(row.stateId);
+    if (!state) {
+      state = {
+        id: row.stateId,
+        name: row.stateName,
+        type: row.stateType,
+        color: row.stateColor,
+        position: row.statePosition,
+        description: row.stateDescription,
+      };
+      states.set(row.stateId, state);
+    }
+    const rawLabels = Array.isArray(row.labels) && row.labels.length > 0 ? row.labels : null;
+    const internedLabels = rawLabels
+      ? rawLabels.map((l) => {
+          let cached = labelRefs.get(l.id);
+          if (!cached) labelRefs.set(l.id, (cached = l));
+          return cached;
+        })
+      : emptyLabels;
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      key: formatIssueKey(row.ticketKey, row.number),
+      number: row.number,
+      title: row.title,
+      description: row.description,
+      stateId: row.stateId,
+      state,
+      priority: row.priority,
+      estimate: row.estimate,
+      startDate: row.startDate,
+      dueDate: row.dueDate,
+      slaDueAt: row.slaDueAt,
+      slaBreachedAt: row.slaBreachedAt,
+      stateChangedAt: row.stateChangedAt,
+      assignee: getUser(row.assigneeId, row.assigneeName, row.assigneeImage),
+      waitingOn: getUser(row.waitingOnId, row.waitingOnName, row.waitingOnImage),
+      followUp: row.followUp,
+      creator: getUser(row.creatorId, row.creatorName, row.creatorImage),
+      labels: internedLabels,
+      parentId: row.parentId,
+      sortOrder: row.sortOrder,
+      cycleId: row.cycleId,
+      epicId: row.epicId,
+      milestoneId: row.milestoneId,
+      githubBranch: row.githubBranch,
+      startedAt: row.startedAt,
+      completedAt: row.completedAt,
+      canceledAt: row.canceledAt,
+      archivedAt: row.archivedAt,
+      deletedAt: row.deletedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
+}
+
+/**
  * The two queries behind queryIssues, for callers that want to fold an issue
  * read into their own db.batch. Merge the results with mergeIssueRows.
  */
@@ -242,7 +319,7 @@ export async function queryIssues(
   if (opts.limit !== undefined) query = query.limit(opts.limit);
   if (opts.offset !== undefined) query = query.offset(opts.offset);
   const rows = await query;
-  return rows.map((row) => toIssueRow(row, Array.isArray(row.labels) ? row.labels : []));
+  return mapIssueRowsInterned(rows);
 }
 
 /**
@@ -295,7 +372,7 @@ export const getProjectIssues = cache(
       .where(and(eq(tickets.projectId, projectId), activeIssue(), memberOfIssueProject(userId)))
       .orderBy(desc(tickets.createdAt), desc(tickets.ticketNumber));
 
-    return rows.map((row) => toIssueRow(row, Array.isArray(row.labels) ? row.labels : []));
+    return mapIssueRowsInterned(rows);
   },
 );
 

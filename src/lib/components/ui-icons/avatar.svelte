@@ -16,6 +16,14 @@
     const last = words.length > 1 ? words[words.length - 1][0] : '';
     return `${first}${last}`.toUpperCase();
   }
+  const AVATAR_BASE =
+    'group/avatar relative flex shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 dark:after:mix-blend-lighten';
+  const AVATAR_20 = `${AVATAR_BASE} size-5`;
+  const AVATAR_24 = `${AVATAR_BASE} size-8`;
+  const FALLBACK_20 =
+    'flex size-full items-center justify-center rounded-full bg-muted text-muted-foreground group-data-[size=sm]/avatar:text-xs text-xs';
+  const FALLBACK_24 =
+    'flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs';
 </script>
 
 <script lang="ts">
@@ -37,19 +45,9 @@
   <div
     data-slot="avatar"
     data-size={size === 24 ? 'sm' : 'default'}
-    class={cn(
-      'group/avatar relative flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 dark:after:mix-blend-lighten',
-      size === 20 && 'size-5',
-      className,
-    )}
+    class={className ? cn(size === 20 ? AVATAR_20 : AVATAR_24, className) : size === 20 ? AVATAR_20 : AVATAR_24}
   >
-    <span
-      data-slot="avatar-fallback"
-      class={cn(
-        'flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs',
-        size === 20 && 'text-xs',
-      )}
-    >
+    <span data-slot="avatar-fallback" class={size === 20 ? FALLBACK_20 : FALLBACK_24}>
       {initialsOf(name)}
     </span>
   </div>

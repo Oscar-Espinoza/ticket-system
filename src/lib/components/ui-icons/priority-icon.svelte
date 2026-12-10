@@ -51,7 +51,7 @@
     fill="none"
     role="img"
     aria-label={m.editor_priority_urgent()}
-    class={cn('shrink-0', PRIORITY_CLASS[priority], className)}
+    class={className ? cn('shrink-0', PRIORITY_CLASS[priority], className) : `shrink-0 ${PRIORITY_CLASS[priority]}`}
     {...rest}
   >
     <circle cx="8" cy="8" r="5.5" fill="currentColor" />
@@ -66,7 +66,7 @@
     fill="none"
     role="img"
     aria-label={priority === 'none' ? PRIORITY_LABEL.none : `${PRIORITY_LABEL[priority]} priority`}
-    class={cn('shrink-0', PRIORITY_CLASS[priority], className)}
+    class={className ? cn('shrink-0', PRIORITY_CLASS[priority], className) : `shrink-0 ${PRIORITY_CLASS[priority]}`}
     {...rest}
   >
     <rect x="2" y="9.5" width="3" height="3.5" rx="1" fill="currentColor" opacity={active > 0 ? 1 : 0.3} />

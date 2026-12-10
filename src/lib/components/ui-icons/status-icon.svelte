@@ -65,7 +65,7 @@
   fill="none"
   role="img"
   aria-label={STATE_TYPE_LABEL[type]}
-  class={cn('shrink-0', !color && TYPE_CLASS[type], className)}
+  class={className ? cn('shrink-0', !color && TYPE_CLASS[type], className) : color ? 'shrink-0' : `shrink-0 ${TYPE_CLASS[type]}`}
   style={mergedStyle}
   {...rest}
 >

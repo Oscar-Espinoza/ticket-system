@@ -3,8 +3,12 @@
   e.g. the list's sortable) land on the row element.
 -->
 <script module lang="ts">
+  import type { EstimateScale } from '@/lib/estimates';
   import type { AppLocale } from '@/lib/i18n';
+  import type { DisplayOptions } from './display-options.svelte';
   import type { IssuePatch, IssueRow as Issue } from '@/lib/issue-model';
+  import type { SubIssueCount } from '@/lib/components/views/view-context.svelte';
+  import type { IssueSelection } from './selection.svelte';
 
   export interface IssueRowProps {
     issue: Issue;
@@ -15,7 +19,13 @@
     onUpdate: (patch: IssuePatch) => void;
     onFocus: () => void;
     onSelect?: () => void;
-    /** Optional hoisted list-level timestamp & locale to avoid per-row calls. */
+    /** Optional hoisted list-level values to avoid per-row context lookups on SSR. */
+    canWrite?: boolean;
+    displayOptions?: DisplayOptions;
+    estimateScale?: EstimateScale;
+    selectionCtx?: IssueSelection;
+    anySelected?: boolean;
+    subIssueCount?: SubIssueCount | null;
     renderNow?: number;
     locale?: AppLocale;
     ref?: HTMLDivElement | null;
@@ -36,7 +46,7 @@
   import { rowAttr } from '@/lib/components/issues/issue-dom';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import SlaChip from '@/lib/components/sla/sla-chip.svelte';
-  import { Avatar, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
+  import { Avatar, PriorityIcon, StatusIcon } from '@/lib/components/ui-icons';
   import CycleChip from '@/lib/components/views/cycle-chip.svelte';
   import EpicChip from '@/lib/components/views/epic-chip.svelte';
   import MilestoneChip from '@/lib/components/views/milestone-chip.svelte';
@@ -57,7 +67,6 @@
     handleSelectionClick,
     preventShiftSelect,
     useHasSelection,
-    useIsSelected,
     useIssueSelection,
   } from './selection.svelte';
   import { isPendingIssue } from './use-issue-mutations.svelte';
@@ -70,20 +79,32 @@
     onUpdate,
     onFocus,
     onSelect,
+    canWrite: canWriteProp,
+    displayOptions: displayProp,
+    estimateScale: estimateScaleProp,
+    selectionCtx: selectionProp,
+    anySelected: anySelectedProp,
+    subIssueCount: subIssueCountProp,
     renderNow,
     locale,
     ref = $bindable(null),
     ...rest
   }: IssueRowProps = $props();
 
-  const data = useProjectData();
-  const canWrite = useProjectPermission('write');
-  const display = useDisplayOptions();
-  const show = $derived(display.current.properties);
-  const subIssues = useSubIssueCount(() => issue.id);
-  const selection = useIssueSelection();
-  const selected = useIsSelected(() => issue.id);
-  const anySelected = useHasSelection();
+  const data = estimateScaleProp === undefined ? useProjectData() : null;
+  const canWriteCtx = canWriteProp === undefined ? useProjectPermission('write') : null;
+  const displayCtx = displayProp === undefined ? useDisplayOptions() : null;
+  const subIssuesCtx = subIssueCountProp === undefined ? useSubIssueCount(() => issue.id) : null;
+  const selection = selectionProp ?? useIssueSelection();
+  const anySelectedCtx = anySelectedProp === undefined ? useHasSelection() : null;
+
+  const canWriteVal = $derived(canWriteProp !== undefined ? canWriteProp : canWriteCtx!.current);
+  const displayVal = $derived(displayProp ?? displayCtx!.current);
+  const show = $derived(displayVal.properties);
+  const estimateScaleVal = $derived(estimateScaleProp ?? data!.project.estimateScale);
+  const subIssueVal = $derived(subIssueCountProp !== undefined ? subIssueCountProp : subIssuesCtx!.current);
+  const selectedVal = $derived(selection.enabled && selection.selected.has(issue.id));
+  const anySelectedVal = $derived(anySelectedProp !== undefined ? anySelectedProp : anySelectedCtx!.current);
   const selectable = $derived(selection.enabled && !isPendingIssue(issue));
 
   // Pickers mount on demand (click or `s` hotkey) so 60+ list rows don't
@@ -99,7 +120,7 @@
 
   const asDate = (d: Date | string) => (d instanceof Date ? d : new Date(d));
   const rowClass = $derived(
-    `${ROW_BASE_CLASS}${active ? ' bg-accent/40' : ''}${selected.current ? ' bg-primary/10 hover:bg-primary/15' : ''}${onSelect ? ' cursor-pointer' : ''}`,
+    `${ROW_BASE_CLASS}${active ? ' bg-accent/40' : ''}${selectedVal ? ' bg-primary/10 hover:bg-primary/15' : ''}${onSelect ? ' cursor-pointer' : ''}`,
   );
 </script>
 
@@ -113,7 +134,7 @@
   data-active={active}
   aria-label={`${issue.key} ${issue.title}, ${issue.state.name}`}
   aria-current={active ? 'true' : undefined}
-  aria-selected={selection.enabled ? selected.current : undefined}
+  aria-selected={selection.enabled ? selectedVal : undefined}
   onfocusin={onFocus}
   onmousedown={preventShiftSelect}
   onclick={(event) => {
@@ -125,15 +146,15 @@
   {#if selection.enabled && !selectable}<span aria-hidden="true" class="size-4 shrink-0"></span>{/if}
   {#if selectable}
     <SelectCheckbox
-      checked={selected.current}
+      checked={selectedVal}
       label={`Select ${issue.key}`}
       onToggle={(event) =>
         event.shiftKey ? selection.extendTo(issue.id, event.currentTarget) : selection.toggle(issue.id)}
-      class={anySelected.current ? '' : CHECKBOX_HIDDEN_CLASS}
+      class={anySelectedVal ? '' : CHECKBOX_HIDDEN_CLASS}
     />
   {/if}
-  {#if show.priority && !canWrite.current}<PriorityIcon priority={issue.priority} size={14} />{/if}
-  {#if show.priority && canWrite.current}
+  {#if show.priority && !canWriteVal}<PriorityIcon priority={issue.priority} size={14} />{/if}
+  {#if show.priority && canWriteVal}
     {#if openPicker === 'priority'}
       {#await import('@/lib/components/issue-pickers/priority-picker.svelte') then { default: PriorityPicker }}
         <PriorityPicker
@@ -174,8 +195,8 @@
     <span class="w-16 shrink-0 font-mono text-xs text-muted-foreground">{issue.key}</span>
   {/if}
 
-  {#if show.status && !canWrite.current}<StateIcon state={issue.state} size={14} />{/if}
-  {#if show.status && canWrite.current}
+  {#if show.status && !canWriteVal}<StatusIcon type={issue.state.type} color={issue.state.color} aria-label={issue.state.name} size={14} />{/if}
+  {#if show.status && canWriteVal}
     {#if statePickerOpen}
       {#await import('@/lib/components/issue-pickers/state-picker.svelte') then { default: StatePicker }}
         <StatePicker
@@ -190,7 +211,7 @@
         >
           {#snippet children({ props })}
             <RowButton {...props} label={m.shared_table_change_status({ state: issue.state.name })}>
-              <StateIcon state={issue.state} size={14} />
+              <StatusIcon type={issue.state.type} color={issue.state.color} aria-label={issue.state.name} size={14} />
             </RowButton>
           {/snippet}
         </StatePicker>
@@ -208,21 +229,21 @@
           openPicker = 'state';
         }}
       >
-        <StateIcon state={issue.state} size={14} />
+        <StatusIcon type={issue.state.type} color={issue.state.color} aria-label={issue.state.name} size={14} />
       </button>
     {/if}
   {/if}
 
   <span class="min-w-0 flex-1 truncate">{issue.title}</span>
 
-  {#if (show.subIssues || !display.current.showSubIssues) && subIssues.current}<SubIssueChip count={subIssues.current} />{/if}
+  {#if (show.subIssues || !displayVal.showSubIssues) && subIssueVal}<SubIssueChip count={subIssueVal} />{/if}
   {#if show.labels && issue.labels.length > 0}<LabelChips labels={issue.labels} class="hidden md:flex" />{/if}
   {#if show.epic && issue.epicId}<EpicChip epicId={issue.epicId} class="hidden lg:inline-flex" />{/if}
   {#if show.milestone && issue.milestoneId}
     <MilestoneChip epicId={issue.epicId} milestoneId={issue.milestoneId} class="hidden lg:inline-flex" />
   {/if}
   {#if show.cycle && issue.cycleId}<CycleChip cycleId={issue.cycleId} class="hidden lg:inline-flex" />{/if}
-  {#if show.estimate && issue.estimate != null}<EstimateChip scale={data.project.estimateScale} value={issue.estimate} />{/if}
+  {#if show.estimate && issue.estimate != null}<EstimateChip scale={estimateScaleVal} value={issue.estimate} />{/if}
   {#if show.startDate && issue.startDate}<StartDateChip startDate={issue.startDate} class="hidden sm:inline-flex" />{/if}
   {#if show.dueDate && issue.dueDate}<DueDateChip dueDate={issue.dueDate} stateType={issue.state.type} />{/if}
   {#if show.followUp && issue.followUp}
@@ -231,10 +252,10 @@
   {#if show.waitingOn && issue.waitingOn}<WaitingOnChip user={issue.waitingOn} class="hidden md:inline-flex" />{/if}
   {#if show.sla && (issue.slaDueAt || issue.slaBreachedAt)}<SlaChip {issue} />{/if}
 
-  {#if show.assignee && !canWrite.current && issue.assignee}
+  {#if show.assignee && !canWriteVal && issue.assignee}
     <Avatar name={issue.assignee.name} src={issue.assignee.image} size={20} class="shrink-0" />
   {/if}
-  {#if show.assignee && canWrite.current}
+  {#if show.assignee && canWriteVal}
     {#if openPicker === 'assignee'}
       {#await import('@/lib/components/issue-pickers/assignee-picker.svelte') then { default: AssigneePicker }}
         <AssigneePicker

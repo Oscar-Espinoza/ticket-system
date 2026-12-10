@@ -237,10 +237,12 @@ const compress: Handle = async ({ event, resolve }) => {
   const type = response.headers.get('content-type') ?? '';
   if (!COMPRESSIBLE.test(type) || response.headers.has('content-encoding')) return response;
   if (!/\bgzip\b/.test(event.request.headers.get('accept-encoding') ?? '')) return response;
+  // Small JSON responses (<8 KB) already fit in a handful of TCP packets; skip zlib CPU on them.
+  const minBytes = type.startsWith('application/json') ? 8192 : 1024;
   const length = Number(response.headers.get('content-length') ?? NaN);
-  if (length < 1024) return response;
+  if (length < minBytes) return response;
   const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.byteLength < 1024) {
+  if (buf.byteLength < minBytes) {
     return new Response(buf, { status: response.status, statusText: response.statusText, headers: response.headers });
   }
   const compressed = gzipSync(buf, { level: 1 });

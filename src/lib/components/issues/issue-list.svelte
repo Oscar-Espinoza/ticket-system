@@ -11,7 +11,8 @@
   import type { Attachment } from 'svelte/attachments';
   import { SvelteSet } from 'svelte/reactivity';
 
-  import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { useSubIssueCounts } from '@/lib/components/views/view-context.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { mergePatches, type IssueGroup } from '@/lib/issue-grouping';
@@ -22,6 +23,7 @@
   import GroupIcon from './group-icon.svelte';
   import type { ListSection } from './issue-list-dnd.svelte';
   import IssueRow from './issue-row.svelte';
+  import { useHasSelection, useIssueSelection } from './selection.svelte';
   import type { IssueMutations } from './use-issue-mutations.svelte';
 
   type Section = ListSection;
@@ -42,8 +44,12 @@
     onCreate?: (patch: IssuePatch | null) => void;
   } = $props();
 
+  const projectData = useProjectData();
   const display = useDisplayOptions();
   const canWrite = useProjectPermission('write');
+  const selection = useIssueSelection();
+  const anySelected = useHasSelection();
+  const subIssueCounts = useSubIssueCounts();
   const renderNow = Date.now();
   const locale = $derived(currentLocale());
   let cursorId = $state<string | null>(null);
@@ -229,6 +235,12 @@
                     onUpdate={(patch) => mutations.update(issue, patch)}
                     onFocus={() => (cursorId = issue.id)}
                     onSelect={onSelect ? () => onSelect(issue) : undefined}
+                    canWrite={canWrite.current}
+                    displayOptions={display.current}
+                    estimateScale={projectData.project.estimateScale}
+                    selectionCtx={selection}
+                    anySelected={anySelected.current}
+                    subIssueCount={subIssueCounts.current.get(issue.id) ?? null}
                     {renderNow}
                     {locale}
                   />
