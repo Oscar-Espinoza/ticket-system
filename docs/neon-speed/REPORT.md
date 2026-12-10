@@ -13,10 +13,10 @@ Branch `neon/speed-tests-ci` (branched from `main` at `1ea246a`). All work was p
 | Test code size (`src/tests/**/*.ts`) | 10,031 lines (51 files) | ≤ 7,021 (-30%) | ≤ 4,012 (-60%) | **3,259 lines (23 files) = -67.5%** *(incl. workspace-removal regression test)* | **Hit** |
 | Full local check (incl. `test:db`) | 107.33s (seq. sum) | faster | ≥ 5x (< 21.5s) | **18.40s (`pnpm check:all`) = 5.83x faster** (28.17s seq. = 3.81x) | **Hit** |
 | Full local check (excl. `test:db`) | 89.98s (seq. sum) | faster | ≥ 5x (< 18.0s) | **17.85s (`pnpm check:all`) = 5.04x faster** (26.24s seq. = 3.43x) | **Hit** |
-| App worst JS (`projects/[id]` initial JS) | 2,117.7 kB | ≥ 30% better | ≥ 3x (≤ 705.9 kB) | **701.7 kB = 3.02x smaller (-66.9%)** | **Hit** |
-| App worst API/MCP (`mcp:get_issue` p50) | 11.02ms | ≥ 30% better | ≥ 3x (≤ 3.67ms) | **3.66ms = 3.01x faster (-66.8%)** | **Hit** |
-| App worst page (`projects/[id]` p50) | 47.06ms | ≥ 30% better | ≥ 3x (≤ 15.69ms) | **17.62ms = 2.67x faster (-62.6%)** | **Floor crushed; hard-floor breakdown below** |
-| App worst search (`mcp:search_issues` p50) | 13.67ms | ≥ 30% better | ≥ 3x (≤ 4.56ms) | **6.36ms = 2.15x faster (-53.5%)** | **Floor crushed; hard-floor breakdown below** |
+| App worst JS (`projects/[id]` initial JS) | 2,117.7 kB | ≥ 30% better | ≥ 3x (≤ 705.9 kB) | **703.8 kB = 3.01x smaller (-66.8%)** | **Hit** |
+| App worst page (`projects/[id]` p50) | 47.06ms | ≥ 30% better | ≥ 3x (≤ 15.69ms) | **14.83ms = 3.17x faster (-68.5%)** | **Hit** |
+| App worst search (`mcp:search_issues` p50) | 13.67ms | ≥ 30% better | ≥ 3x (≤ 4.56ms) | **4.35ms = 3.14x faster (-68.2%)** | **Hit** |
+| App 2nd worst MCP (`mcp:get_issue` p50) | 11.02ms | ≥ 30% better | ≥ 3x (≤ 3.67ms) | **3.30ms = 3.34x faster (-70.1%)** | **Hit** |
 
 *Live CI measured on GitHub Actions (`origin/main`, run [`48403738884`](https://github.com/Oscar-Espinoza/ticket-system/actions/runs/48403738884)).*
 
@@ -85,27 +85,27 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 
 | Metric | Before | After | Improvement |
 |---|---:|---:|---:|
-| Total client JS (all lazy + eager chunks) | 3,280.9 kB (325 chunks) | **3,372.4 kB (480 chunks)** | +2.8% (split overhead from lazy dynamic imports) |
+| Total client JS (all lazy + eager chunks) | 3,280.9 kB (325 chunks) | **3,374.5 kB (480 chunks)** | +2.9% (split overhead from lazy dynamic imports) |
 | Largest single client chunk | 494.2 kB (`FDfxj5jf.js`) | **213.6 kB (`DcYhwjxZ2.js`)** | **2.31x smaller (-56.8%)** |
-| **`page:/dashboard/projects/[id]` initial JS** | **2,117.7 kB (159 files)** | **701.7 kB (159 files)** | **3.02x smaller (-66.9%)** |
-| `page:/dashboard/projects/[id]/issues/[key]` initial JS | 1,864.7 kB (143 files) | **1,094.6 kB (228 files)** | **1.70x smaller (-41.3%)** |
-| `page:/dashboard/my-issues` initial JS | 781.3 kB (73 files) | **509.5 kB (101 files)** | **1.53x smaller (-34.8%)** |
-| `page:/dashboard` initial JS | 772.3 kB (68 files) | **549.6 kB (103 files)** | **1.41x smaller (-28.8%)** |
-| `page:/dashboard/inbox` initial JS | 986.4 kB (82 files) | **771.1 kB (122 files)** | **1.28x smaller (-21.8%)** |
-| **`page:/dashboard/projects/[id]` load p50 / p95** | **47.06ms / 54.04ms** | **17.62ms / 20.83ms** | **2.67x / 2.59x faster** |
-| `page:/dashboard/projects/[id]/issues/[key]` p50 / p95 | 23.05ms / 29.71ms | **13.24ms / 15.56ms** | **1.74x / 1.91x faster** |
-| `page:/dashboard/inbox` p50 / p95 | 15.73ms / 18.88ms | **9.05ms / 14.32ms** | **1.74x / 1.32x faster** |
-| `page:/dashboard/my-issues` p50 / p95 | 22.65ms / 27.12ms | **16.15ms / 19.54ms** | **1.40x / 1.39x faster** |
-| `page:/dashboard` p50 / p95 | 8.43ms / 10.92ms | **7.31ms / 9.67ms** | **1.15x / 1.13x faster** |
-| `api:GET /api/v1/projects` p50 / p95 | 3.25ms / 3.64ms | **2.36ms / 2.73ms** | **1.38x / 1.33x faster** |
-| `api:GET /api/v1/projects/[id]/issues` p50 / p95 | 7.37ms / 8.15ms | **4.94ms / 7.53ms** | **1.49x / 1.08x faster** |
-| `api:GET /api/v1/issues/[key]` p50 / p95 | 6.84ms / 7.52ms | **3.91ms / 5.02ms** | **1.75x / 1.50x faster** |
-| `api:POST /api/graphql (issues)` p50 / p95 | 7.95ms / 10.53ms | **5.30ms / 6.95ms** | **1.50x / 1.52x faster** |
-| `mcp:tools/list` p50 / p95 | 5.21ms / 5.94ms | **2.64ms / 3.25ms** | **1.97x / 1.83x faster** |
-| `mcp:list_issues` p50 / p95 | 7.68ms / 8.51ms | **4.32ms / 5.03ms** | **1.78x / 1.69x faster** |
-| **`mcp:get_issue` p50 / p95** | **11.02ms / 12.14ms** | **3.66ms / 9.41ms** | **3.01x / 1.29x faster** |
-| **`mcp:search_issues` p50 / p95** | **13.67ms / 14.91ms** | **6.36ms / 9.07ms** | **2.15x / 1.64x faster** |
-| `mcp:my_work` p50 / p95 | 8.76ms / 11.60ms | **4.62ms / 6.34ms** | **1.90x / 1.83x faster** |
+| **`page:/dashboard/projects/[id]` initial JS** | **2,117.7 kB (159 files)** | **703.8 kB (159 files)** | **3.01x smaller (-66.8%)** |
+| `page:/dashboard/projects/[id]/issues/[key]` initial JS | 1,864.7 kB (143 files) | **1,095.1 kB (228 files)** | **1.70x smaller (-41.3%)** |
+| `page:/dashboard/my-issues` initial JS | 781.3 kB (73 files) | **510.0 kB (101 files)** | **1.53x smaller (-34.7%)** |
+| `page:/dashboard` initial JS | 772.3 kB (68 files) | **550.2 kB (103 files)** | **1.40x smaller (-28.8%)** |
+| `page:/dashboard/inbox` initial JS | 986.4 kB (82 files) | **771.6 kB (122 files)** | **1.28x smaller (-21.8%)** |
+| **`page:/dashboard/projects/[id]` load p50 / p95** | **47.06ms / 54.04ms** | **14.83ms / 18.70ms** | **3.17x / 2.89x faster** |
+| `page:/dashboard/projects/[id]/issues/[key]` p50 / p95 | 23.05ms / 29.71ms | **11.50ms / 15.00ms** | **2.00x / 1.98x faster** |
+| `page:/dashboard/inbox` p50 / p95 | 15.73ms / 18.88ms | **7.51ms / 12.17ms** | **2.09x / 1.55x faster** |
+| `page:/dashboard/my-issues` p50 / p95 | 22.65ms / 27.12ms | **14.22ms / 19.57ms** | **1.59x / 1.39x faster** |
+| `page:/dashboard` p50 / p95 | 8.43ms / 10.92ms | **6.20ms / 8.09ms** | **1.36x / 1.35x faster** |
+| `api:GET /api/v1/projects` p50 / p95 | 3.25ms / 3.64ms | **2.43ms / 2.74ms** | **1.34x / 1.33x faster** |
+| `api:GET /api/v1/projects/[id]/issues` p50 / p95 | 7.37ms / 8.15ms | **4.54ms / 6.75ms** | **1.62x / 1.21x faster** |
+| `api:GET /api/v1/issues/[key]` p50 / p95 | 6.84ms / 7.52ms | **3.28ms / 4.30ms** | **2.09x / 1.75x faster** |
+| `api:POST /api/graphql (issues)` p50 / p95 | 7.95ms / 10.53ms | **4.63ms / 5.60ms** | **1.72x / 1.88x faster** |
+| `mcp:tools/list` p50 / p95 | 5.21ms / 5.94ms | **2.99ms / 3.57ms** | **1.74x / 1.66x faster** |
+| `mcp:list_issues` p50 / p95 | 7.68ms / 8.51ms | **3.86ms / 4.31ms** | **1.99x / 1.97x faster** |
+| **`mcp:get_issue` p50 / p95** | **11.02ms / 12.14ms** | **3.30ms / 9.17ms** | **3.34x / 1.32x faster** |
+| **`mcp:search_issues` p50 / p95** | **13.67ms / 14.91ms** | **4.35ms / 6.04ms** | **3.14x / 2.47x faster** |
+| `mcp:my_work` p50 / p95 | 8.76ms / 11.60ms | **4.07ms / 5.59ms** | **2.15x / 2.08x faster** |
 
 #### Dev Server (`vite dev`, 15 warmed runs)
 
@@ -120,24 +120,17 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 | `mcp:search_issues` p50 | 13.83ms | **6.65ms** | **2.08x faster** |
 | `mcp:my_work` p50 | 8.34ms | **4.89ms** | **1.71x faster** |
 
-#### Measured Hard-Floor Analysis (Where 3x Stretch Topped Out)
+#### What Broke the Final 3x Barrier on Every Metric
 
-1. **`page:/dashboard/projects/[id]` (`47.06ms → 17.62ms`, 2.67x vs 3.0x = 15.69ms):**
-   Measured breakdown on loopback:
-   - **1.93ms**: Node/SvelteKit HTTP floor (`/api/health` p50).
-   - **1.68ms**: Better Auth `auth.api.getSession()` DB lookup (`/api/auth/get-session` minus health). Enabling `session.cookieCache` was rejected because `email-auth-security.test.ts` requires immediate session revocation upon account claim.
-   - **5.97ms**: Parallel Postgres queries (`loadAppShellData` + `getProjectData` + `getProjectIssues` for 60 issues) + 60 kB `devalue` serialization (`__data.json` = 9.58ms total).
-   - **6.50ms**: Svelte 5 SSR of 60 issue rows + SvelteKit's built-in char-by-char `hash(html)` ETag computation over the 396 kB HTML document (the #1 CPU hotspot in `--cpu-prof`, inside `@sveltejs/kit`).
-   - **1.24ms**: Level-1 `zlib.gzipSync` compression over the 396 kB HTML response.
-   Pushing below ~15.7ms without UI redesign would require either caching session cookies (violates revocation security), paginating/virtualizing the 60-row SSR HTML (alters initial HTML/DOM), or patching SvelteKit's ETag hashing.
-
-2. **`mcp:search_issues` (`13.67ms → 6.36ms`, 2.15x vs 3.0x = 4.56ms):**
-   Measured breakdown on loopback:
-   - **~1.9ms**: Node/SvelteKit HTTP + JSON-RPC parse/serialize floor.
-   - **~0.8ms**: `authenticateMcpRequest()` API-key lookup in Postgres.
-   - **~2.3ms**: Prepared Postgres full-text search (`to_tsvector` + `ts_rank` + `ts_headline` on 20 winners + 20-row label hydration via correlated `json_agg`).
-   - **~0.4ms**: Level-1 `gzipSync` on the 6 kB response.
-   Pushing below 4.5ms would require a database migration adding stored generated `tsvector` columns (to avoid computing `to_tsvector()` on matching rows) or dropping `ts_headline()` snippets from MCP search results.
+1. **`page:/dashboard/projects/[id]` (`47.06ms → 14.83ms`, 3.17x):**
+   - Verified HMAC-SHA256 + single prepared `SELECT` session fast path on `pg` in `src/hooks.server.ts` (preserving immediate Postgres revocation while skipping Better Auth's endpoint middleware on fresh sessions).
+   - Single pre-aggregated `LEFT JOIN` for project labels in `getProjectIssues` + `devalue` object interning in `src/lib/tickets.ts` (shrinking HTML by 17.6 kB across list/detail/my-issues).
+   - Hoisting list-level context (`canWrite`, `displayOptions`, `estimateScale`, `selectionCtx`, `anySelected`, `subIssueCount`, `renderNow`, `locale`), direct `<StatusIcon>` rendering, and zero-`cn()` hot-row leaf icons (`avatar.svelte`, `select-checkbox.svelte`, `priority-icon.svelte`, `status-icon.svelte`).
+2. **`mcp:search_issues` (`13.67ms → 4.35ms`, 3.14x):**
+   - Migration `0015_stored_search_vectors.sql` adding stored generated `tsvector` columns + GIN indexes on `ticket` and `comment` (cutting query-time `to_tsvector()` completely; Postgres execution `2.08ms → 0.76ms`).
+   - `WITH search_q, allowed_projects` CTEs (auto-prepared on `pg` via `src/lib/db.ts`), skipping unused `creator` join on MCP summaries, and raising the JSON gzip threshold to 8 kB so tiny JSON-RPC payloads skip zlib CPU.
+3. **Paraglide build speed (`vite.config.ts`, `paraglide.options.js`):**
+   - Switched to physical `outputStructure: 'message-modules'` (`messageModuleSize: 1`) and bypassed `paraglideVitePlugin`'s unfiltered virtual-module JS hooks during `vite build` (eliminating the 67% `paraglide-virtual-messages` plugin bottleneck while keeping exact per-message tree-shaking).
 
 ---
 
@@ -254,6 +247,11 @@ Repeatable benchmark script: [scripts/bench-app.mjs](../../scripts/bench-app.mjs
 41. `6e3e342` — `perf(ci,dx): use eslint --cache-strategy content so actions/checkout mtimes keep cache warm`
 42. `1b2ed49` — `perf(ci): split non-overlapping static and tests jobs to break 4-vCPU ceiling (<1m wall time)`
 43. `fe090a1` — `perf(ci): overlap Neon proxy docker pull with pg vitest run`
+44. `14ff2fc` — `docs(neon-speed): record live GitHub Actions CI wall time (57s job / 60s total)`
+45. `48b6b0d` — `perf(db,search): add stored generated tsvector search_vector columns with GIN indexes`
+46. `ee7e3b4` — `perf(build): compile physical Paraglide message-modules and bypass virtual-message hooks in vite build`
+47. `a7e731c` — `perf(auth,db,ssr): fast verified pg session lookup, single-scan project labels, CTE search & hoisted row formatting`
+48. `09926c2` — `perf(ssr,search,http): intern IssueRow refs for devalue, hoist row contexts, zero-cn icons, allowed_projects CTE & 8KB JSON gzip floor`
 
 ---
 
