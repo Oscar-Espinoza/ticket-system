@@ -8,7 +8,5 @@ export const PARAGLIDE_OPTIONS = {
   project: './project.inlang',
   outdir: './src/lib/paraglide',
   strategy: /** @type {const} */ (['custom-user', 'cookie', 'preferredLanguage', 'baseLocale']),
-  outputStructure: /** @type {const} */ ('message-modules'),
-  messageModuleSize: 1,
   emitTsDeclarations: true,
 };

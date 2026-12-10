@@ -96,18 +96,79 @@ async function vitestParaglide(): Promise<Plugin> {
   };
 }
 
-async function ensureParaglideCompiled(): Promise<void> {
-  const marker = join(PARAGLIDE_OPTIONS.outdir, 'messages.d.ts');
-  const outMtime = existsSync(marker) ? statSync(marker).mtimeMs : 0;
-  const inMtime = Math.max(
-    newestMtime('messages'),
-    newestMtime('project.inlang/settings.json'),
-    newestMtime('paraglide.options.js'),
-  );
-  if (outMtime <= inMtime) {
-    const { compile } = await import('@inlang/paraglide-js');
-    await compile(PARAGLIDE_OPTIONS);
-  }
+/**
+ * Wrap Paraglide's Vite plugins with Rolldown native hook filters so Rust skips
+ * JS bridge calls for non-Paraglide modules. During `vite build`, write the
+ * tiny virtual-module facade into `.svelte-kit/paraglide-build` so parallel
+ * `svelte-check --incremental` never races with or invalidates `src/lib/paraglide`.
+ */
+function filteredParaglidePlugins(command: 'build' | 'serve'): Plugin[] {
+  const buildOutdir = fileURLToPath(new URL('./.svelte-kit/paraglide-build', import.meta.url));
+  const opts =
+    command === 'build'
+      ? { ...PARAGLIDE_OPTIONS, outdir: buildOutdir }
+      : PARAGLIDE_OPTIONS;
+  const plugins = paraglideVitePlugin(opts) as unknown as Plugin | Plugin[];
+  const list = Array.isArray(plugins) ? plugins : [plugins];
+  const rewritePlugin: Plugin[] =
+    command === 'build'
+      ? [
+          {
+            name: 'paraglide-build-outdir-alias',
+            enforce: 'pre',
+            resolveId: {
+              filter: { id: /(?:^@\/lib\/paraglide\/|\/src\/lib\/paraglide\/)/ },
+              handler(source, importer) {
+                const sub = source.replace(/^.*\/paraglide\//, '');
+                return this.resolve(join(buildOutdir, sub), importer, { skipSelf: true });
+              },
+            },
+          },
+        ]
+      : [];
+  return [
+    ...rewritePlugin,
+    ...list.map((plugin) => {
+      if (plugin.name === 'paraglide-virtual-messages') {
+        const origResolveId = typeof plugin.resolveId === 'function' ? plugin.resolveId : plugin.resolveId?.handler;
+        const origLoad = typeof plugin.load === 'function' ? plugin.load : plugin.load?.handler;
+        return {
+          ...plugin,
+          ...(origResolveId
+            ? {
+                resolveId: {
+                  filter: { id: /^(?:\0?virtual:paraglide\/|\.)|paraglide(?:-build)?\/messages|(?:^|\/)messages(?:\.js)?$/ },
+                  handler: origResolveId,
+                },
+              }
+            : {}),
+          ...(origLoad
+            ? {
+                load: {
+                  filter: { id: /^\0virtual:paraglide\// },
+                  handler: origLoad,
+                },
+              }
+            : {}),
+        };
+      }
+      if (plugin.name === 'paraglide-virtual-message-imports') {
+        const origTransform = typeof plugin.transform === 'function' ? plugin.transform : plugin.transform?.handler;
+        return {
+          ...plugin,
+          ...(origTransform
+            ? {
+                transform: {
+                  filter: { id: { exclude: [/\/node_modules\//, /^\0/] }, code: 'messages' },
+                  handler: origTransform,
+                },
+              }
+            : {}),
+        };
+      }
+      return plugin;
+    }),
+  ];
 }
 
 export default defineConfig(async ({ mode, command }) => {
@@ -120,18 +181,10 @@ export default defineConfig(async ({ mode, command }) => {
   const vapidKey = process.env.PUBLIC_VAPID_PUBLIC_KEY ?? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   const isVitest = Boolean(process.env.VITEST);
 
-  if (!isVitest && command === 'build') {
-    await ensureParaglideCompiled();
-  }
-
   return {
     plugins: [
       mcpUiBundle(command),
-      ...(isVitest
-        ? [await vitestParaglide()]
-        : command === 'build'
-          ? []
-          : [paraglideVitePlugin(PARAGLIDE_OPTIONS)]),
+      ...(isVitest ? [await vitestParaglide()] : filteredParaglidePlugins(command)),
       ...(!isVitest ? [tailwindcss()] : []),
       await sveltekit({
         adapter: process.env.VERCEL ? adapterVercel({ runtime: 'nodejs24.x' }) : adapterNode(),

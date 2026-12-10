@@ -27,5 +27,7 @@ const inMtime = Math.max(
 
 if (outMtime <= inMtime) {
   const { compile } = await import('@inlang/paraglide-js');
-  await compile(PARAGLIDE_OPTIONS);
+  // Use compact locale-modules (~17 files instead of ~7,100 message-modules) so
+  // svelte-check and eslint stay fast; Vite builds use virtual-modules in-memory.
+  await compile({ ...PARAGLIDE_OPTIONS, outputStructure: 'locale-modules' });
 }
