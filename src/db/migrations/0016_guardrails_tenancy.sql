@@ -6,7 +6,7 @@
 --    workflow_state(id, project_id)).
 -- Live safety: the CHECKs and the foreign key are added NOT VALID, so adding them reads no existing row and new rows are
 -- checked at once. VALIDATE then runs in its own subtransaction (DO block below): a production row that breaks a rule
--- leaves the constraint NOT VALID with a warning in the build log, instead of failing the deploy. The tables are small
+-- leaves the constraint NOT VALID with a server-side warning (the drivers print no notices), instead of failing the deploy. The tables are small
 -- (production on 2026-12-11: 6 users, 2 projects, 0 tickets, 0 violating rows), so the brief locks of the plain
 -- CREATE INDEX / ADD UNIQUE statements are fine; a large table would need CREATE INDEX CONCURRENTLY outside a migration.
 CREATE INDEX "workspace_owner_idx" ON "workspace" USING btree ("owner_id");--> statement-breakpoint

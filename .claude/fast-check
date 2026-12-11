@@ -9,6 +9,7 @@ note() { printf '\n== %s\n' "$1"; }
 
 code=() sql=() tests=() db=0 types=0
 for f in "$@"; do
+  f="${f#"$PWD"/}"; f="${f#./}"
   [ -f "$f" ] || continue
   case "$f" in
     src/db/schema.ts|src/db/migrations/*) db=1 ;;&
@@ -29,7 +30,7 @@ if [ "$types" = 1 ]; then
   note "svelte-check"
   [ -f .svelte-kit/tsconfig.json ] || npx svelte-kit sync >/dev/null 2>&1
   node scripts/i18n-compile.mjs >/dev/null 2>&1
-  npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental --output machine 2>&1 | grep -E " ERROR " && fail=1
+  npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental --output machine 2>&1 | grep -E " (ERROR|FAILURE) " && fail=1
 fi
 
 if [ "$db" = 1 ]; then
