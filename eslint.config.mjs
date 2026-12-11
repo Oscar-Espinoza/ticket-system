@@ -18,6 +18,18 @@ export default ts.config(
     },
   },
   {
+    // Type-aware, so only on server/lib TypeScript: a floating promise there is a dropped
+    // write, webhook or notification (audit pattern 3). Tests and .svelte files are left out
+    // (tests await by habit; typed linting of .svelte files is slow).
+    files: ['src/**/*.ts'],
+    ignores: ['src/tests/**', 'src/service-worker/**', '**/*.svelte.ts', 'src/**/*.d.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
+    },
+  },
+  {
     files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: ts.parser, extraFileExtensions: ['.svelte'] } },
     rules: {

@@ -90,6 +90,21 @@ export function drizzleDatabaseUrl(
   );
 }
 
+/**
+ * scripts/migrate.mjs (`npm run db:migrate`): the one script that writes to
+ * DATABASE_URL on purpose. It may target this machine, or a hosted database
+ * only in a real deployment (Vercel sets VERCEL=1 for its builds, and the
+ * build command migrates only for production) or when DRIZZLE_ALLOW_REMOTE=1
+ * is set in the shell. `realEnv` is the environment BEFORE .env files were
+ * loaded, so a hosted URL in .env.local cannot opt itself in (a5cad2a).
+ */
+export function migrationTargetAllowed(
+  env: Record<string, string | undefined>,
+  realEnv: Record<string, string | undefined>,
+): boolean {
+  return isLocalDatabase(env) || realEnv.DRIZZLE_ALLOW_REMOTE === '1' || realEnv.VERCEL === '1';
+}
+
 // LOCAL_DB_TESTS=1 means "run the database suites". If the database is not
 // local, skipping them quietly would turn CI (or a local run) green with
 // everything skipped, so that case is an error, not a skip.

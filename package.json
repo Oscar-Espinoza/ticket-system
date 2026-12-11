@@ -16,6 +16,8 @@
     "prepare": "svelte-kit sync && node scripts/i18n-compile.mjs || echo \"\"",
     "check": "svelte-kit sync && node scripts/i18n-compile.mjs && svelte-check --tsconfig ./tsconfig.json --threshold error --incremental",
     "check:all": "node scripts/check-all.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs",
+    "fast-check": ".claude/fast-check",
     "lint": "eslint --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache --concurrency auto",
     "test": "vitest run",
     "test:watch": "vitest",

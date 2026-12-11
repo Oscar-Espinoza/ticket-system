@@ -26,6 +26,8 @@ import {
   unique,
   uniqueIndex,
   index,
+  check,
+  foreignKey,
 } from 'drizzle-orm/pg-core';
 import { sql, type SQL } from 'drizzle-orm';
 
@@ -153,7 +155,7 @@ export const workspaces = pgTable('workspace', {
   aiConnectorsAllowed: boolean('ai_connectors_allowed').notNull().default(true),
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
-});
+}, (table) => [index('workspace_owner_idx').on(table.ownerId)]);
 
 export const workspaceMembers = pgTable(
   'workspace_member',
@@ -168,7 +170,12 @@ export const workspaceMembers = pgTable(
     role: text('role', { enum: ['owner', 'admin', 'member'] }).notNull(),
     createdAt: timestamp('created_at').notNull(),
   },
-  (table) => [unique().on(table.workspaceId, table.userId)],
+  (table) => [
+    unique().on(table.workspaceId, table.userId),
+    // "Which workspaces is this user in" and the user-delete cascade (the unique above leads with workspace_id).
+    index('workspace_member_user_idx').on(table.userId),
+    check('workspace_member_role_check', sql`${table.role} in ('owner', 'admin', 'member')`),
+  ],
 );
 
 export const workspaceInvitations = pgTable(
@@ -188,7 +195,10 @@ export const workspaceInvitations = pgTable(
     expiresAt: timestamp('expires_at').notNull(),
     createdAt: timestamp('created_at').notNull(),
   },
-  (table) => [index('workspace_invitation_workspace_idx').on(table.workspaceId)],
+  (table) => [
+    index('workspace_invitation_workspace_idx').on(table.workspaceId),
+    check('workspace_invitation_role_check', sql`${table.role} in ('admin', 'member')`),
+  ],
 );
 
 // ---------------------------------------------------------------------------
@@ -255,7 +265,10 @@ export const projects = pgTable('project', {
 
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
-});
+}, (table) => [
+  index('project_workspace_idx').on(table.workspaceId),
+  index('project_owner_idx').on(table.ownerId),
+]);
 
 export const projectMembers = pgTable(
   'project_member',
@@ -273,6 +286,9 @@ export const projectMembers = pgTable(
   (table) => ({
     // D-29: race-safe idempotency backstop — concurrent double-join raises 23505.
     uniqueProjectMember: unique().on(table.projectId, table.userId),
+    // "Which projects is this user in" (every dashboard load) and the user-delete cascade.
+    userIdx: index('project_member_user_idx').on(table.userId),
+    roleCheck: check('project_member_role_check', sql`${table.role} in ('owner', 'admin', 'member', 'guest')`),
   }),
 );
 
@@ -293,7 +309,10 @@ export const invitations = pgTable('invitation', {
   acceptedAt: timestamp('accepted_at'),
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').notNull(),
-});
+}, (table) => [
+  index('invitation_project_idx').on(table.projectId),
+  check('invitation_role_check', sql`${table.role} in ('admin', 'member', 'guest')`),
+]);
 
 export const workflowStates = pgTable(
   'workflow_state',
@@ -312,6 +331,8 @@ export const workflowStates = pgTable(
   (table) => [
     unique().on(table.projectId, table.name),
     index('workflow_state_project_idx').on(table.projectId),
+    // Target of ticket_state_same_project_fk: a ticket's state must belong to the ticket's project.
+    unique('workflow_state_id_project_uq').on(table.id, table.projectId),
   ],
 );
 
@@ -501,6 +522,14 @@ export const tickets = pgTable(
   (table) => ({
     // D-08: per-project ticket-number uniqueness enforced at schema level.
     uniqueProjectTicket: unique().on(table.projectId, table.ticketNumber),
+    // A ticket can only be in a state of its own project (a cross-project state would show another
+    // project's workflow). Moving a ticket sets project_id and state_id in one UPDATE, so it still passes.
+    stateSameProject: foreignKey({
+      name: 'ticket_state_same_project_fk',
+      columns: [table.stateId, table.projectId],
+      foreignColumns: [workflowStates.id, workflowStates.projectId],
+    }).onDelete('restrict'),
+    stateIdx: index('ticket_state_idx').on(table.stateId, table.projectId),
     projectIdx: index('ticket_project_idx').on(table.projectId),
     parentIdx: index('ticket_parent_idx').on(table.parentId),
     assigneeIdx: index('ticket_assignee_idx').on(table.assigneeId),
@@ -707,7 +736,10 @@ export const githubPullRequests = pgTable(
     createdAt: timestamp('created_at').notNull(),
     updatedAt: timestamp('updated_at').notNull(),
   },
-  (table) => [unique().on(table.ticketId, table.repo, table.number)],
+  (table) => [
+    unique().on(table.ticketId, table.repo, table.number),
+    index('github_pull_request_project_idx').on(table.projectId),
+  ],
 );
 
 export const customerRequests = pgTable('customer_request', {
@@ -1318,6 +1350,7 @@ export const vcsWebhookDeliveries = pgTable(
   },
   (table) => [
     uniqueIndex('vcs_webhook_delivery_uq').on(table.provider, table.deliveryId, table.projectId),
+    index('vcs_webhook_delivery_project_idx').on(table.projectId),
     index('vcs_webhook_delivery_due_idx')
       .on(table.nextAttemptAt)
       .where(sql`next_attempt_at is not null`),

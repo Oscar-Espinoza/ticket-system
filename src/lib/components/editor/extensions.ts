@@ -311,6 +311,9 @@ function startUploads(editor: Editor, runtime: EditorRuntime, files: File[], pos
         const alt = file.name.replace(/[[\]\n]/g, '').slice(0, 120);
         editor.chain().insertContentAt(at, { type: 'image', attrs: { src: result.url, alt } }).run();
       }
+    }).catch(() => {
+      // uploadImage never rejects; this covers the editor throwing while it applies the result.
+      if (!editor.isDestroyed) runtime.notify(m.editor_ed_upload_failed());
     });
   }
 }

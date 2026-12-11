@@ -5,6 +5,9 @@
 // app migrates on start (SELF_HOSTED=true, src/lib/selfhost/boot.ts).
 // Usage: node scripts/migrate.mjs   (reads .env.local when present)
 
+// The opt-in for a hosted database counts only from the real environment.
+const realEnv = { ...process.env };
+
 // Load .env.local / .env like the app does in dev (real env vars win).
 for (const file of ['.env.local', '.env']) {
   try {
@@ -17,6 +20,19 @@ for (const file of ['.env.local', '.env']) {
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.error('DATABASE_URL is not set.');
+  process.exit(1);
+}
+
+// A hosted DATABASE_URL (typically the one in .env.local) is refused unless this
+// is a Vercel build or DRIZZLE_ALLOW_REMOTE=1 is set in the shell (a5cad2a).
+const { migrationTargetAllowed } = await import('../src/tests/local-db/guard.ts');
+if (!migrationTargetAllowed(process.env, realEnv)) {
+  console.error(
+    'db:migrate refused: DATABASE_URL does not point at this machine. ' +
+      'Use a local database (DATABASE_URL=postgres://postgres:postgres@localhost:5433/main npm run db:migrate), ' +
+      'or set DRIZZLE_ALLOW_REMOTE=1 in the shell to really migrate a hosted database (an env file cannot set it). ' +
+      'Vercel production builds migrate on their own.',
+  );
   process.exit(1);
 }
 

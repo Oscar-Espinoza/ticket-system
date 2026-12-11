@@ -113,6 +113,13 @@
       "when": 1796860722003,
       "tag": "0015_stored_search_vectors",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796965492000,
+      "tag": "0016_guardrails_tenancy",
+      "breakpoints": true
     }
   ]
 }

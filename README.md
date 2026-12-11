@@ -91,7 +91,17 @@ DATABASE_DRIVER=pg npx vitest run <file>`.
 a non-local `DATABASE_URL` (including the one in `.env.local`) unless
 `DRIZZLE_ALLOW_REMOTE=1` is set in the shell. For dev use a local database:
 `DATABASE_URL=postgres://postgres:postgres@localhost:5433/<db> npx drizzle-kit push`.
-Real deployments migrate with `npm run db:migrate`.
+`npm run db:migrate` (`scripts/migrate.mjs`) applies the same rule: it refuses a non-local
+`DATABASE_URL` unless it runs in a Vercel build (production builds migrate on their own, see
+`vercel.json`) or `DRIZZLE_ALLOW_REMOTE=1` is set in the shell. To migrate a hosted database by
+hand: `DRIZZLE_ALLOW_REMOTE=1 npm run db:migrate`.
+
+Migrations run on every production deploy, so a CHECK or FOREIGN KEY added to an existing table
+must be `NOT VALID` and validated in a guarded step (see `0016_guardrails_tenancy.sql`);
+`npm run check:migrations` enforces it. Count the violating rows on the hosted database first.
+
+`npm run fast-check -- <files>` (= `.claude/fast-check`) is the quick check on touched files only:
+eslint, svelte-check, schema/migration drift and the migration lint. The Claude Stop hook runs it.
 
 ## Upgrading an existing deployment
 

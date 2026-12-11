@@ -18,7 +18,7 @@ import { scheduleDaily } from '@/lib/selfhost/boot';
 import { TokenBucketLimiter } from '@/lib/server/rate-limit';
 import { isNonSsoSignIn } from '@/lib/sso';
 import { normalizeGitlabUrl } from '@/lib/vcs/gitlab';
-import { assertTestDatabaseIsLocal, drizzleDatabaseUrl, isLocalDatabase } from './local-db/guard';
+import { assertTestDatabaseIsLocal, drizzleDatabaseUrl, isLocalDatabase, migrationTargetAllowed } from './local-db/guard';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -135,6 +135,20 @@ describe('database safety guard & driver selection', () => {
     });
     expect(push.status).not.toBe(0);
     expect(push.stdout + push.stderr).toMatch(/refused: DATABASE_URL does not point at this machine/);
+
+    // scripts/migrate.mjs (a5cad2a): hosted only in a Vercel build or with the shell opt-in, never from an env file.
+    expect(migrationTargetAllowed({ DATABASE_URL: LOCAL }, {})).toBe(true);
+    expect(migrationTargetAllowed({ DATABASE_URL: HOSTED }, {})).toBe(false);
+    expect(migrationTargetAllowed({ DATABASE_URL: HOSTED, DRIZZLE_ALLOW_REMOTE: '1', VERCEL: '1' }, {})).toBe(false);
+    expect(migrationTargetAllowed({ DATABASE_URL: HOSTED }, { VERCEL: '1' })).toBe(true);
+    expect(migrationTargetAllowed({ DATABASE_URL: HOSTED }, { DRIZZLE_ALLOW_REMOTE: '1' })).toBe(true);
+    const migrate = spawnSync('node', ['scripts/migrate.mjs'], {
+      encoding: 'utf8',
+      env: { ...process.env, DATABASE_URL: HOSTED, DRIZZLE_ALLOW_REMOTE: '', VERCEL: '', LOCAL_DB_TESTS: '' },
+      timeout: 30_000,
+    });
+    expect(migrate.status).toBe(1);
+    expect(migrate.stderr).toMatch(/db:migrate refused: DATABASE_URL does not point at this machine/);
 
     vi.stubEnv('LOCAL_DB_TESTS', '1');
     vi.stubEnv('DATABASE_URL', HOSTED);
