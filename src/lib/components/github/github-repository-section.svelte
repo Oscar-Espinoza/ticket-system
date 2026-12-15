@@ -57,6 +57,7 @@
   );
 
   let failure = $state<string>();
+  let hookWarning = $state<string>();
 
   function toastConnect(result: ConnectResult, success: string) {
     if (!result.ok) {
@@ -64,11 +65,12 @@
       return;
     }
     if (result.webhook === 'registered') toast.success(success);
-    else toast.warning(result.warning ?? m.settings_dev_webhook_not_registered());
+    else hookWarning = result.warning ?? m.settings_dev_webhook_not_registered();
   }
 
   async function run(kind: Action, fn: () => Promise<void>) {
     failure = undefined;
+    hookWarning = undefined;
     action = kind;
     pending = true;
     try {
@@ -105,7 +107,7 @@
     });
 </script>
 
-<section id="github-repo" class="flex scroll-mt-5 flex-col gap-4">
+<section id="github-repo" aria-label={m.settings_github_repo_title()} class="flex scroll-mt-5 flex-col gap-4">
   <SectionHeading
     title={m.settings_github_repo_title()}
     description={m.settings_github_repo_desc()}
@@ -151,6 +153,16 @@
           </span>
         {/if}
       </div>
+      {#if hookWarning}
+        <Callout tone="warning">
+          {hookWarning}
+          {#if webhookUnreachable}
+            <Next href="#github-repo" label={m.common_open_setup()} />
+          {:else}
+            <Next href="https://github.com/{repo}/settings/hooks" label={m.common_view_hooks()} />
+          {/if}
+        </Callout>
+      {/if}
       {#if !webhookRegistered && !canEdit}
         <p class="text-sm text-muted-foreground">{m.common_ask_admin()} <Access /></p>
       {/if}
@@ -232,7 +244,7 @@
         <RepoPicker
           {projectId}
           value={selected}
-          onChange={(next, admin) => { selected = next; selectedAdmin = admin; }}
+          onChange={(next, admin) => { selected = next; selectedAdmin = admin; failure = undefined; }}
           disabled={pending}
         />
         <Button onclick={connect} disabled={!selected || pending}>
@@ -247,6 +259,13 @@
     <p class="text-sm text-muted-foreground">{m.common_gh_project()} <Access /></p>
   {/if}
   {#if failure}
-    <Callout tone="error">{failure} <Next href="#github-account" label={m.settings_github_account_title()} /></Callout>
+    <Callout tone="error">
+      {failure}
+      {#if !accountReady || failure === m.settings_err_connect_github_first()}
+        <Next href="#github-account" label={m.settings_github_account_title()} />
+      {:else if selected || repo}
+        <Next href="https://github.com/{selected ?? repo}" label={m.common_github_open()} />
+      {/if}
+    </Callout>
   {/if}
 </section>

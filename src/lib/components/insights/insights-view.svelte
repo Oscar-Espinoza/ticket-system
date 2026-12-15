@@ -6,6 +6,7 @@
   import { page } from '$app/state';
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { Button } from '@/lib/components/ui/button';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { EmptyState } from '@/lib/components/ui-icons';
   // Types only: @/lib/insights is server code (db).
@@ -126,7 +127,7 @@
       >
         {#snippet icon()}<BarChart3Icon />{/snippet}
         {#snippet action()}{#if labelId}
-          <Next href={page.url.pathname} label={m.issues_clear_filters()} />
+          <Button variant="outline" onclick={() => setParam('label', null)}>{m.issues_clear_filters()}</Button>
         {:else if !canWrite.current}
           {@render guestAction()}
         {:else}

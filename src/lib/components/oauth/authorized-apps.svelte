@@ -2,6 +2,7 @@
   Apps the user granted access to (OAuth consents), with Revoke.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
@@ -54,6 +55,7 @@
       description={m.settings_oauth_none_authorized_hint()}
     >
       {#snippet icon()}<ShieldCheckIcon />{/snippet}
+      {#snippet action()}<Next href="#connect-ai-heading" label={m.settings_oauth_connect_ai()} />{/snippet}
     </EmptyState>
   {:else}
     <ul class="divide-y divide-border rounded-lg border border-border">

@@ -22,6 +22,10 @@ describe('GitHub branch setup', () => {
       .toBe('/dashboard/projects/atlas/settings/github#github-account');
   });
 
+  it('does not assert an account is missing while its lookup is pending', () => {
+    expect(branchSetup(admin)?.href).toBe('/dashboard/projects/atlas/settings/github');
+  });
+
   it('directs admins to the first missing setup step', () => {
     expect(branchSetup({ ...admin, connected: false })?.href).toMatch(/#github-account$/);
     expect(branchSetup({ ...admin, connected: true })?.href).toMatch(/#github-repo$/);

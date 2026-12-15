@@ -80,7 +80,7 @@
       <ArrowRightLeftIcon />
       {m.issues_move_to_project()}
     </DropdownMenuSubTrigger>
-    <DropdownMenuSubContent class="max-h-72 w-32 overflow-y-auto sm:w-56">
+    <DropdownMenuSubContent class="max-h-72 w-[min(14rem,max(7rem,calc(100vw-15.5rem)))] overflow-y-auto">
       {#if targets === null || targets === 'loading'}
         <DropdownMenuItem disabled>
           <Loader2Icon class="animate-spin" />
@@ -92,7 +92,7 @@
         </DropdownMenuItem>
       {:else if targets.length === 0}
         <p class="px-2 py-1 text-xs text-muted-foreground">{m.issues_move_no_targets()}</p>
-        <DropdownMenuItem class="whitespace-normal" onSelect={() => void goto('/dashboard#projects')}>{m.common_open_project()}</DropdownMenuItem>
+        <DropdownMenuItem class="whitespace-normal" onSelect={() => void goto('/dashboard#projects')}>{m.common_new_project_action()}</DropdownMenuItem>
       {:else}
         {#each targets as target (target.id)}
           <DropdownMenuItem class="max-sm:flex-col max-sm:items-start" onSelect={() => void move(issue, target, (href) => void goto(href))}>

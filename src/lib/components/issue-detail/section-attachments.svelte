@@ -90,14 +90,14 @@
     };
   });
 
-  let fileError = $state<string>();
+  let fileErrors = $state<string[]>([]);
 
   async function upload(files: File[]) {
     if (!canWrite || files.length === 0) return;
-    fileError = undefined;
+    fileErrors = [];
     const accepted = files.filter((file) => {
-      if (file.size === 0) fileError = m.issues_attach_empty({ name: file.name });
-      else if (file.size > MAX_ATTACHMENT_BYTES) fileError = m.issues_attach_larger_than({ name: file.name, max: MAX_ATTACHMENT_LABEL });
+      if (file.size === 0) fileErrors.push(m.issues_attach_empty({ name: file.name }));
+      else if (file.size > MAX_ATTACHMENT_BYTES) fileErrors.push(m.issues_attach_larger_than({ name: file.name, max: MAX_ATTACHMENT_LABEL }));
       else return true;
       return false;
     });
@@ -125,9 +125,10 @@
       const result = results[index];
       return result.status === 'fulfilled' ? [result.value] : [];
     });
-    results.forEach((result) => {
+    results.forEach((result, index) => {
       if (result.status === 'rejected') {
-        fileError = result.reason instanceof Error ? result.reason.message : m.issues_attach_upload_error();
+        const reason = result.reason instanceof Error ? result.reason.message : m.issues_attach_upload_error();
+        fileErrors.push(`${accepted[index].name} · ${reason}`);
       }
     });
     // The upload goes through /api, not an action wrapper.
@@ -294,9 +295,11 @@
         />
       {/if}
     </SectionHeader>
-    {#if fileError && canWrite}
+    {#if fileErrors.length && canWrite}
       <div role="alert" class="flex flex-wrap items-center gap-2 text-sm text-destructive">
-        {fileError}
+        <ul class="min-w-0 [overflow-wrap:anywhere]">
+          {#each fileErrors as message, index (index)}<li>{message}</li>{/each}
+        </ul>
         <Button size="sm" variant="outline" onclick={() => fileInput?.click()}>{m.common_choose_file()}</Button>
       </div>
     {/if}

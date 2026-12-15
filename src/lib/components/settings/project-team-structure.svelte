@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { workspaceRoleAllows } from '@/lib/workspace-types';
   import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import ProjectParentForm from './project-parent-form.svelte';
@@ -20,8 +21,13 @@
         {parts[0]}<span class="text-foreground">{props.workspaceName}</span>{parts[1]}
       {:else}
         {m.settings_project_team_structure_none()}
+        {m.common_ws_add_admin()}
         {#each page.data.shellIdentity?.workspaces ?? [] as workspace (workspace.id)}
-          <Next href="/dashboard/workspaces/{workspace.slug}#workspace-projects" label={workspace.name} />
+          {#if workspaceRoleAllows(workspace.role, 'admin')}
+            <Next href="/dashboard/workspaces/{workspace.slug}#workspace-projects" label={workspace.name} />
+          {:else}
+            <Next href="/dashboard/workspaces/{workspace.slug}#workspace-members" label={workspace.name + ' · ' + m.common_find_ws_admin()} />
+          {/if}
         {:else}
           <Next href="/dashboard#projects" label={m.common_open_project()} />
         {/each}

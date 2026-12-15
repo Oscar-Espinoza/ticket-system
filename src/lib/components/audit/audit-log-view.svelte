@@ -19,6 +19,7 @@
   import AuditFilterBar from './audit-filter-bar.svelte';
   import type { AuditLogViewData } from './audit-log-view.server';
 
+  let filters: AuditFilterBar;
   let { data }: { data: AuditLogViewData } = $props();
 
   const CATEGORY_COLOR: Record<AuditCategory, LabelChipColor> = {
@@ -35,6 +36,7 @@
 
 <div class="flex flex-col gap-4">
   <AuditFilterBar
+    bind:this={filters}
     actors={data.actors}
     categories={data.categories}
     systemActor={data.systemActor}
@@ -51,7 +53,7 @@
     >
       {#snippet icon()}<ScrollTextIcon />{/snippet}
       {#snippet action()}{#if data.filtered}
-          <Next href={page.url.pathname} label={m.issues_clear_filters()} />
+          <Button variant="outline" onclick={() => filters.clear()}>{m.issues_clear_filters()}</Button>
         {:else if page.params.id}
           <Next href="/dashboard/projects/{page.params.id}/settings/members#roster" label={m.common_members()} />
         {:else}

@@ -19,6 +19,9 @@ export function branchSetup({ projectId, canWrite, admin, hasRepository, connect
       href: projectHref(projectId, 'settings/members#roster'),
     };
   }
+  if (!hasRepository && connected === undefined) {
+    return { label: m.common_gh_settings(), href: projectHref(projectId, 'settings/github') };
+  }
   if (!hasRepository || connected === false) {
     return {
       label: connected ? m.issues_github_connect_repo() : m.issues_github_connect_account(),

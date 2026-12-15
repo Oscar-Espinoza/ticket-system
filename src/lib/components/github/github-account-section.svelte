@@ -52,7 +52,7 @@
   </Button>
 {/snippet}
 
-<section id="github-account" class="flex scroll-mt-5 flex-col gap-4">
+<section id="github-account" aria-label={m.settings_github_account_title()} class="flex scroll-mt-5 flex-col gap-4">
   <SectionHeading
     title={m.settings_github_account_title()}
     description={m.settings_github_account_desc({ scopes: REQUIRED_SCOPES.join(', ') })}

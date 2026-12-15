@@ -86,12 +86,12 @@
     const save = !issue.githubBranch && canWrite;
     try {
       await navigator.clipboard.writeText(name);
+      manualCopy = undefined;
+      toast.success(m.issues_github_branch_copied(), { description: name });
     } catch {
+      // Manual copying uses the same name, so persist it on the normal path below.
       manualCopy = name;
-      return;
     }
-    manualCopy = undefined;
-    toast.success(m.issues_github_branch_copied(), { description: name });
     if (save) {
       const result = await saveBranchName({ projectId, ticketId: id, name }).catch(() => null);
       if (!result?.ok) toast.error(result?.error ?? m.common_gh_branch_saved_failed(), {

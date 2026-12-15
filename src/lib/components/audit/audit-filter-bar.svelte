@@ -86,6 +86,11 @@
     }
   }
 
+  export function clear() {
+    issue = '';
+    void update({ actor: null, category: null, from: null, to: null, issue: null });
+  }
+
   function applyIssue() {
     const key = issue.trim().toUpperCase();
     if (key !== value('issue')) void update({ issue: key || null });
@@ -173,10 +178,7 @@
     <Button
       variant="ghost"
       size="sm"
-      onclick={() => {
-        issue = '';
-        void update({ actor: null, category: null, from: null, to: null, issue: null });
-      }}
+      onclick={clear}
     >
       <XIcon />
       {m.settings_audit_clear()}
