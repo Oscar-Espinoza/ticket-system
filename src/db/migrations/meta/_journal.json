@@ -134,6 +134,13 @@
       "when": 1797316255614,
       "tag": "0018_github_branch_lease_and_move_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797316643250,
+      "tag": "0019_workspace_branding",
+      "breakpoints": true
     }
   ]
 }

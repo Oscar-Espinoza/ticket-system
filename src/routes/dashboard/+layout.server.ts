@@ -40,5 +40,7 @@ export const load: LayoutServerLoad = async () => {
     unverifiedEmail: !emailVerified && emailVerificationAvailable() ? email : null,
     claimNotice,
     ...shell,
+    // Keep identity separate from page-specific projects and Slack workspaces.
+    shellIdentity: { projects: shell.projects, workspaces: shell.workspaces },
   };
 };

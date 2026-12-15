@@ -103,7 +103,7 @@
   }
 </script>
 
-<div class="flex min-w-0 flex-wrap items-center gap-1.5">
+<div class="issue-filter flex min-w-0 flex-wrap items-center gap-1.5">
   {#if menu.open}
     {#await import('@/lib/components/views/filter-menu.svelte') then { default: FilterMenu }}
       <FilterMenu
@@ -138,18 +138,17 @@
       />
     {/await}
   {/if}
-  <div class="flex items-center">
+  <div class="quick-search flex items-center">
     <label class="relative flex items-center">
       <SearchIcon class="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden="true" />
       <input
         type="search"
         bind:value={draft}
         {onkeydown}
-        placeholder={m.issues_filter_placeholder()}
+        placeholder={m.common_search()} title={syntax ? m.issues_filter_enter_hint() : m.issues_filter_placeholder()}
         aria-label={m.issues_filter_aria()}
-        title={syntax ? m.issues_filter_enter_hint() : undefined}
         class={cn(
-          'h-7 w-44 rounded-md border border-transparent bg-transparent pr-2 pl-7 text-xs outline-none transition-[width] placeholder:text-muted-foreground hover:border-border focus-visible:w-64 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-search-cancel-button]:hidden',
+          'h-7 w-32 rounded-md border border-transparent bg-transparent pr-2 pl-7 text-xs outline-none transition-[width] placeholder:text-muted-foreground hover:border-border focus-visible:w-64 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-search-cancel-button]:hidden',
           syntax && 'w-64 font-mono',
         )}
       />

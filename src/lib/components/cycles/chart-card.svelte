@@ -20,7 +20,7 @@
   } = $props();
 </script>
 
-<section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4">
+<section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-5">
   <div class="flex items-center gap-2">
     <h2 class="text-sm font-medium">{title}</h2>
     {#if showUnit}

@@ -1,5 +1,7 @@
 <!-- Everything below the filter / display providers. -->
 <script lang="ts">
+  import { expandIssue, measureIssues, switchLayout } from '@/lib/svelte/workbench-motion';
+  import { tick } from 'svelte';
   import { m } from '@/lib/i18n';
   import type { Component } from 'svelte';
   import LayersIcon from '@lucide/svelte/icons/layers-2';
@@ -8,6 +10,7 @@
   import SearchXIcon from '@lucide/svelte/icons/search-x';
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { Avatar } from '@/lib/components/ui-icons';
   import { Button } from '@/lib/components/ui/button';
   import DisplayMenu from '@/lib/components/views/display-menu.svelte';
   import IssuesViewContextProvider from '@/lib/components/views/issues-view-context-provider.svelte';
@@ -109,7 +112,10 @@
   // Fetch the other views' code while idle so the first switch doesn't wait on it.
   $effect(() => {
     if ('requestIdleCallback' in window) {
-      const id = window.requestIdleCallback(preloadViews);
+      const id = window.requestIdleCallback(() => {
+        preloadViews();
+        void import('@/lib/components/issue-detail/issue-detail-pane.svelte');
+      });
       return () => window.cancelIdleCallback(id);
     }
     const id = setTimeout(preloadViews, 1500);
@@ -130,8 +136,10 @@
     if (!isViewLayout(id)) return;
     // Session cookie: remembered across navigation until the browser closes.
     if (!savedView) document.cookie = `${VIEW_COOKIE}=${id}; path=/; samesite=lax`;
-    setSearchParams({ view: id });
-    if (display.layout !== id) displayOptions.set({ ...display, layout: id });
+    if (id !== view.id) switchLayout(() => {
+      setSearchParams({ view: id });
+      if (display.layout !== id) displayOptions.set({ ...display, layout: id });
+    });
   };
 
   const filtered = $derived(isFilterActive(filters));
@@ -171,6 +179,16 @@
     savedView: savedView ? { ...savedView, dirty } : null,
   });
 
+  let scope: HTMLDivElement;
+  $effect.pre(() => {
+    void groups;
+    if (!scope || (view.id !== 'board' && view.id !== 'list')) return;
+    const play = measureIssues(scope);
+    let live = true;
+    void tick().then(() => { if (live) play?.(); });
+    return () => { live = false; };
+  });
+
   const selected = $derived.by(() => {
     const selectedKey = searchParams.get('issue');
     return selectedKey ? (mutations.issues.find((i) => i.key === selectedKey) ?? null) : null;
@@ -180,7 +198,7 @@
   const selectIssue = (issue: IssueRow) => {
     if (isPendingIssue(issue)) return;
     openerId = issue.id;
-    setSearchParams({ issue: issue.key });
+    expandIssue(issue.id, () => setSearchParams({ issue: issue.key }));
   };
 
   const closeIssue = () => {
@@ -202,7 +220,7 @@
 {/snippet}
 
 {#snippet newIssueAction()}
-  <Button size="sm" onclick={() => openCreate()}>
+  <Button class="h-9 gap-2 px-4" size="sm" onclick={() => openCreate()}>
     <PlusIcon />
     {m.issues_new_issue()}
   </Button>
@@ -246,9 +264,9 @@
 
 <IssuesViewContextProvider value={context}>
   <IssueSelectionProvider issues={listed}>
-    <div class="group/issues flex min-h-0 flex-1 flex-col">
-      <div class="mb-3 flex flex-wrap items-center gap-2">
-        <ViewSwitcher views={ISSUE_VIEWS} current={view.id} onChange={switchView} />
+    <div bind:this={scope} class="group/issues flex min-h-0 flex-1 flex-col">
+      <div class="issue-tools flex flex-wrap items-center gap-2 border-b pb-4">
+        <ViewSwitcher views={ISSUE_VIEWS.filter(v => v.id === 'board' || v.id === 'list' || v.id === view.id)} current={view.id} onChange={switchView} />
         {#if savedView}
           <span
             class="inline-flex h-7 max-w-48 items-center gap-1.5 rounded-md bg-secondary px-2 text-xs font-medium"
@@ -262,11 +280,17 @@
           </span>
         {/if}
         <IssueFilters />
+        <DisplayMenu views={ISSUE_VIEWS} layout={view.id} onLayoutChange={switchView} />
         <div class="ml-auto flex items-center gap-2">
           <ToolbarExtra issues={listed} savedView={savedView ?? null} />
-          <DisplayMenu views={ISSUE_VIEWS} layout={view.id} onLayoutChange={switchView} />
+          <a class="mx-3 hidden -space-x-1.5 lg:flex" aria-label={m.common_members()} href={`/dashboard/projects/${data.project.id}/settings/members`}>
+            {#each data.members.slice(0, 4) as person (person.id)}
+              <span title={person.name}><Avatar name={person.name} src={person.image} class="ring-2 ring-background" /></span>
+            {/each}
+            {#if data.members.length > 4}<span class="relative grid size-6 place-items-center rounded-full bg-secondary text-xs ring-2 ring-background">+{data.members.length - 4}</span>{/if}
+          </a>
           {#if canWrite.current}
-            <Button size="sm" onclick={() => openCreate()}>
+            <Button class="h-9 gap-2 px-4" size="sm" onclick={() => openCreate()}>
               <PlusIcon />
               {m.issues_new_issue()}
             </Button>
@@ -302,7 +326,7 @@
         {/if}
         {#if selected}
           {#await import('@/lib/components/issue-detail/issue-detail-pane.svelte') then { default: IssueDetailPane }}
-            <IssueDetailPane issue={selected} {mutations} onClose={closeIssue} />
+            <IssueDetailPane expanded issue={selected} {mutations} onClose={closeIssue} />
           {/await}
         {/if}
       </div>

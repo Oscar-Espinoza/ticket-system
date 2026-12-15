@@ -169,8 +169,8 @@
   <h2
     id={`group-${section.key}`}
     class={cn(
-      'group/header sticky z-10 -mx-2 flex h-8 items-center gap-2 border-b border-border bg-background pr-4 text-xs font-medium text-muted-foreground',
-      section.parent ? 'top-8 pl-9' : 'top-0 pl-2',
+      'group/header sticky z-10 -mx-2 flex h-11 items-center gap-2 border-b border-border bg-background pr-4 text-base font-semibold text-muted-foreground',
+      section.parent ? 'top-11 pl-9' : 'top-0 pl-2',
     )}
   >
     <button

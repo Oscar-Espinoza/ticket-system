@@ -6,6 +6,9 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import '../app.css';
+  import { page } from '$app/state';
+  import { themeStyle } from '@/lib/branding';
+  import { currentWorkspace } from '@/lib/components/app-shell/workspace';
 
   import { untrack, type Snippet } from 'svelte';
 
@@ -79,6 +82,9 @@
 </script>
 
 <svelte:head>
+  <!-- Only validated colour tokens, fixed font names and bounded numbers, never user text or images. -->
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+  {@html themeStyle(currentWorkspace(page.data, page.params, page.url.pathname)?.branding)}
   <!-- Default title; pages set "<page> · Ticket System". -->
   <title>Ticket System</title> <!-- i18n-ignore -->
   <meta name="description" content={description} />

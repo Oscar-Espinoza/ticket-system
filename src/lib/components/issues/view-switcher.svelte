@@ -15,21 +15,21 @@
   } = $props();
 </script>
 
-<div role="group" aria-label={m.issues_view()} class="inline-flex h-7 items-center rounded-md border border-border p-0.5">
-  {#each views as view (view.id)}
+<div role="group" aria-label={m.issues_view()} class="inline-flex h-9 items-center rounded-lg border border-border p-[3px]">
+  {#each views.toSorted((a, b) => Number(b.id === 'board') - Number(a.id === 'board')) as view (view.id)}
     {@const selected = view.id === current}
     <button
       type="button"
       aria-pressed={selected}
       onclick={() => onChange(view.id)}
       class={cn(
-        'inline-flex h-full items-center gap-1.5 rounded px-2 text-xs font-medium outline-none transition-colors',
+        'inline-flex h-full items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold sm:px-3 outline-none transition-colors',
         'focus-visible:ring-2 focus-visible:ring-ring',
         selected ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
       )}
     >
       <view.icon class="size-3.5" aria-hidden="true" />
-      {view.label}
+      <span class="max-sm:sr-only">{view.label}</span>
     </button>
   {/each}
 </div>

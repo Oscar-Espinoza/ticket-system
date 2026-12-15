@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+  import { swatch } from '@/lib/branding';
   import { cn } from '@/lib/utils';
 
   // Exhaustiveness: a new color must pick a token here or the build fails.
@@ -51,10 +52,12 @@
 <span
   data-slot="label-chip"
   data-color={color}
+  style:color={dotColor ? swatch(dotColor) : undefined}
+  style:background={dotColor ? 'color-mix(in srgb, currentColor 10%, var(--card))' : undefined}
   class={cn(
     // h-5 + text-xs (11px) matches the C1 label scale Badge used, but the
     // 4-6px corner (rounded, not rounded-4xl) reads as a chip, not a pill.
-    'inline-flex h-5 w-fit shrink-0 items-center gap-1.5 rounded px-1.5',
+    'inline-flex h-[22px] w-fit shrink-0 items-center gap-1.5 rounded-sm px-2',
     'bg-secondary text-secondary-foreground',
     'text-xs font-medium whitespace-nowrap',
     className,
@@ -65,7 +68,7 @@
     <span
       aria-hidden="true"
       class={cn('size-1.5 shrink-0 rounded-full', !dotColor && DOT_CLASS[color])}
-      style:background-color={dotColor || undefined}
+      style:background-color={dotColor ? 'currentColor' : undefined}
     ></span>
   {/if}
   {@render children?.()}

@@ -20,22 +20,22 @@
   type Icon = typeof GitPullRequestIcon;
 
   const STATUS: Record<Status, { label: string; icon: Icon; className: string }> = {
-    open: { get label() { return m.shared_pr_open(); }, icon: GitPullRequestIcon, className: 'text-emerald-600 dark:text-emerald-400' },
+    open: { get label() { return m.shared_pr_open(); }, icon: GitPullRequestIcon, className: 'text-status-done' },
     draft: { get label() { return m.shared_pr_draft(); }, icon: GitPullRequestDraftIcon, className: 'text-muted-foreground' },
-    merged: { get label() { return m.shared_pr_merged(); }, icon: GitMergeIcon, className: 'text-violet-600 dark:text-violet-400' },
-    closed: { get label() { return m.shared_pr_closed(); }, icon: GitPullRequestClosedIcon, className: 'text-red-600 dark:text-red-400' },
+    merged: { get label() { return m.shared_pr_merged(); }, icon: GitMergeIcon, className: 'text-[var(--iris)]' },
+    closed: { get label() { return m.shared_pr_closed(); }, icon: GitPullRequestClosedIcon, className: 'text-destructive' },
   };
 
   const REVIEW: Record<ReviewDecision, { label: string; className: string }> = {
-    approved: { get label() { return m.shared_pr_approved(); }, className: 'text-emerald-600 dark:text-emerald-400' },
-    changes_requested: { get label() { return m.shared_pr_changes_requested(); }, className: 'text-red-600 dark:text-red-400' },
+    approved: { get label() { return m.shared_pr_approved(); }, className: 'text-status-done' },
+    changes_requested: { get label() { return m.shared_pr_changes_requested(); }, className: 'text-destructive' },
     review_required: { get label() { return m.shared_pr_review_required(); }, className: 'text-muted-foreground' },
   };
 
   const CHECKS: Record<ChecksState, { label: string; icon: Icon; className: string }> = {
-    success: { get label() { return m.shared_pr_checks_passing(); }, icon: CircleCheckIcon, className: 'text-emerald-600 dark:text-emerald-400' },
-    failure: { get label() { return m.shared_pr_checks_failing(); }, icon: CircleXIcon, className: 'text-red-600 dark:text-red-400' },
-    pending: { get label() { return m.shared_pr_checks_running(); }, icon: CircleDotIcon, className: 'text-amber-500' },
+    success: { get label() { return m.shared_pr_checks_passing(); }, icon: CircleCheckIcon, className: 'text-status-done' },
+    failure: { get label() { return m.shared_pr_checks_failing(); }, icon: CircleXIcon, className: 'text-destructive' },
+    pending: { get label() { return m.shared_pr_checks_running(); }, icon: CircleDotIcon, className: 'text-status-in-progress' },
   };
 
   function statusOf(pr: PullRequestView): Status {

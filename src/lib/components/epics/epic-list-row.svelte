@@ -31,7 +31,8 @@
   } from '@/lib/epic-model';
   import EpicIcon from './epic-icon.svelte';
   import EpicLabelChips from './epic-label-chips.svelte';
-  import EpicProgress from './epic-progress.svelte';
+  import { progressPercent } from '@/lib/epic-model';
+  import { swatch } from '@/lib/branding';
   import EpicStatusIcon from './epic-status-icon.svelte';
   import HealthChip from './health-chip.svelte';
   
@@ -73,45 +74,38 @@
         data-epic-row={epic.id}
         class={cn(
           props.class as string | undefined,
-          'flex min-h-10 items-center gap-3 border-b border-border px-3 py-1.5 text-sm outline-none hover:bg-accent/50 focus-visible:bg-accent',
+          'flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-5 text-sm outline-none transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring',
         )}
       >
-        <span class="flex min-w-0 flex-1 items-center gap-2">
-          <EpicIcon color={epic.color} />
-          <span class="truncate font-medium">{epic.name}</span>
-          {#if epic.archivedAt}
-            <span class="shrink-0 text-xs text-muted-foreground">{m.projects_archived()}</span>
-          {/if}
-          <EpicLabelChips
-            {labels}
-            labelIds={own}
-            max={3}
-            class="hidden shrink flex-nowrap overflow-hidden sm:flex"
-          />
+        <span class="flex items-center gap-2">
+          <EpicIcon color={epic.color} class="size-5" />
+          <span class="ml-auto font-mono text-xs text-sub" title={m.projects_col_issues()}>
+            {epic.progress.completed} / {epic.progress.total}
+          </span>
         </span>
-        <span class="hidden w-24 md:block">
+        <span class="font-heading text-lg font-bold tracking-tight break-words">
+          {epic.name}
+          {#if epic.archivedAt}<span class="text-xs text-muted-foreground">{m.projects_archived()}</span>{/if}
+        </span>
+        {#if own.length}<EpicLabelChips {labels} labelIds={own} max={3} class="flex-wrap" />{/if}
+        <span class="mt-auto flex flex-wrap items-center gap-2 text-xs text-sub">
+          <EpicStatusIcon status={epic.status} />{EPIC_STATUS_LABEL[epic.status]}
           <HealthChip health={epic.health} />
-        </span>
-        <span class="hidden w-6 md:block" title={epic.lead ? m.projects_epic_lead_title({ name: epic.lead.name }) : m.projects_no_lead()}>
+          {#if epic.targetDate}<span>{formatDueDate(epic.targetDate)}</span>{/if}
           {#if epic.lead}
-            <Avatar name={epic.lead.name} src={epic.lead.image} size={20} />
+            <span class="ml-auto" title={m.projects_epic_lead_title({ name: epic.lead.name })}>
+              <Avatar name={epic.lead.name} src={epic.lead.image} size={20} />
+            </span>
           {/if}
         </span>
-        <span class="hidden w-20 text-xs text-muted-foreground md:block">
-          {epic.targetDate ? formatDueDate(epic.targetDate) : ''}
-        </span>
-        <span class="flex w-28 items-center gap-1.5 text-xs text-muted-foreground">
-          <EpicStatusIcon status={epic.status} />
-          <span class="truncate">{EPIC_STATUS_LABEL[epic.status]}</span>
-        </span>
-        <EpicProgress progress={epic.progress} color={epic.color} class="w-24" />
-        <span class="hidden w-16 text-right text-xs text-muted-foreground tabular-nums lg:block">
-          {epic.progress.points > 0
-            ? m.projects_points_progress({ done: epic.progress.completedPoints, total: epic.progress.points })
-            : ''}
-        </span>
-        <span class="hidden w-12 text-right text-xs text-muted-foreground tabular-nums sm:block">
-          {epic.progress.total}
+        <span class="flex items-center gap-3 font-mono text-xs text-muted-foreground">
+          <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
+            <span class="block h-full" style:background={epic.color ? swatch(epic.color) : 'var(--primary)'} style:width="{progressPercent(epic.progress)}%"></span>
+          </span>
+          {progressPercent(epic.progress)}%
+          {#if epic.progress.points > 0}
+            {m.projects_points_progress({ done: epic.progress.completedPoints, total: epic.progress.points })}
+          {/if}
         </span>
       </a>
     {/snippet}

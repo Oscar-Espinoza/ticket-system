@@ -113,7 +113,7 @@
   {/if}
 {/snippet}
 
-<section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4">
+<section class="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-5">
   <Tabs defaultValue="assignees" class="gap-3">
     <div class="flex items-center gap-2">
       <TabsList variant="line" class="h-7">

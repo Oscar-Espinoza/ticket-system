@@ -22,7 +22,7 @@
     id,
     index,
     container,
-    issue,
+    issue, mutations,
     active,
     onSelect,
   }: {
@@ -32,6 +32,7 @@
     /** Column / cell the card is in. */
     container: string;
     issue: IssueRow;
+    mutations: import('@/lib/components/issues/views').IssueViewProps['mutations'];
     active: boolean;
     onSelect?: () => void;
   } = $props();
@@ -61,6 +62,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
 <div
   {@attach sortable.attach}
+  data-state-id={issue.stateId}
+  data-pending={isPendingIssue(issue) || undefined}
   tabindex={0}
   {...boardCardAttr(issue.id)}
   aria-label={`${issue.key} ${issue.title}, ${issue.state.name}.${canWrite.current ? ' Press Space to move.' : ''}`}
@@ -79,7 +82,7 @@
     }
   }}
   class={cn(
-    'rounded-md outline-none transition-shadow',
+    'rounded-lg outline-none transition-shadow',
     'hover:ring-1 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring',
     active && 'ring-2 ring-ring',
     selected.current && 'ring-2 ring-primary/70 [&>div]:bg-[color-mix(in_oklch,var(--card),var(--primary)_6%)]',
@@ -87,5 +90,5 @@
     sortable.isDragSource && 'opacity-40',
   )}
 >
-  <BoardCardContent {issue} />
+  <BoardCardContent {issue} onUpdate={canWrite.current && !isPendingIssue(issue) ? patch => mutations.update(issue, patch) : undefined} />
 </div>

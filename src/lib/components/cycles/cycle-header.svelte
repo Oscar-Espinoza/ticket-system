@@ -60,7 +60,7 @@
   </a>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
     <CycleGlyph {status} {progress} />
-    <h2 class="text-lg font-medium">{cycleName(cycle)}</h2>
+    <h1 class="work-title">{cycleName(cycle)}</h1>
     <span class="text-sm text-muted-foreground">{formatCycleRange(cycle)}</span>
     <LabelChip dot={false}>{timing}</LabelChip>
     <div class="ml-auto flex items-center gap-1">

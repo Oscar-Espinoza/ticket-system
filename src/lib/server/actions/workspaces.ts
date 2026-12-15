@@ -11,6 +11,7 @@
 import { redirect } from '@/lib/kit/request';
 import { and, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 
+import { parseBrand, type Brand } from '@/lib/branding';
 import { recordWorkspaceEvent } from '@/lib/audit';
 import { db } from '@/lib/db';
 import {
@@ -117,6 +118,28 @@ export async function createWorkspace(input: {
 
   refreshesData();
   return { ok: true, slug };
+}
+
+export async function saveBranding(input: {
+  workspaceId: string;
+  branding: Brand | null;
+}): Promise<WorkspaceActionResult> {
+  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
+  if (!authz.ok) return authz;
+  const branding = parseBrand(input.branding);
+  if (input.branding !== null && !branding) return fail(m.settings_brand_invalid());
+
+  const { workspaceId } = authz.membership;
+  const [updated] = await db.update(workspaces)
+    .set({ branding, updatedAt: new Date() })
+    .where(and(eq(workspaces.id, workspaceId), sql`exists (
+      select 1 from ${workspaceMembers} where workspace_id = ${workspaceId}
+        and user_id = ${authz.userId} and role in ('admin', 'owner')
+    )`))
+    .returning({ id: workspaces.id });
+  if (!updated) return FORBIDDEN;
+  refreshesData();
+  return { ok: true };
 }
 
 export async function renameWorkspace(input: {

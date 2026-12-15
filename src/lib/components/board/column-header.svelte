@@ -7,19 +7,19 @@
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import type { IssueGroup } from '@/lib/issue-grouping';
-  import { COLUMN_WIDTH } from './board-layout';
+
 
   let { group, onCreate }: { group: IssueGroup; onCreate: IssueViewProps['onCreate'] } = $props();
 
   const canWrite = useProjectPermission('write');
 </script>
 
-<header class="flex h-8 shrink-0 items-center gap-2 px-1 text-xs font-medium" style:width="{COLUMN_WIDTH}px">
+<header class="flex h-[62px] shrink-0 items-center gap-2.5 px-1 text-base font-semibold" style="width:var(--column-width, 272px)">
   <GroupIcon {group} />
   <h2 id={`column-${group.id}`} class="truncate text-foreground">
     {group.label}
   </h2>
-  <span class="tabular-nums text-muted-foreground">{group.issues.length}</span>
+  <span class="text-sm font-normal tabular-nums text-muted-foreground">{group.issues.length}</span>
   {#if canWrite.current}
     <Button
       variant="ghost"

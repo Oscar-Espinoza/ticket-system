@@ -4,6 +4,7 @@
   indicator: a progress bar, and the dashboard skeleton.
 -->
 <script lang="ts">
+  import { useRouteMotion } from '@/lib/svelte/workbench-motion';
   import AppShell from '@/lib/components/app-shell/app-shell.svelte';
   import DashboardLoading from '@/lib/components/app-shell/dashboard-loading.svelte';
   import { useNavigationLoading } from '@/lib/components/app-shell/navigation-loading.svelte';
@@ -21,6 +22,7 @@
     if (data.claimNotice) claimNotice = data.claimNotice;
   });
 
+  useRouteMotion();
   const loading = useNavigationLoading();
   const topbarProjects = $derived(data.projects.map((p) => ({ id: p.id, name: p.name })));
 </script>

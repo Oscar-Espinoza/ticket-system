@@ -7,6 +7,9 @@ import * as impl from '@/lib/server/actions/workspaces';
 export const createWorkspace = command('unchecked', (args: Parameters<typeof impl.createWorkspace>) =>
   run(() => impl.createWorkspace(...args)),
 );
+export const saveBranding = command('unchecked', (args: Parameters<typeof impl.saveBranding>) =>
+  run(() => impl.saveBranding(...args)),
+);
 export const renameWorkspace = command('unchecked', (args: Parameters<typeof impl.renameWorkspace>) =>
   run(() => impl.renameWorkspace(...args)),
 );

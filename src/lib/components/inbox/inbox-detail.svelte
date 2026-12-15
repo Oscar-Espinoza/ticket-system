@@ -51,7 +51,7 @@
 </script>
 
 <div class="flex min-h-full flex-col">
-  <div class="sticky top-0 z-10 flex h-11 items-center gap-1 border-b border-border bg-background px-3">
+  <div class="sticky top-0 z-10 flex h-14 items-center gap-1 border-b border-border bg-background px-3">
     <Button variant="ghost" size="icon-sm" class="md:hidden" aria-label={m.editor_inbox_back()} onclick={onBack}>
       <ArrowLeft />
     </Button>
@@ -105,7 +105,7 @@
 
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-6">
     {#if standalone && latest.data.title}
-      <h2 class="text-lg font-medium leading-snug">{latest.data.title}</h2>
+      <h2 class="text-3xl font-bold leading-snug">{latest.data.title}</h2>
     {/if}
     <ol class="flex flex-col gap-3" aria-label={m.editor_inbox_notifications()}>
       {#each group.items as item (item.id)}
@@ -142,8 +142,8 @@
     </ol>
 
     {#if !standalone}
-      <article class="flex flex-col gap-4 rounded-lg border border-border p-5">
-        <h2 class="text-lg font-medium leading-snug">
+      <article class="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">
+        <h2 class="text-3xl font-bold leading-snug">
           {#if href}
             <a {href} class="hover:underline">{title}</a>
           {:else}

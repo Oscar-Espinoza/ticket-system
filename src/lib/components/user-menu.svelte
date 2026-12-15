@@ -44,14 +44,14 @@
     <DropdownMenu bind:open>
       <DropdownMenuTrigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" aria-label={m.editor_shell_user_menu()} class="w-full justify-start gap-2 px-2 font-normal">
-            <Avatar {name} src={user.image} size={20} class="shrink-0" />
-            <span class="truncate">{name}</span>
+          <Button {...props} variant="ghost" aria-label={m.editor_shell_user_menu()} class="size-8 rounded-full p-0">
+            <Avatar {name} src={user.image} size={24} class="shrink-0" />
+
           </Button>
         {/snippet}
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="start" class="w-56">
+      <DropdownMenuContent align="end" class="w-56">
         <DropdownMenuLabel class="truncate">
           <span class="block truncate text-sm font-medium text-foreground">
             {name}
@@ -105,9 +105,9 @@
       mounted = true;
       open = true;
     }}
-    class="w-full justify-start gap-2 px-2 font-normal"
+    class="size-8 rounded-full p-0"
   >
-    <Avatar {name} src={user.image} size={20} class="shrink-0" />
-    <span class="truncate">{name}</span>
+    <Avatar {name} src={user.image} size={24} class="shrink-0" />
+
   </Button>
 {/if}

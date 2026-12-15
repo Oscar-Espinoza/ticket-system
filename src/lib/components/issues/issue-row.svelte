@@ -33,13 +33,14 @@
 
   const ROW_TIME_TITLE_OPTS: Intl.DateTimeFormatOptions = { dateStyle: 'short', timeStyle: 'medium' };
   const ROW_BASE_CLASS =
-    'group flex h-9 items-center gap-3 rounded-md px-2 text-sm outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+    'group flex min-h-12 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-1 max-sm:py-2 border-b px-1 text-sm sm:gap-3 sm:px-3 outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
   const ROW_BTN_CLASS =
     '-m-1 flex shrink-0 rounded p-1 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
   const CHECKBOX_HIDDEN_CLASS = 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100';
 </script>
 
 <script lang="ts">
+  import PrBadge from './pr-badge.svelte';
   import { formatDate, m } from '@/lib/i18n';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
 
@@ -131,6 +132,7 @@
   {...rest}
   tabindex={0}
   {...rowAttr(issue.id)}
+  data-state-id={issue.stateId}
   data-active={active}
   aria-label={`${issue.key} ${issue.title}, ${issue.state.name}`}
   aria-current={active ? 'true' : undefined}
@@ -234,9 +236,10 @@
     {/if}
   {/if}
 
-  <span class="min-w-0 flex-1 truncate">{issue.title}</span>
+  <span class="min-w-0 font-medium max-sm:order-last max-sm:basis-full max-sm:break-words sm:flex-1 sm:truncate sm:text-base">{issue.title}</span>
 
   {#if (show.subIssues || !displayVal.showSubIssues) && subIssueVal}<SubIssueChip count={subIssueVal} />{/if}
+  {#if show.pullRequests && issue.latestPr}<PrBadge pr={issue.latestPr} />{/if}
   {#if show.labels && issue.labels.length > 0}<LabelChips labels={issue.labels} class="hidden md:flex" />{/if}
   {#if show.epic && issue.epicId}<EpicChip epicId={issue.epicId} class="hidden lg:inline-flex" />{/if}
   {#if show.milestone && issue.milestoneId}

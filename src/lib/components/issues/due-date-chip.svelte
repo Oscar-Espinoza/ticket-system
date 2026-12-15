@@ -38,7 +38,7 @@
     class={cn(
       'inline-flex h-5 shrink-0 items-center gap-1 rounded border border-border px-1.5 text-xs text-muted-foreground',
       status === 'overdue' && 'border-destructive/40 text-destructive',
-      status === 'today' && 'border-amber-500/40 text-amber-600 dark:text-amber-400',
+      status === 'today' && 'border-status-in-progress/40 text-status-in-progress',
       className,
     )}
   >

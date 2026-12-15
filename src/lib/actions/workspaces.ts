@@ -8,6 +8,9 @@ import type * as impl from '@/lib/server/actions/workspaces';
 export async function createWorkspace(...args: Parameters<typeof impl.createWorkspace>): Promise<Awaited<ReturnType<typeof impl.createWorkspace>>> {
   return settle(await untrack(() => remote.createWorkspace(args)), true);
 }
+export async function saveBranding(...args: Parameters<typeof impl.saveBranding>): Promise<Awaited<ReturnType<typeof impl.saveBranding>>> {
+  return settle(await untrack(() => remote.saveBranding(args)), true);
+}
 export async function renameWorkspace(...args: Parameters<typeof impl.renameWorkspace>): Promise<Awaited<ReturnType<typeof impl.renameWorkspace>>> {
   return settle(await untrack(() => remote.renameWorkspace(args)), true);
 }

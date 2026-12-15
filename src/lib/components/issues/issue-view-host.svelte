@@ -48,7 +48,7 @@
 
 {#snippet loading()}
   {#if view.lazy?.loading === 'board'}
-    <div class="flex gap-3">
+    <div class="flex gap-3 overflow-hidden">
       {#each { length: 5 }, i (i)}
         <Skeleton variant="card" class={`h-64 ${view.lazy.skeletonColumnClass} shrink-0`} />
       {/each}

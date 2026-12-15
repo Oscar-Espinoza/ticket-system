@@ -9,6 +9,7 @@ import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
 import {
+  attachments, comments, githubPullRequests,
   issueLabels,
   labels,
   projects,
@@ -181,7 +182,7 @@ export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = 
  * within the result set so SvelteKit's `devalue` serializer emits compact
  * back-references instead of duplicating identical objects per row.
  */
-function mapIssueRowsInterned(rows: (IssueSelectRow & { labels: IssueLabel[] | null })[]): IssueRow[] {
+function mapIssueRowsInterned(rows: (IssueSelectRow & Pick<IssueRow, 'commentCount' | 'coverId' | 'latestPr'> & { labels: IssueLabel[] | null })[]): IssueRow[] {
   const states = new Map<string, IssueRow['state']>();
   const userRefs = new Map<string, NonNullable<IssueRow['assignee']>>();
   const labelRefs = new Map<string, IssueLabel>();
@@ -236,6 +237,9 @@ function mapIssueRowsInterned(rows: (IssueSelectRow & { labels: IssueLabel[] | n
       followUp: row.followUp,
       creator: getUser(row.creatorId, row.creatorName, row.creatorImage),
       labels: internedLabels,
+      commentCount: row.commentCount,
+      coverId: row.coverId,
+      latestPr: row.latestPr,
       parentId: row.parentId,
       sortOrder: row.sortOrder,
       cycleId: row.cycleId,
@@ -379,6 +383,14 @@ export const getProjectIssues = cache(
     const rows = await db
       .select({
         ...issueColumns,
+        // Indexed lookups under the same membership gate. Never fetch file bytes here.
+        commentCount: sql<number>`(select count(*)::int from ${comments} where ticket_id = ${tickets.id})`,
+        coverId: sql<string | null>`(select id from ${attachments} where ticket_id = ${tickets.id}
+          and kind = 'file' and content_type in ('image/png','image/jpeg','image/webp','image/avif','image/gif')
+          order by created_at desc, id limit 1)`,
+        latestPr: sql<IssueRow['latestPr']>`(select json_build_object('number', number, 'state', state, 'draft', draft)
+          from ${githubPullRequests} where ticket_id = ${tickets.id} and project_id = ${tickets.projectId}
+          order by updated_at desc, id limit 1)`,
         labels: sql<IssueLabel[]>`coalesce("proj_labels"."ticket_labels", '[]'::json)`,
       })
       .from(tickets)

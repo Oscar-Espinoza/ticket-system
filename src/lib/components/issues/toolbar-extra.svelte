@@ -103,9 +103,9 @@
       {m.issues_view_update()}
     </Button>
   {/if}
-  <Button size="sm" variant="ghost" onclick={openDialog}>
+  <Button size="icon" title={onViewPage ? m.issues_view_save_new() : m.issues_view_save()} aria-label={onViewPage ? m.issues_view_save_new() : m.issues_view_save()} variant="ghost" onclick={openDialog}>
     <BookmarkPlusIcon />
-    {onViewPage ? m.issues_view_save_new() : m.issues_view_save()}
+
   </Button>
   {#if dialog > 0}
     {#key dialog}

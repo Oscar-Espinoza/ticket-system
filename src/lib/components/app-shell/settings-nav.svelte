@@ -37,10 +37,10 @@
           href={item.href}
           aria-current={active ? 'page' : undefined}
           class={cn(
-            'flex h-7 items-center rounded-md px-2 text-sm outline-none transition-colors',
+            'flex min-h-9 items-center break-words rounded-md px-3 text-sm outline-none transition-colors',
             'focus-visible:ring-3 focus-visible:ring-ring/50',
             active
-              ? 'bg-accent font-medium text-accent-foreground'
+              ? 'bg-accent font-semibold text-primary'
               : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
           )}
         >

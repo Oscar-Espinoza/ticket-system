@@ -142,6 +142,7 @@ export const attachmentKindEnum = pgEnum('attachment_kind', ['file', 'link']);
 // ---------------------------------------------------------------------------
 
 export const workspaces = pgTable('workspace', {
+  branding: jsonb('branding').$type<import('@/lib/branding').Brand>(),
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),

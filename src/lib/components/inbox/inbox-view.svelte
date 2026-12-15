@@ -238,7 +238,7 @@
     aria-current={active ? 'true' : undefined}
     onclick={() => select(group)}
     class={cn(
-      'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left outline-none transition-colors',
+      'flex w-full items-center gap-3 rounded-lg px-3 py-4 text-left outline-none transition-colors',
       'focus-visible:ring-3 focus-visible:ring-ring/50',
       active ? 'bg-accent' : 'hover:bg-accent/50',
     )}
@@ -265,16 +265,23 @@
 
 {#snippet inboxIcon()}<InboxIcon />{/snippet}
 
-<div class="-mx-4 -my-6 flex h-[calc(100vh-3.5rem)] sm:-mx-6 sm:-my-8">
+<div class="mb-6 flex items-center gap-3">
+  <h1>{m.common_inbox()}</h1>
+  <span class="rounded-md bg-accent px-2 py-1 text-primary">{unreadCount}</span>
+  <Button variant="outline" class="ml-auto" onclick={markAllRead} disabled={unreadCount === 0}>
+    <CheckCheck />{m.editor_inbox_mark_all_read()}
+  </Button>
+</div>
+<div class="flex h-[calc(100dvh-174px)] min-h-80 overflow-hidden rounded-xl border md:h-[calc(100dvh-218px)]">
   <section
     aria-label={m.editor_inbox_notifications()}
     class={cn(
-      'flex w-full min-w-0 flex-col border-border md:w-[380px] md:shrink-0 md:border-r',
+      'flex w-full min-w-0 flex-col border-border md:w-[36%] md:shrink-0 md:border-r',
       selected && 'hidden md:flex',
     )}
   >
-    <div class="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-      <h1 class="text-sm font-medium">{m.common_inbox()}</h1>
+    <div class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
+
       <ToggleGroup
         type="single"
         size="sm"
@@ -320,7 +327,7 @@
           class="py-24"
         />
       {:else}
-        <ul class="flex flex-col p-1">
+        <ul class="flex flex-col gap-1 p-2">
           {#each visible as group (group.key)}
             <li>{@render inboxRow(group, issueOf(group), group.key === selectedKey)}</li>
           {/each}

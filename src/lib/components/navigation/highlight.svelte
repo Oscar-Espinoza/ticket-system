@@ -29,4 +29,4 @@
   const parts = $derived(split(text));
 </script>
 
-{#each parts as part, index (index)}{#if part.marked !== undefined}<mark class="rounded-sm bg-yellow-200/70 px-px text-inherit dark:bg-yellow-500/30">{part.marked}</mark>{/if}{part.text}{/each}
+{#each parts as part, index (index)}{#if part.marked !== undefined}<mark class="rounded-sm bg-accent px-px text-accent-foreground">{part.marked}</mark>{/if}{part.text}{/each}

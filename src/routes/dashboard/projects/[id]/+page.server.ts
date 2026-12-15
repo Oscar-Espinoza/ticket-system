@@ -13,5 +13,5 @@ export const load: PageServerLoad = async ({ params, cookies }) => {
   // client-side afterwards.
   const issues = await getProjectIssues(params.id, user.id);
 
-  return { issues, defaultView: readDefaultView(cookies) };
+  return { issues, defaultView: readDefaultView(cookies) ?? 'board' };
 };

@@ -1,111 +1,50 @@
-<!--
-  Project-level navigation, rendered by the project layout above every page.
-  Links styled as a line tab bar (they're routes, not in-page panels).
--->
-<script module lang="ts">
-  import { m } from '@/lib/i18n';
-
-  import ArchiveIcon from '@lucide/svelte/icons/archive';
-  import SettingsIcon from '@lucide/svelte/icons/settings';
-  import Trash2Icon from '@lucide/svelte/icons/trash-2';
-  import UsersIcon from '@lucide/svelte/icons/users';
-
-  const TABS = [
-    { segment: '', get label() { return m.projects_tab_issues(); } },
-    { segment: 'triage', get label() { return m.projects_tab_triage(); } },
-    { segment: 'cycles', get label() { return m.projects_tab_cycles(); } },
-    { segment: 'epics', get label() { return m.projects_tab_epics(); } },
-    { segment: 'roadmap', get label() { return m.projects_tab_roadmap(); } },
-    { segment: 'views', get label() { return m.projects_tab_views(); } },
-    { segment: 'docs', get label() { return m.projects_tab_docs(); } },
-    { segment: 'customers', get label() { return m.projects_tab_customers(); } },
-    { segment: 'insights', get label() { return m.projects_tab_insights(); } },
-  ];
-
-  const MORE = [
-    { segment: 'archive', get label() { return m.projects_tab_archive(); }, icon: ArchiveIcon },
-    { segment: 'trash', get label() { return m.projects_tab_trash(); }, icon: Trash2Icon },
-    { segment: 'settings/members', get label() { return m.projects_tab_members(); }, icon: UsersIcon },
-    { segment: 'settings', get label() { return m.projects_tab_settings(); }, icon: SettingsIcon },
-  ];
-</script>
-
 <script lang="ts">
   import { page } from '$app/state';
-  import MoreHorizontalIcon from '@lucide/svelte/icons/ellipsis';
+  import type { Snippet } from 'svelte';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import { m } from '@/lib/i18n';
+  import { projectHref, PROJECT_SECTIONS, TOP_LEVEL_PAGES } from '@/lib/components/app-shell/routes';
+  import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/lib/components/ui/dropdown-menu';
 
-  import { projectHref } from '@/lib/components/app-shell/routes';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-  } from '@/lib/components/ui/dropdown-menu';
-  import { cn } from '@/lib/utils';
-
-  let { projectId }: { projectId: string } = $props();
-
-  const base = $derived(projectHref(projectId));
-  const section = $derived.by(() => {
-    const pathname = page.url.pathname;
-    const rest = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1) : '';
-    return rest.split('/')[0];
-  });
-  // Issue permalinks (/issues/APP-1) belong to the Issues tab.
-  const activeTab = $derived(section === 'issues' ? '' : section);
-  const inMore = $derived(MORE.some((item) => item.segment.split('/')[0] === section));
+  let { projectId, inboxBadge }: { projectId?: string; inboxBadge?: Snippet } = $props();
+  const path = $derived(page.url.pathname);
+  const links = $derived(projectId ? PROJECT_SECTIONS.map(({ segment, label }) => ({
+    segment, href: projectHref(projectId!, segment === 'members' ? 'settings/members' : segment), label,
+  })) : []);
+  const global = $derived(TOP_LEVEL_PAGES.map(item => ({ segment: item.segment, href: '/dashboard/' + item.segment, label: item.label })));
+  const home = $derived({ segment: 'projects', href: '/dashboard', label: m.editor_nav_projects() });
+  const primary = $derived([
+    ...(projectId ? links.filter(link => ['', 'cycles', 'epics'].includes(link.segment))
+      : [home, ...global.filter(link => ['my-issues', 'views'].includes(link.segment))]),
+    ...global.filter(link => link.segment === 'inbox'),
+  ]);
+  const more = $derived([...links, home, ...global].filter(l => !primary.includes(l)));
 </script>
 
-<nav
-  aria-label={m.projects_tabs_nav()}
-  data-project-tabs
-  class="mb-4 flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
->
-  {#each TABS as tab (tab.segment)}
-    {@const active = tab.segment === activeTab}
-    <a
-      href={projectHref(projectId, tab.segment)}
-      aria-current={active ? 'page' : undefined}
-      class={cn(
-        '-mb-px shrink-0 border-b-2 px-2 py-2 text-sm outline-none transition-colors',
-        'focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring',
-        active
-          ? 'border-foreground font-medium text-foreground'
-          : 'border-transparent text-muted-foreground hover:text-foreground',
-      )}
-    >
-      {tab.label}
+<nav aria-label={m.projects_tabs_nav()} data-project-tabs class="hidden h-full items-center gap-6 md:flex xl:gap-8">
+  {#each primary as link (link.href)}
+    {@const active = path === link.href || (link.href !== '/dashboard' && path.startsWith(link.href + '/') && (link.segment !== '' || path.startsWith(link.href + '/issues/')))}
+    <a href={link.href} aria-current={active ? 'page' : undefined}>
+      {link.label}
+      {#if link.href === '/dashboard/inbox'}{@render inboxBadge?.()}{/if}
     </a>
   {/each}
-
   <DropdownMenu>
-    <DropdownMenuTrigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon-sm"
-          aria-label={m.projects_tabs_more()}
-          class={cn('ml-1 shrink-0', inMore && 'text-foreground')}
-        >
-          <MoreHorizontalIcon />
-        </Button>
-      {/snippet}
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" class="w-44">
-      {#each MORE as item, i (item.segment)}
-        {#if i === 2}<DropdownMenuSeparator />{/if}
+    <DropdownMenuTrigger class="rounded-md p-1 text-sub hover:bg-muted" aria-label={m.projects_tabs_more()}><Ellipsis size={19} /></DropdownMenuTrigger>
+    <DropdownMenuContent align="start" class="w-52">
+      {#each more as link (link.href)}
+        {#if link === home}<DropdownMenuSeparator />{/if}
         <DropdownMenuItem>
-          {#snippet child({ props })}
-            <a {...props} href={projectHref(projectId, item.segment)}>
-              <item.icon />
-              {item.label}
-            </a>
-          {/snippet}
+          {#snippet child({ props })}<a {...props} href={link.href}>{link.label}</a>{/snippet}
         </DropdownMenuItem>
       {/each}
     </DropdownMenuContent>
   </DropdownMenu>
 </nav>
+
+<style>
+  nav::before { content:''; height:20px; border-left:1px solid var(--border); margin-right:10px; }
+  nav > a { display:flex; position:relative; align-items:center; gap:8px; height:100%; font-weight:600; color:var(--sub); white-space:nowrap; }
+  nav > a:hover, nav > a[aria-current] { color:var(--foreground); }
+  nav > a[aria-current]::after { content:''; position:absolute; inset:auto -2px -1px; height:3px; background:var(--primary); border-radius:4px 4px 0 0; }
+</style>

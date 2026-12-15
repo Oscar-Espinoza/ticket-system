@@ -170,6 +170,7 @@
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <ToggleGroup
+      class="max-w-full overflow-x-auto"
       type="single"
       size="sm"
       variant="outline"
@@ -229,20 +230,7 @@
       {/snippet}
     </EmptyState>
   {:else}
-    <div role="list" aria-label={m.projects_epics_section()} class="flex flex-col border-t border-border">
-      <div
-        aria-hidden="true"
-        class="hidden items-center gap-3 border-b border-border px-3 py-1.5 text-xs text-muted-foreground md:flex"
-      >
-        <span class="flex-1">{m.projects_col_name()}</span>
-        <span class="w-24">{m.projects_col_health()}</span>
-        <span class="w-6">{m.projects_col_lead()}</span>
-        <span class="w-20">{m.projects_col_target()}</span>
-        <span class="w-28">{m.projects_col_status()}</span>
-        <span class="w-24">{m.projects_col_progress()}</span>
-        <span class="hidden w-16 text-right lg:block">{m.projects_col_points()}</span>
-        <span class="w-12 text-right">{m.projects_col_issues()}</span>
-      </div>
+    <div role="list" aria-label={m.projects_epics_section()} class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {#each shown as epic (epic.id)}
         <EpicListRow
           {epic}

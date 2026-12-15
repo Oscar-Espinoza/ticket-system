@@ -21,7 +21,8 @@ export async function loadAppShellData(userId: string) {
           'id', p.id,
           'name', p.name,
           'ticketKey', p.ticket_key,
-          'parentId', p.parent_id
+          'parentId', p.parent_id,
+          'workspaceId', p.workspace_id
         ) order by p.created_at desc)
         from ${projectMembers} pm
         inner join ${projects} p on p.id = pm.project_id
@@ -31,7 +32,9 @@ export async function loadAppShellData(userId: string) {
         select json_agg(json_build_object(
           'id', w.id,
           'slug', w.slug,
-          'name', w.name
+          'name', w.name,
+          'branding', w.branding,
+          'role', wm.role
         ) order by w.name asc)
         from ${workspaceMembers} wm
         inner join ${workspaces} w on w.id = wm.workspace_id

@@ -49,6 +49,7 @@
     DropdownMenuShortcut,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
+  import { attachmentPath } from '@/lib/attachment-utils';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { Avatar, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
   import { formatEstimate } from '@/lib/estimates';
@@ -223,7 +224,7 @@
         e.currentTarget.blur();
       }
     }}
-    class="min-h-0 resize-none border-transparent bg-transparent px-1 py-0.5 text-lg font-medium shadow-none hover:border-border dark:bg-transparent"
+    class="min-h-0 resize-none border-transparent bg-transparent px-1 py-0.5 font-heading text-[clamp(24px,2.5vw,36px)] md:text-[clamp(24px,2.5vw,36px)] leading-tight md:leading-tight font-bold tracking-[-.045em] shadow-none hover:border-border dark:bg-transparent"
   />
 {/snippet}
 
@@ -394,27 +395,30 @@
 
 {#snippet sections()}
   <DescriptionEditor {issue} {mutations} readOnly={!canWrite} />
+  {#if issue.coverId}
+    <img src={attachmentPath(issue.coverId)} alt="" class="max-h-80 w-full rounded-lg object-cover" />
+  {/if}
   <SectionSubIssues {issue} {mutations} />
   <SectionRelations {issue} {mutations} />
   <SectionSimilar {issue} {mutations} />
   <SectionAttachments {issue} {mutations} />
   <SectionCustomers {issue} {mutations} />
   <SectionPullRequests {issue} {mutations} />
-  <SectionActivity {issue} {mutations} />
 {/snippet}
 
 {#if variant === 'page'}
   <div class="flex flex-col gap-5">
     {@render header()}
     {@render banner()}
-    <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div class="grid gap-y-5 lg:grid-cols-[minmax(0,1fr)_334px] lg:grid-rows-[auto_1fr] lg:gap-x-14">
       <div class="flex min-w-0 flex-col gap-5">
         {@render titleField()}
         {@render sections()}
       </div>
-      <aside aria-label={m.issues_properties()} class="lg:border-l lg:border-border lg:pl-6">
+      <aside aria-label={m.issues_properties()} class="self-start rounded-xl border bg-card p-5 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {@render properties()}
       </aside>
+      <div class="min-w-0"><SectionActivity {issue} {mutations} /></div>
     </div>
   </div>
 {:else}
@@ -424,5 +428,6 @@
     {@render titleField()}
     <div class="border-y border-border py-3">{@render properties()}</div>
     {@render sections()}
+    <SectionActivity {issue} {mutations} />
   </div>
 {/if}

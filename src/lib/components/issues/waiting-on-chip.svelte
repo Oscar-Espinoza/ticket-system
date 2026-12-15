@@ -18,7 +18,6 @@
     )}
   >
     <HourglassIcon class="size-3 shrink-0" aria-hidden="true" />
-    <span class="sr-only">{m.issues_waiting_on()} </span>
-    <span class="truncate">{user.name}</span>
+    <span class="truncate">{m.issues_waiting_on_named({ name: user.name })}</span>
   </span>
 {/if}

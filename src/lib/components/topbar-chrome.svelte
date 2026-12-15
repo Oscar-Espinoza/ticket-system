@@ -34,6 +34,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import MoonIcon from '@lucide/svelte/icons/moon';
+  import SunIcon from '@lucide/svelte/icons/sun';
   import SearchIcon from '@lucide/svelte/icons/search';
   import { createSubscriber } from 'svelte/reactivity';
 
@@ -258,12 +260,12 @@
   size="sm"
   aria-label={m.editor_shell_open_palette()}
   onclick={() => handlePaletteOpenChange(true)}
-  class="gap-2 text-muted-foreground"
+  class="h-8 w-8 gap-2 border-transparent bg-transparent p-0 text-sub lg:w-48 lg:justify-start lg:border-border lg:bg-card lg:px-3"
 >
   <SearchIcon />
-  <span>{m.common_search()}</span>
+  <span class="hidden lg:inline">{m.common_search()}</span>
   <kbd
-    class="pointer-events-none ml-1 inline-flex h-5 select-none items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground"
+    class="pointer-events-none ml-auto hidden h-5 lg:inline-flex select-none items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground"
   >
     {isMac ? '⌘' : 'Ctrl'}K
   </kbd>
@@ -273,7 +275,10 @@
   Spacer: the former in-flow Toaster <section> took a slot in the topbar's `gap-2` row and pushed the trigger 8px
   in from the edge. The Toaster now lives in the root layout.
 -->
-<span aria-hidden="true"></span>
+<Button variant="ghost" size="icon" aria-label={dark ? m.editor_shell_light_mode() : m.editor_shell_dark_mode()}
+  onclick={() => theme.setTheme(dark ? 'light' : 'dark')}>
+  {#if dark}<SunIcon />{:else}<MoonIcon />{/if}
+</Button>
 
 {#if paletteOpen}
   {#await import('@/lib/components/command-palette/command-palette.svelte') then { default: CommandPalette }}

@@ -71,6 +71,10 @@ export interface IssueLabel {
 }
 
 export interface IssueRow {
+  /** Board metadata, only included in project listings. */
+  commentCount?: number;
+  coverId?: string | null;
+  latestPr?: { state: string; number: number; draft: boolean } | null;
   id: string;
   projectId: string;
   /** "ENG-12" */

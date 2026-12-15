@@ -144,7 +144,7 @@
     {#if current}
       <a
         href={href(current)}
-        class="flex flex-col gap-4 rounded-lg border border-border p-4 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+        class="flex flex-col gap-4 rounded-lg border border-border bg-card p-5 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <CycleGlyph status="current" progress={percent(current.totals.completed, current.totals.scope)} />

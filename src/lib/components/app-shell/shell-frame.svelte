@@ -1,9 +1,6 @@
-<!-- App shell chrome: sidebar + topbar + main. -->
+<!-- Persistent masthead. The full project tree, workspace actions and favorites live in the navigation sheet. -->
 <script module lang="ts">
   import type { Snippet } from 'svelte';
-  import { createSubscriber, MediaQuery } from 'svelte/reactivity';
-
-  import { readStorage, writeStorage } from '@/lib/svelte/storage';
   import type { SidebarProject } from './sidebar-types';
 
   export type ShellProject = SidebarProject;
@@ -19,164 +16,85 @@
     children?: Snippet;
   }
 
-  const COLLAPSED_KEY = 'sidebar-collapsed';
-  const NARROW_QUERY = '(max-width: 767px)';
-  const collapseListeners = new Set<() => void>();
-
-  function readCollapsed(): boolean {
-    return readStorage(COLLAPSED_KEY) === '1';
-  }
-
-  function writeCollapsed(value: boolean) {
-    writeStorage(COLLAPSED_KEY, value ? '1' : '0');
-    collapseListeners.forEach((listener) => listener());
-  }
-
-  const trackCollapsed = createSubscriber((update) => {
-    collapseListeners.add(update);
-    return () => {
-      collapseListeners.delete(update);
-    };
-  });
 </script>
 
 <script lang="ts">
+  import { workspaceRoleAllows } from '@/lib/workspace-types';
   import { page } from '$app/state';
-  import FilePenIcon from '@lucide/svelte/icons/file-pen';
-  import InboxIcon from '@lucide/svelte/icons/inbox';
-  import LayersIcon from '@lucide/svelte/icons/layers';
-  import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
-  import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
-  import SearchIcon from '@lucide/svelte/icons/search';
-  import TargetIcon from '@lucide/svelte/icons/target';
-
+  import { afterNavigate } from '$app/navigation';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Menu from '@lucide/svelte/icons/menu';
+  import Settings from '@lucide/svelte/icons/settings';
+  import PaintRoller from '@lucide/svelte/icons/paint-roller';
+  import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/lib/components/ui/sheet';
   import { Button } from '@/lib/components/ui/button';
-  import Wordmark from '@/lib/components/wordmark.svelte';
+  import { defaults, parseBrand, fallbackName } from '@/lib/branding';
   import { readDensity } from '@/lib/density';
   import { m } from '@/lib/i18n';
-  import { isAppHydrated, markAppHydrated } from '@/lib/svelte/hydration';
-  import { cn } from '@/lib/utils';
-  import Breadcrumb from './breadcrumb.svelte';
+  import ProjectTabs from '@/lib/components/project/project-tabs.svelte';
+  import { currentWorkspace } from './workspace';
+  import BrandMark from './brand-mark.svelte';
+  import { TOP_LEVEL_PAGES, PROJECT_SECTIONS, projectHref } from './routes';
   import SidebarLink from './sidebar-link.svelte';
   import SidebarProjects from './sidebar-projects.svelte';
 
-  let { projects, sidebarFooter, topbarRight, inboxBadge, favorites, workspaces, children }: ShellFrameProps =
-    $props();
-
-  // Server values (false / false) during SSR and
-  // hydration; the browser values from then on.
-  let hydrated = $state(isAppHydrated());
-  const narrowQuery = new MediaQuery(NARROW_QUERY, false);
-
-  const storedCollapsed = $derived.by(() => {
-    if (!hydrated) return false;
-    trackCollapsed();
-    return readCollapsed();
-  });
-  const narrow = $derived(hydrated ? narrowQuery.current : false);
-  const pathname = $derived(page.url.pathname);
-
-  // On narrow screens the sidebar is an overlay that closes on navigation:
-  // it stays open only for the path it was opened on.
-  let overlayPath = $state<string | null>(null);
-
+  let { projects, sidebarFooter, topbarRight, inboxBadge, favorites, workspaces, children }: ShellFrameProps = $props();
+  const path = $derived(page.url.pathname);
+  const workspace = $derived(currentWorkspace(page.data, page.params, path));
+  const brand = $derived(parseBrand(workspace?.branding) ?? defaults);
+  const project = $derived(projects.find(p => p.id === page.params.id && path.startsWith("/dashboard/projects/")));
+  const brandHref = $derived(workspace && workspaceRoleAllows(workspace.role, 'admin') ? '/dashboard/settings/branding/' + workspace.slug : null);
+  let open = $state(false);
+  afterNavigate(() => open = false);
   $effect(() => {
-    hydrated = true;
-    markAppHydrated();
-    // The app.html inline script covers full page loads; this covers arriving
-    // via client navigation (e.g. after login), where inline scripts don't run.
     if (readDensity() === 'compact') document.documentElement.dataset.density = 'compact';
   });
-
-  const open = $derived(narrow ? overlayPath === pathname : !storedCollapsed);
-  function setOpen(next: boolean) {
-    if (narrow) overlayPath = next ? pathname : null;
-    else writeCollapsed(!next);
-  }
 </script>
 
-<div class="flex min-h-screen bg-background">
-  {#if open && narrow}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div aria-hidden="true" class="fixed inset-0 z-30 bg-black/40" onclick={() => setOpen(false)}></div>
-  {/if}
-  {#if open}
-    <aside
-      id="app-sidebar"
-      data-app-sidebar
-      class={cn(
-        'flex w-[240px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar',
-        // Pinned to the viewport so a long project list scrolls on its own.
-        narrow ? 'fixed inset-y-0 left-0 z-40 shadow-popover' : 'sticky top-0 h-screen',
-      )}
-    >
-      <!-- A div, not <header>: the topbar is the app's only header landmark. -->
-      <div class="flex h-14 items-center justify-between border-b border-sidebar-border px-4">
-        <Wordmark />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={m.editor_shell_collapse_sidebar()}
-          aria-expanded="true"
-          aria-controls="app-sidebar"
-          onclick={() => setOpen(false)}
-        >
-          <PanelLeftIcon />
-        </Button>
-      </div>
+<div class="min-h-dvh bg-background">
+  <header data-app-topbar class="work-bar">
+    <Sheet bind:open>
+      <SheetTrigger class="flex min-w-0 items-center gap-2 rounded-md text-left">
+        <BrandMark {brand} />
+        <span class="max-w-[min(36vw,200px)] truncate font-heading text-[22px] font-bold tracking-[-.05em]">
+          {brand.name || workspace?.name || fallbackName}
+        </span>
+        <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
+      </SheetTrigger>
+      <SheetContent side="left" class="overflow-y-auto p-4">
+        <SheetTitle class="flex items-center gap-2"><BrandMark {brand} />{brand.name || workspace?.name || fallbackName}</SheetTitle>
+        <nav aria-label={m.editor_shell_primary_nav()} id="app-sidebar" data-app-sidebar class="space-y-1">
+          <SidebarLink href="/dashboard" exact label={m.editor_nav_projects()} />
+          {#if brandHref}
+            <SidebarLink href={brandHref} label={m.settings_brand_title()}>
+              {#snippet icon()}<PaintRoller />{/snippet}
+            </SidebarLink>
+          {/if}
+          {#if project}
+            <h2 class="mt-4 truncate px-2 font-bold">{project.name}</h2>
+            {#each PROJECT_SECTIONS as section (section.segment)}
+              <SidebarLink exact href={projectHref(project.id, section.segment === 'members' ? 'settings/members' : section.segment)} label={section.label} />
+            {/each}
+          {/if}
+          <div class="my-3 border-t"></div>
+          {#each TOP_LEVEL_PAGES as item (item.segment)}
+            <SidebarLink href={'/dashboard/' + item.segment} label={item.label} />
+          {/each}
+          <SidebarLink href="/dashboard/settings" label={m.common_settings()} />
+          {@render favorites?.()}
+          {@render workspaces?.()}
+          <SidebarProjects {projects} />
+        </nav>
+      </SheetContent>
+    </Sheet>
 
-      <nav aria-label={m.editor_shell_primary_nav()} class="flex-1 overflow-y-auto p-2">
-        <div class="flex flex-col gap-px">
-          <SidebarLink href="/dashboard/search" label={m.common_search()}>
-            {#snippet icon()}<SearchIcon />{/snippet}
-          </SidebarLink>
-          <SidebarLink href="/dashboard/inbox" label={m.common_inbox()} trailing={inboxBadge}>
-            {#snippet icon()}<InboxIcon />{/snippet}
-          </SidebarLink>
-          <SidebarLink href="/dashboard/my-issues" label={m.editor_nav_my_issues()}>
-            {#snippet icon()}<TargetIcon />{/snippet}
-          </SidebarLink>
-          <SidebarLink href="/dashboard/views" label={m.editor_nav_views()}>
-            {#snippet icon()}<LayersIcon />{/snippet}
-          </SidebarLink>
-          <SidebarLink href="/dashboard/drafts" label={m.editor_nav_drafts()}>
-            {#snippet icon()}<FilePenIcon />{/snippet}
-          </SidebarLink>
-          <SidebarLink href="/dashboard/dashboards" label={m.editor_nav_dashboards()}>
-            {#snippet icon()}<LayoutDashboardIcon />{/snippet}
-          </SidebarLink>
-        </div>
-
-        {@render favorites?.()}
-        {@render workspaces?.()}
-        <SidebarProjects {projects} />
-      </nav>
-
-      <div class="border-t border-sidebar-border p-2">{@render sidebarFooter?.()}</div>
-    </aside>
-  {/if}
-
-  <div class="flex min-w-0 flex-1 flex-col">
-    <header data-app-topbar class="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
-      {#if !open}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={m.editor_shell_expand_sidebar()}
-          aria-expanded="false"
-          onclick={() => setOpen(true)}
-        >
-          <PanelLeftIcon />
-        </Button>
-      {/if}
-
-      <Breadcrumb {projects} />
-
-      <div class="ml-auto flex items-center gap-2">{@render topbarRight?.()}</div>
-    </header>
-
-    <main data-app-main class="flex-1 px-4 py-6 sm:px-6 sm:py-8">
-      {@render children?.()}
-    </main>
-  </div>
+    <ProjectTabs projectId={project?.id} {inboxBadge} />
+    <div class="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+      {@render topbarRight?.()}
+      <Button href={brandHref ?? '/dashboard/settings'} aria-label={m.common_settings()} variant="ghost" size="icon" class="hidden md:flex"><Settings /></Button>
+      <div class="account-trigger">{@render sidebarFooter?.()}</div>
+      <Button variant="ghost" size="icon" class="md:hidden" aria-label={m.editor_shell_primary_nav()} aria-expanded={open} onclick={() => open = true}><Menu /></Button>
+    </div>
+  </header>
+  <main data-app-main>{@render children?.()}</main>
 </div>

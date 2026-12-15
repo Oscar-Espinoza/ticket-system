@@ -17,11 +17,12 @@
   import { useIsDesktop } from './use-is-desktop.svelte';
 
   let {
-    issue,
+    issue, expanded = false,
     mutations,
     onClose,
   }: {
     issue: IssueRow;
+    expanded?: boolean;
     mutations: IssueMutations;
     onClose: () => void;
   } = $props();
@@ -40,7 +41,7 @@
 
 {#snippet detail()}
   {#key issue.id}
-    <IssueDetail {issue} {mutations} variant="pane" {onClose} />
+    <IssueDetail {issue} {mutations} variant={expanded ? 'page' : 'pane'} {onClose} />
   {/key}
 {/snippet}
 
@@ -48,16 +49,19 @@
   <aside
     aria-label={`Issue ${issue.key}`}
     data-issue-pane={issue.id}
-    class="sticky top-0 ml-6 max-h-[calc(100vh-3.5rem)] w-[380px] shrink-0 self-start overflow-y-auto overflow-x-hidden border-l border-border pl-6"
+    data-expanded={expanded || undefined}
+    class={expanded ? 'fixed inset-x-0 top-[70px] bottom-0 z-20 overflow-y-auto bg-background px-[max(4vw,calc((100vw-1180px)/2))] py-7'
+      : 'sticky top-0 ml-6 max-h-[calc(100vh-70px)] w-[380px] shrink-0 self-start overflow-y-auto overflow-x-hidden border-l border-border pl-6'}
   >
     {@render detail()}
   </aside>
 {:else}
   <Sheet open onOpenChange={(open) => !open && onClose()}>
     <SheetContent
+      data-issue-pane={issue.id}
       side="right"
       showCloseButton={false}
-      class="w-full overflow-y-auto overflow-x-hidden p-4 sm:max-w-md"
+      class="data-[side=right]:w-full data-[side=right]:sm:max-w-full overflow-y-auto overflow-x-hidden p-4"
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <SheetTitle class="sr-only">{issue.key}</SheetTitle>
