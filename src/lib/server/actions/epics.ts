@@ -4,7 +4,7 @@
 // match nothing. Referenced users (lead) must be project members.
 
 import { m } from '@/lib/i18n';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { epicUpdates, epics, milestones } from '@/db/schema';
@@ -213,10 +213,21 @@ export async function updateEpic(input: {
     return fail(m.projects_err_target_after_start(), 'targetDate');
   }
 
-  await db
+  // Recheck the untouched endpoint on the row Postgres actually updates.
+  // Two independently valid patches can otherwise commit an inverted range.
+  const [updated] = await db
     .update(epics)
     .set({ ...changes, updatedAt: new Date() })
-    .where(and(eq(epics.id, epic.id), eq(epics.projectId, projectId)));
+    .where(and(
+      eq(epics.id, epic.id),
+      eq(epics.projectId, projectId),
+      changes.startDate && changes.targetDate === undefined
+        ? or(isNull(epics.targetDate), gte(epics.targetDate, changes.startDate)) : undefined,
+      changes.targetDate && changes.startDate === undefined
+        ? or(isNull(epics.startDate), lte(epics.startDate, changes.targetDate)) : undefined,
+    ))
+    .returning({ id: epics.id });
+  if (!updated) return fail(m.projects_err_target_after_start(), 'targetDate');
   refreshesData();
   return { ok: true, id: epic.id };
 }
@@ -343,7 +354,9 @@ export async function deleteMilestone(input: {
   if (!authz.ok) return authz;
   const milestone = await loadMilestone(input.projectId, input.id);
   if (!milestone) return fail(m.projects_err_milestone_not_found());
-  await db.delete(milestones).where(eq(milestones.id, milestone.id));
+  const [deleted] = await db.delete(milestones).where(eq(milestones.id, milestone.id))
+    .returning({ id: milestones.id });
+  if (!deleted) return fail(m.projects_err_milestone_not_found());
   refreshesData();
   return { ok: true };
 }
@@ -391,6 +404,20 @@ export async function reorderMilestones(input: {
 // Epic updates (health posts)
 // ---------------------------------------------------------------------------
 
+// Serialize feed changes before reading the latest post. A manual health
+// selection survives an empty feed, including deletion of its last post.
+function lockEpic(epicId: string) {
+  return db.select({ id: epics.id }).from(epics).where(eq(epics.id, epicId)).for('no key update');
+}
+
+function latestHealth(epicId: string, excluding?: string) {
+  const latest = db.select({ health: epicUpdates.health }).from(epicUpdates)
+    .where(and(eq(epicUpdates.epicId, epicId), excluding ? ne(epicUpdates.id, excluding) : undefined))
+    .orderBy(desc(epicUpdates.createdAt), desc(epicUpdates.id))
+    .limit(1);
+  return sql`coalesce((${latest}), ${epics.health})`;
+}
+
 export async function postEpicUpdate(input: {
   projectId: string;
   epicId: string;
@@ -414,6 +441,7 @@ export async function postEpicUpdate(input: {
   // activity line.
   await commitWithEvents(
     [
+      lockEpic(epic.id),
       db.insert(epicUpdates).values({
         id,
         epicId: epic.id,
@@ -422,7 +450,10 @@ export async function postEpicUpdate(input: {
         body,
         createdAt: now,
       }),
-      db.update(epics).set({ health: input.health, updatedAt: now }).where(eq(epics.id, epic.id)),
+      db.update(epics).set({
+        health: latestHealth(epic.id),
+        updatedAt: sql`greatest(${epics.updatedAt}, ${now.toISOString()}::timestamp)`,
+      }).where(eq(epics.id, epic.id)),
     ],
     [
       {
@@ -464,19 +495,21 @@ export async function deleteEpicUpdate(input: {
     return fail(m.projects_err_update_delete_forbidden());
   }
 
-  await db.delete(epicUpdates).where(eq(epicUpdates.id, update.id));
-  const [latest] = await db
-    .select({ health: epicUpdates.health })
-    .from(epicUpdates)
-    .where(eq(epicUpdates.epicId, update.epicId))
-    .orderBy(desc(epicUpdates.createdAt))
-    .limit(1);
-  if (latest) {
-    await db
-      .update(epics)
-      .set({ health: latest.health })
-      .where(and(eq(epics.id, update.epicId), eq(epics.projectId, input.projectId)));
-  }
+  // Only recompute if this request won the delete. A stale retry must
+  // leave any subsequent manual health change intact.
+  const match = eq(epicUpdates.id, update.id);
+  const [, , deleted] = await db.batch([
+    lockEpic(update.epicId),
+    db.update(epics)
+      .set({ health: latestHealth(update.epicId, update.id) })
+      .where(and(
+        eq(epics.id, update.epicId),
+        eq(epics.projectId, input.projectId),
+        exists(db.select({ id: epicUpdates.id }).from(epicUpdates).where(match)),
+      )),
+    db.delete(epicUpdates).where(match).returning({ id: epicUpdates.id }),
+  ]);
+  if (!deleted.length) return fail(m.projects_err_update_not_found());
   refreshesData();
   return { ok: true };
 }

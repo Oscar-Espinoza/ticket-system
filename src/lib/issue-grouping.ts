@@ -7,6 +7,7 @@ import {
   PRIORITY_ORDER,
   type IssuePatch,
   type IssueRow,
+  type OrderShift,
   type IssueUser,
   type Priority,
   type WorkflowState,
@@ -243,13 +244,14 @@ export function mergePatches(a: IssuePatch | null, b: IssuePatch | null): IssueP
  * additive: leaving label A for label B swaps A for B and keeps the rest;
  * "No label" clears them all. Everything else is the target's patch.
  */
-export function patchForMove(issue: IssueRow, target: IssueGroup, source?: IssueGroup | null): IssuePatch | null {
+export function patchForMove(_issue: IssueRow, target: IssueGroup, source?: IssueGroup | null): IssuePatch | null {
   if (!target.patch) return null;
   if (target.kind !== 'label') return target.patch;
   if (target.id === NO_VALUE_GROUP) return { labelIds: [] };
-  const leaving = source?.kind === 'label' && source.id !== target.id ? source.id : null;
-  const ids = issue.labels.map((l) => l.id).filter((id) => id !== leaving);
-  return { labelIds: ids.includes(target.id) ? ids : [...ids, target.id] };
+  // Only swap the two groups. Sending a full label list from the drag
+  // snapshot would erase unrelated labels added since the board loaded.
+  const leaving = source?.kind === 'label' && source.id !== target.id && source.id !== NO_VALUE_GROUP;
+  return { addLabelIds: [target.id], ...(leaving ? { removeLabelIds: [source.id] } : {}) };
 }
 
 /**
@@ -301,4 +303,39 @@ export function sortOrderBetween(prev: number | undefined, next: number | undefi
   if (prev !== undefined) return prev + 1;
   if (next !== undefined) return next - 1;
   return 0;
+}
+
+/** The list already includes the dropped card at index. Usually one midpoint
+ * suffices. If ranks tie or round together, widen the window until all its
+ * cards fit strictly between the untouched neighbours. */
+export function manualPlacement(
+  list: Pick<IssueRow, 'id' | 'sortOrder'>[],
+  index: number,
+): { sortOrder: number; shifts?: OrderShift[] } {
+  const prev = list[index - 1]?.sortOrder;
+  const next = list[index + 1]?.sortOrder;
+  const mid = sortOrderBetween(prev, next);
+  if (Number.isFinite(mid) && (prev === undefined || mid > prev) && (next === undefined || mid < next)) {
+    return { sortOrder: mid };
+  }
+
+  for (let width = 1; ; width *= 2) {
+    const start = Math.max(0, index - width);
+    const end = Math.min(list.length, index + width + 1);
+    const left = list[start - 1]?.sortOrder;
+    const right = list[end]?.sortOrder;
+    const count = end - start;
+    const step = left !== undefined && right !== undefined ? (right - left) / (count + 1) : 1;
+    const base = left ?? (right === undefined ? 0 : right - count - 1);
+    const ranks = Array.from({ length: count }, (_, i) => base + (i + 1) * step);
+    if (ranks.some((rank, i) => !Number.isFinite(rank) || rank <= (ranks[i - 1] ?? base)) ||
+        (right !== undefined && ranks[count - 1] >= right)) continue;
+    const shifts: OrderShift[] = [];
+    for (let i = start; i < end; i++) {
+      const { id, sortOrder: from } = list[i];
+      const to = ranks[i - start];
+      if (i !== index && to !== from) shifts.push({ id, from, to });
+    }
+    return { sortOrder: ranks[index - start], shifts };
+  }
 }

@@ -450,6 +450,8 @@ export const tickets = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     ticketNumber: integer('ticket_number').notNull(), // per-project sequential number
+    /** Original normalized MCP create payload, hashed for request-id replay checks. */
+    createRequestHash: text('create_request_hash'),
     title: text('title').notNull(),
     description: text('description'),
     /**
@@ -726,6 +728,8 @@ export const githubPullRequests = pgTable(
     reviewDecision: text('review_decision'),
     /** 'pending' | 'success' | 'failure' | null — combined CI status. */
     checksState: text('checks_state'),
+    /** GitHub checks for a previous head must not update the current commit. */
+    headSha: text('head_sha'),
     mergedAt: timestamp('merged_at'),
     /**
      * The provider's own "last updated" time of the snapshot stored here

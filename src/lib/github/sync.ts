@@ -8,7 +8,6 @@
 
 import { githubMessage, splitRepo, userOctokit } from '@/lib/github/client';
 import {
-  resetChecks,
   syncClosingCommits,
   syncPullRequest as syncVcsPullRequest,
   updatePullRequestStatus,
@@ -136,18 +135,16 @@ export async function syncPullRequest(project: SyncProject, payload: PullRequest
       state: pr.merged ? 'merged' : pr.state,
       draft: !!pr.draft,
       branch: pr.head.ref,
+      headSha: pr.head.sha,
       author: pr.user?.login ?? null,
       mergedAt: pr.merged_at ? new Date(pr.merged_at) : null,
       updatedAt: providerTime(pr.updated_at),
       reviewDecision,
       reopened: payload.action === 'reopened',
+      resetChecks: payload.action === 'synchronize',
     },
     triggerOf(payload.action),
   );
-  // New commits restart CI: a known state goes back to pending until checks report.
-  if (payload.action === 'synchronize') {
-    await resetChecks(project.id, { provider: 'github', repo, number: pr.number });
-  }
 }
 
 /** Commits pushed to the default branch close issues they reference with closing words. */
@@ -267,7 +264,8 @@ async function applyChecks(
   if (!state) return;
   await updatePullRequestStatus(
     project.id,
-    { provider: 'github', repo, ...match, openOnly: true },
+    // Forks can have identically named branches. Prefer explicit PRs when available.
+    { provider: 'github', repo, headSha: sha, openOnly: true, ...(match.numbers.length ? { numbers: match.numbers } : match) },
     { checksState: state },
   );
 }

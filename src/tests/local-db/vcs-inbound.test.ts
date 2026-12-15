@@ -27,6 +27,7 @@ import { hmacHex } from '@/lib/server/secrets';
 import { recordInbound, retryInbound } from '@/lib/vcs/inbound';
 import { POST } from '../../routes/api/webhooks/github/+server';
 import { localDb, makeProject, makeUser } from './fixtures';
+import { githubSyncCases } from './github-sync-cases';
 
 const SECRET = 'github-hook-secret';
 const EPOCH = new Date(0);
@@ -204,3 +205,7 @@ describe.skipIf(!localDb)('inbound provider webhook durability & ordering', () =
     }
   });
 });
+
+// Both suites run global retry sweeps (including simulated future times).
+// Keep them in one Vitest file so neither worker can claim the other's rows.
+describe.skipIf(!localDb)('GitHub PR ordering and retries', () => githubSyncCases(afterTasks));

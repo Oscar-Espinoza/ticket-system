@@ -4,7 +4,7 @@
 
 import { m } from '@/lib/i18n';
 import { lazyLabels } from '@/lib/lazy-labels';
-import { addDays, fromDateString, isDateString, toDateString, weekRange } from '@/lib/dates';
+import { isDateString, toDateString, weekRange } from '@/lib/dates';
 import {
   PRIORITY_ORDER,
   STATE_TYPE_ORDER,
@@ -438,6 +438,12 @@ export interface ParsedSearch {
 const MAX_SEARCH_TERMS = 20;
 const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
 
+// User-provided words must never resolve to inherited object properties.
+function lookup<T>(words: Record<string, T>, value: string): T | null {
+  const key = value.toLowerCase();
+  return Object.hasOwn(words, key) ? words[key] : null;
+}
+
 export function parseSearchQuery(input: string): ParsedSearch {
   const source = (input ?? '').slice(0, 200);
   const text: string[] = [];
@@ -476,7 +482,7 @@ export function parseSearchQuery(input: string): ParsedSearch {
     }
     const start = i;
     const match = /^(-?)([a-z]+):/i.exec(source.slice(i));
-    const key = match ? SEARCH_KEY_ALIASES[match[2].toLowerCase()] : undefined;
+    const key = match ? lookup(SEARCH_KEY_ALIASES, match[2]) : undefined;
     if (match && key && terms.length < MAX_SEARCH_TERMS) {
       i += match[0].length;
       const values = readValues();
@@ -528,7 +534,7 @@ const STATE_TYPE_WORDS: Record<string, StateType> = {
 };
 
 export function searchStateType(value: string): StateType | null {
-  return STATE_TYPE_WORDS[value.toLowerCase()] ?? null;
+  return lookup(STATE_TYPE_WORDS, value);
 }
 
 const PRIORITY_WORDS: Record<string, Priority> = {
@@ -548,7 +554,7 @@ const PRIORITY_WORDS: Record<string, Priority> = {
 };
 
 export function searchPriority(value: string): Priority | null {
-  return PRIORITY_WORDS[value.toLowerCase()] ?? null;
+  return lookup(PRIORITY_WORDS, value);
 }
 
 const DUE_WORDS: Record<string, DueFilter> = {
@@ -563,7 +569,7 @@ const DUE_WORDS: Record<string, DueFilter> = {
 };
 
 export function searchDue(value: string): DueFilter | null {
-  return DUE_WORDS[value.toLowerCase()] ?? null;
+  return lookup(DUE_WORDS, value);
 }
 
 /**
@@ -576,9 +582,13 @@ export function searchFollowUp(value: string): DueFilter | DateBounds | null {
   const match = /^(<=|>=|<|>)?(\d{4}-\d{2}-\d{2})$/.exec(value);
   if (!match || !isDateString(match[2])) return null;
   const day = match[2];
-  const shift = (days: number) => toDateString(addDays(fromDateString(day), days));
+  // These are date labels. A local clock can skip a whole day (e.g. Apia
+  // in 2011), but that day is still a valid stored follow-up date.
+  const shift = (days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
   switch (match[1]) {
     case '>':
+      // An inverted range matches nothing in both SQL and the client matcher.
+      if (day === '9999-12-31') return { from: day, to: shift(-1) };
       return { from: shift(1) };
     case '>=':
       return { from: day };
@@ -603,7 +613,7 @@ const IS_WORDS: Record<string, IsValue> = {
 };
 
 export function searchIs(value: string): IsValue | null {
-  return IS_WORDS[value.toLowerCase()] ?? null;
+  return lookup(IS_WORDS, value);
 }
 
 export type SlaValue = 'breached' | 'risk' | 'none' | 'any';
@@ -616,7 +626,7 @@ const SLA_WORDS: Record<string, SlaValue> = {
 };
 
 export function searchSla(value: string): SlaValue | null {
-  return SLA_WORDS[value.toLowerCase()] ?? null;
+  return lookup(SLA_WORDS, value);
 }
 
 /** "At risk" = open with less than this left on the SLA clock. */
@@ -644,6 +654,7 @@ export function searchTimeRange(value: string, now: number): { after?: number; b
   const absolute = /^([<>]=?)?(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (absolute) {
     const [, op = '', y, m, d] = absolute;
+    if (!isDateString(`${y}-${m}-${d}`)) return null;
     const start = new Date(Number(y), Number(m) - 1, Number(d)).getTime();
     if (Number.isNaN(start)) return null;
     const next = new Date(Number(y), Number(m) - 1, Number(d) + 1).getTime();

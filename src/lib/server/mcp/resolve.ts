@@ -13,6 +13,7 @@ import { isStateType } from '@/lib/issue-model';
 import { projectStatesQuery } from '@/lib/workflow-server';
 import { sortStates } from '@/lib/workflow';
 import type { ProjectRole } from '@/lib/roles';
+import { userContentInline } from './format';
 
 export interface ProjectMetadata {
   states: { id: string; name: string; type: string; color: string; position: number }[];
@@ -53,18 +54,36 @@ export async function loadProjectMetadata(projectId: string): Promise<ProjectMet
 export type Resolved<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const lower = (s: string) => s.trim().toLowerCase();
-const list = (values: string[]) => values.map((v) => `"${v}"`).join(', ');
+const list = (values: string[]) => values.map((v) => `"${userContentInline(v)}"`).join(', ');
 const NONE = new Set(['none', 'null', 'unassigned', '']);
+
+// Names within one project aren't unique under case folding. Never
+// let row order decide which of two matches an update will use.
+function byIdOrName(
+  rows: { id: string; name: string | null }[],
+  input: string,
+  kind: string,
+): Resolved<string | undefined> {
+  if (rows.some((row) => row.id === input)) return { ok: true, value: input };
+  const value = lower(input);
+  const matches = rows.filter((row) => row.name && lower(row.name) === value);
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      error: `Several ${kind} match "${userContentInline(input)}". Pass an id: ${list(matches.map((row) => row.id))}.`,
+    };
+  }
+  return { ok: true, value: matches[0]?.id };
+}
 
 /** A state by id, name (case-insensitive) or type (the first state of that type). */
 export function resolveState(meta: ProjectMetadata, input: string): Resolved<string> {
+  const named = byIdOrName(meta.states, input, 'states');
+  if (!named.ok) return named;
   const value = lower(input);
-  const match =
-    meta.states.find((s) => s.id === input) ??
-    meta.states.find((s) => lower(s.name) === value) ??
-    (isStateType(value) ? meta.states.find((s) => s.type === value) : undefined);
-  if (match) return { ok: true, value: match.id };
-  return { ok: false, error: `Unknown state "${input}". Valid states: ${list(meta.states.map((s) => s.name))}.` };
+  const id = named.value ?? (isStateType(value) ? meta.states.find((s) => s.type === value)?.id : undefined);
+  if (id) return { ok: true, value: id };
+  return { ok: false, error: `Unknown state "${userContentInline(input)}". Valid states: ${list(meta.states.map((s) => s.name))}.` };
 }
 
 /** `me`, `none`, or a member by id, email or name (case-insensitive). */
@@ -83,12 +102,12 @@ export function resolveAssignee(meta: ProjectMetadata, viewerId: string, input: 
   if (byName.length > 1) {
     return {
       ok: false,
-      error: `Several members are named "${input}"; pass an email instead: ${list(byName.map((m) => m.email))}.`,
+      error: `Several members are named "${userContentInline(input)}"; pass an email instead: ${list(byName.map((m) => m.email))}.`,
     };
   }
   return {
     ok: false,
-    error: `"${input}" is not a member of this project. Members: ${list(meta.members.map((m) => m.name))}, or "me" / "none".`,
+    error: `"${userContentInline(input)}" is not a member of this project. Members: ${list(meta.members.map((m) => m.name))}, or "me" / "none".`,
   };
 }
 
@@ -97,9 +116,10 @@ export function resolveLabels(meta: ProjectMetadata, inputs: string[]): Resolved
   const ids: string[] = [];
   const unknown: string[] = [];
   for (const input of inputs) {
-    const label = meta.labels.find((l) => l.id === input) ?? meta.labels.find((l) => lower(l.name) === lower(input));
-    if (label) {
-      if (!ids.includes(label.id)) ids.push(label.id);
+    const label = byIdOrName(meta.labels, input, 'labels');
+    if (!label.ok) return label;
+    if (label.value) {
+      if (!ids.includes(label.value)) ids.push(label.value);
     } else unknown.push(input);
   }
   if (unknown.length === 0) return { ok: true, value: ids };
@@ -118,7 +138,7 @@ function cycleStatus(cycle: CycleRow, now: Date): 'current' | 'upcoming' | 'past
 
 export { cycleStatus };
 
-const cycleLabel = (c: CycleRow) => (c.name ? `${c.number} (${c.name})` : String(c.number));
+const cycleLabel = (c: CycleRow) => (c.name ? `${c.number} (${userContentInline(c.name)})` : String(c.number));
 
 /** A cycle by id, number ("4" or "Cycle 4"), name, `current`, `next` or `none`. */
 export function resolveCycle(meta: ProjectMetadata, input: string | null, now = new Date()): Resolved<string | null> {
@@ -131,26 +151,31 @@ export function resolveCycle(meta: ProjectMetadata, input: string | null, now = 
     const number = /^(?:cycle\s*)?(\d{1,6})$/.exec(value)?.[1];
     match =
       meta.cycles.find((c) => c.id === input) ??
-      (number ? meta.cycles.find((c) => c.number === Number(number)) : undefined) ??
-      meta.cycles.find((c) => c.name && lower(c.name) === value);
+      (number ? meta.cycles.find((c) => c.number === Number(number)) : undefined);
+    if (!match) {
+      const named = byIdOrName(meta.cycles, input, 'cycles');
+      if (!named.ok) return named;
+      if (named.value) return { ok: true, value: named.value };
+    }
   }
   if (match) return { ok: true, value: match.id };
   const open = meta.cycles.filter((c) => cycleStatus(c, now) !== 'past');
   return {
     ok: false,
     error: open.length
-      ? `Unknown cycle "${input}". Current and upcoming cycles: ${open.map(cycleLabel).join(', ')}, or "current" / "next" / "none".`
-      : `Unknown cycle "${input}": this project has no current or upcoming cycles.`,
+      ? `Unknown cycle "${userContentInline(input)}". Current and upcoming cycles: ${open.map(cycleLabel).join(', ')}, or "current" / "next" / "none".`
+      : `Unknown cycle "${userContentInline(input)}": this project has no current or upcoming cycles.`,
   };
 }
 
 /** An epic by id or name (case-insensitive), or `none`. */
 export function resolveEpic(meta: ProjectMetadata, input: string | null): Resolved<string | null> {
   if (input === null || NONE.has(lower(input))) return { ok: true, value: null };
-  const match = meta.epics.find((e) => e.id === input) ?? meta.epics.find((e) => lower(e.name) === lower(input));
-  if (match) return { ok: true, value: match.id };
+  const match = byIdOrName(meta.epics, input, 'epics');
+  if (!match.ok) return match;
+  if (match.value) return { ok: true, value: match.value };
   return {
     ok: false,
-    error: `Unknown epic "${input}". ${meta.epics.length ? `Epics: ${list(meta.epics.map((e) => e.name))}.` : 'This project has no epics.'}`,
+    error: `Unknown epic "${userContentInline(input)}". ${meta.epics.length ? `Epics: ${list(meta.epics.map((e) => e.name))}.` : 'This project has no epics.'}`,
   };
 }

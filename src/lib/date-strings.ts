@@ -17,7 +17,7 @@ export function isDateString(value: unknown): value is string {
 /** Local Date → YYYY-MM-DD. */
 export function toDateString(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /** YYYY-MM-DD → local midnight Date. */

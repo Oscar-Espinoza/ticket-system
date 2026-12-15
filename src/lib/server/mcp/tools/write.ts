@@ -149,10 +149,10 @@ export const createIssueTool = defineTool({
   view: true,
   title: 'Create issue',
   description:
-    'Create an issue in a project. Only the title is required; the other fields take human values (state and label names, "me" as assignee or waiting on).',
+    'Create an issue with a project and title. Other fields take human values (state and label names, "me" as assignee or waiting on).',
   scope: 'write',
   destructive: false,
-  input: z.object({
+  input: z.strictObject({
     project: projectArg,
     title: z.string().min(1).max(200),
     ...fieldArgs,
@@ -161,7 +161,7 @@ export const createIssueTool = defineTool({
     request_id: z
       .uuid()
       .optional()
-      .describe('Optional UUID you generate. Send the same one when retrying: the retry returns the issue already created instead of a duplicate.'),
+      .describe('Optional UUID you generate. Reuse it only to retry the same inputs. A retry returns the issue already created.'),
   }),
   invoking: 'Creating the issue…',
   invoked: 'Created the issue',
@@ -188,7 +188,7 @@ export const createIssueTool = defineTool({
     }
 
     const requestId = args.request_id?.toLowerCase();
-    const result = await createIssue({ userId }, project.id, input, requestId ? { id: requestId } : undefined);
+    const result = await createIssue({ userId }, project.id, input, requestId ? { id: requestId, verifyRequest: true } : undefined);
     if (!result.ok) return toolError(result.error);
     // A replay (the same request_id again, including a concurrent duplicate
     // that lost the insert) changed nothing, so only the creating call is audited.
@@ -251,7 +251,7 @@ export const updateIssueTool = defineTool({
   scope: 'write',
   destructive: true,
   idempotent: true,
-  input: z.object({
+  input: z.strictObject({
     key: issueKeyArg,
     title: z.string().min(1).max(200).optional(),
     ...fieldArgs,
@@ -289,9 +289,17 @@ export const updateIssueTool = defineTool({
     }
     if (Object.keys(patch).length === 0) return toolError('Nothing to update: pass at least one field.');
 
-    const result = await updateIssueFields({ userId }, project.id, before.id, patch);
+    // The issue may have changed since the access check. Use the service's
+    // pre-update row for the diff. It skips extraEvents on a no-op.
+    let previous: IssueRow | undefined;
+    const result = await updateIssueFields({ userId }, project.id, before.id, patch, {
+      extraEvents: ([old]) => {
+        previous = old;
+        return [];
+      },
+    });
     if (!result.ok) return toolError(result.error);
-    const changes = describeChanges(before, result.issue, (id) => meta.members.find((m) => m.id === id)?.email);
+    const changes = previous ? describeChanges(previous, result.issue, (id) => meta.members.find((m) => m.id === id)?.email) : [];
     if (changes.length) await audit(credential, 'update_issue', result.issue, 'updated');
     const done = changes.length ? `Updated ${result.issue.key}` : `No changes: ${result.issue.key} already had those values`;
     return committed('update_issue', result.issue, done, async () => {
@@ -311,10 +319,10 @@ export const addCommentTool = defineTool({
   description: 'Add a comment (Markdown) to an issue, optionally as a reply to another comment.',
   scope: 'write',
   destructive: false,
-  input: z.object({
+  input: z.strictObject({
     key: issueKeyArg,
     body: z.string().min(1).max(10_000).describe('Comment text in Markdown.'),
-    reply_to: z.string().max(100).optional().describe('Id of the comment to reply to.'),
+    reply_to: z.string().trim().min(1).max(100).optional().describe('Id of the comment to reply to.'),
     request_id: z
       .uuid()
       .optional()

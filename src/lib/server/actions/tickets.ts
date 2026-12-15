@@ -6,7 +6,7 @@
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { refreshesData, type ActionResult } from '@/lib/server/action-kit';
 import * as issues from '@/lib/issue-service';
-import type { IssueField, IssuePatch, IssueRow } from '@/lib/issue-model';
+import type { IssueField, IssuePatch, IssueRow, OrderShift } from '@/lib/issue-model';
 
 export type TicketActionResult = ActionResult<{ ticket?: IssueRow }, IssueField>;
 
@@ -41,6 +41,7 @@ export async function updateIssue(input: {
   projectId: string;
   id: string;
   patch: IssuePatch;
+  shifts?: OrderShift[];
   /** Set by the collaborative description editor for its own snapshot saves. */
   descriptionSource?: 'collab';
 }): Promise<TicketActionResult> {
@@ -51,7 +52,7 @@ export async function updateIssue(input: {
     input.projectId,
     input.id,
     input.patch,
-    input.descriptionSource === 'collab' ? { descriptionSource: 'collab' } : undefined,
+    { shifts: input.shifts, descriptionSource: input.descriptionSource === 'collab' ? 'collab' : undefined },
   );
   if (result.ok) refreshesData();
   return toResult(result);

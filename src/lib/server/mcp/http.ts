@@ -16,6 +16,7 @@
 
 import {
   createMcpHandler,
+  isJSONRPCRequest,
   isJsonContentType,
   isLegacyRequest,
   readRequestBody,
@@ -90,25 +91,21 @@ async function tryFastDispatch(
   request: Request,
   credential: McpCredential,
   parsedBody: unknown,
-  legacy: boolean,
 ): Promise<Response | null> {
-  if (!parsedBody || typeof parsedBody !== 'object') return null;
-  const msg = parsedBody as { jsonrpc?: unknown; method?: unknown; id?: unknown; params?: Record<string, unknown> };
-  if (msg.jsonrpc !== '2.0' || msg.id === undefined) return null;
+  if (!isJSONRPCRequest(parsedBody)) return null;
+  const msg = parsedBody;
   const accept = (request.headers.get('accept') ?? '').toLowerCase();
-  if (!accept.includes('application/json') || (legacy && !accept.includes('text/event-stream'))) return null;
+  if (!accept.includes('application/json') || !accept.includes('text/event-stream')) return null;
 
   if (msg.method === 'tools/list') {
     if (msg.params?.cursor !== undefined || cachedToolsList === null) return null;
     return Response.json({ jsonrpc: '2.0', id: msg.id, result: cachedToolsList }, { headers: CORS_HEADERS });
   }
   if (msg.method === 'tools/call') {
-    // Let 2026-07-28 requests carrying per-request client capabilities (`_meta`)
-    // go through the SDK so `declaresViews(capabilities)` is preserved.
-    if (!legacy && msg.params?._meta !== undefined) return null;
     const name = typeof msg.params?.name === 'string' ? msg.params.name : '';
     const tool = TOOL_BY_NAME.get(name);
-    if (!tool) return null;
+    // Always run the SDK's full request and parameter validation before a write.
+    if (!tool || tool.scope === 'write') return null;
     const parsed = tool.input.safeParse(msg.params?.arguments ?? {});
     if (!parsed.success) return null;
     const result = await executeMcpTool(tool, parsed.data, credential, undefined);
@@ -192,13 +189,16 @@ export async function handleMcpPost(request: Request): Promise<Response> {
     const parsedBody = message.body;
     const { credential } = auth;
     const proto = request.headers.get('mcp-protocol-version');
-    const legacy =
-      proto === '2025-06-18' || proto === '2025-03-26' || proto === '2025-11-25'
-        ? true
-        : await isLegacyRequest(request, parsedBody);
-    const fast = await tryFastDispatch(request, credential, parsedBody, legacy);
-    if (fast) return fast;
-    if (legacy) return withCors(await serveLegacy(request, credential, parsedBody));
+    // Modern requests need SDK header/body checks and per-request capabilities.
+    // Never use the cached legacy catalogue or fast path for an unknown version.
+    const knownLegacy = proto === '2025-06-18' || proto === '2025-03-26' || proto === '2025-11-25';
+    if (knownLegacy) {
+      const fast = await tryFastDispatch(request, credential, parsedBody);
+      if (fast) return fast;
+    }
+    if (knownLegacy || (await isLegacyRequest(request, parsedBody))) {
+      return withCors(await serveLegacy(request, credential, parsedBody));
+    }
     const authInfo: WithCredential = {
       token: '',
       clientId: credential.clientId ?? 'api_key',

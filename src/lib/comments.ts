@@ -4,10 +4,10 @@
 // scoped by project id through the ticket, so ids from another project match
 // nothing.
 
-import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 
 import { db, readBatch } from '@/lib/db';
-import { isUniqueViolation } from '@/lib/db-errors';
+import { hasPgCode, isUniqueViolation } from '@/lib/db-errors';
 import {
   activities,
   commentReactions,
@@ -31,7 +31,7 @@ import {
   type ReactionGroup,
   type TimelineComment,
 } from '@/lib/timeline';
-import { formatIssueKey } from '@/lib/tickets';
+import { formatIssueKey, lockLiveIssue } from '@/lib/tickets';
 import { redactActivityFor } from '@/lib/moved-events';
 
 export const COMMENT_EVENT = {
@@ -91,6 +91,7 @@ async function findComment(projectId: string, commentId: unknown) {
   const [row] = await db
     .select({
       id: comments.id,
+      version: sql<string>`${comments}.xmin::text`,
       authorId: comments.authorId,
       body: comments.body,
       editedAt: comments.editedAt,
@@ -144,6 +145,15 @@ export async function loadIssueTimeline(
   viewerId: string,
 ): Promise<IssueTimeline> {
   const onTicket = and(eq(comments.ticketId, ticketId), eq(tickets.projectId, projectId));
+  // Fetch the newest window, plus any older roots required to render
+  // replies in that window. Keep the final stream chronological.
+  const recent = db.$with('recent').as(
+    db.select({ id: comments.id, parentId: comments.parentId })
+      .from(comments)
+      .where(eq(comments.ticketId, ticketId))
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(TIMELINE_LIMIT),
+  );
   const [activityRows, commentRows, reactionRows] = await readBatch([
     db
       .select({
@@ -168,7 +178,7 @@ export async function loadIssueTimeline(
       )
       .orderBy(desc(activities.createdAt))
       .limit(TIMELINE_LIMIT),
-    db
+    db.with(recent)
       .select({
         id: comments.id,
         parentId: comments.parentId,
@@ -182,9 +192,10 @@ export async function loadIssueTimeline(
       .from(comments)
       .innerJoin(tickets, eq(tickets.id, comments.ticketId))
       .leftJoin(users, eq(users.id, comments.authorId))
-      .where(onTicket)
-      .orderBy(asc(comments.createdAt))
-      .limit(TIMELINE_LIMIT),
+      .where(and(onTicket, sql`${comments.id} in (
+        select id from recent union select parent_id from recent where parent_id is not null
+      )`))
+      .orderBy(asc(comments.createdAt), asc(comments.id)),
     db
       .select({
         commentId: commentReactions.commentId,
@@ -240,6 +251,16 @@ export async function loadIssueTimeline(
 // ---------------------------------------------------------------------------
 // Comment writes
 // ---------------------------------------------------------------------------
+
+// Subscription is best effort. Once the comment and its event are committed,
+// reporting failure can cause a client without a request id to post it twice.
+async function subscribeAfterComment(ticketId: string, ids: string[]) {
+  try {
+    await ensureSubscribed(ticketId, ids);
+  } catch (err) {
+    console.error('[comments] auto-subscribe failed', err);
+  }
+}
 
 /** createCommentAs's error when `input.id` belongs to a comment it cannot replay (another issue or author). */
 export const COMMENT_ID_IN_USE = 'This comment id is already in use.';
@@ -365,8 +386,12 @@ export async function createCommentAs(
     },
   ]);
   try {
-    await db.batch([db.insert(comments).values(comment), insert]);
+    await db.batch([lockLiveIssue(projectId, issue.id), db.insert(comments).values(comment), insert]);
   } catch (err) {
+    if (hasPgCode(err, '22012')) return ISSUE_NOT_FOUND;
+    if (comment.parentId && hasPgCode(err, '23503')) {
+      return { ok: false, error: 'The comment you replied to was deleted.' };
+    }
     // A concurrent attempt with the same client id won the insert (the batch,
     // activity included, rolled back): answer with that comment.
     if (requestedId && isUniqueViolation(err)) {
@@ -376,7 +401,7 @@ export async function createCommentAs(
     throw err;
   }
   publishIssueEvents(stored);
-  await ensureSubscribed(issue.id, [actor.userId, ...mentions]);
+  await subscribeAfterComment(issue.id, [actor.userId, ...mentions]);
 
   return {
     ok: true,
@@ -391,6 +416,18 @@ export async function createCommentAs(
       reactions: [],
     },
   };
+}
+
+// Guard the exact comment version before editing or deleting. A concurrent
+// edit or a cascading thread delete invalidates the event as well as the write.
+function lockComment(existing: { id: string; version: string }) {
+  return db.execute(sql`
+    select 1 / (case when exists (
+      select 1 from ${comments}
+      where ${comments.id} = ${existing.id} and ${comments}.xmin::text = ${existing.version}
+      for update
+    ) then 1 else 0 end)
+  `);
 }
 
 export async function updateCommentAs(
@@ -428,12 +465,19 @@ export async function updateCommentAs(
       },
     },
   ]);
-  await db.batch([
-    db.update(comments).set({ body, editedAt: now, updatedAt: now }).where(eq(comments.id, existing.id)),
-    insert,
-  ]);
+  try {
+    await db.batch([
+      lockLiveIssue(projectId, existing.ticketId),
+      lockComment(existing),
+      db.update(comments).set({ body, editedAt: now, updatedAt: now }).where(eq(comments.id, existing.id)),
+      insert,
+    ]);
+  } catch (err) {
+    if (hasPgCode(err, '22012')) return { ok: false, error: 'The comment changed or was deleted. Reload and try again.' };
+    throw err;
+  }
   publishIssueEvents(stored);
-  await ensureSubscribed(existing.ticketId, mentions);
+  await subscribeAfterComment(existing.ticketId, mentions);
   return { ok: true, editedAt: now };
 }
 
@@ -457,7 +501,17 @@ export async function deleteCommentAs(
       data: { key: existing.key, title: existing.title, commentId: existing.id, summary: 'deleted a comment' },
     },
   ]);
-  await db.batch([db.delete(comments).where(eq(comments.id, existing.id)), insert]);
+  try {
+    await db.batch([
+      lockLiveIssue(projectId, existing.ticketId),
+      lockComment(existing),
+      db.delete(comments).where(eq(comments.id, existing.id)),
+      insert,
+    ]);
+  } catch (err) {
+    if (hasPgCode(err, '22012')) return { ok: false, error: 'The comment changed or was deleted. Reload and try again.' };
+    throw err;
+  }
   publishIssueEvents(stored);
   return { ok: true };
 }

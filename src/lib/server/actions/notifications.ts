@@ -16,7 +16,8 @@ import { createNotifications } from '@/lib/notifications/create';
 import { countUnreadNotifications, visibleNotification } from '@/lib/notifications/inbox';
 import { NOTIFICATION_PREFS } from '@/lib/notifications/types';
 import { getSession, sessionUserId } from '@/lib/session';
-import { formatIssueKey } from '@/lib/tickets';
+import { formatIssueKey, lockLiveIssue } from '@/lib/tickets';
+import { hasPgCode } from '@/lib/db-errors';
 
 const MAX_IDS = 500;
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
@@ -219,22 +220,34 @@ export async function setIssueReminder(
   if (!issue) return fail(m.editor_err_issue_not_found());
 
   // One pending reminder per issue: setting a new time replaces it.
-  await createNotifications(
-    [
+  try {
+    await createNotifications(
+      [
+        {
+          id: crypto.randomUUID(),
+          userId: auth.userId,
+          projectId: input.projectId,
+          ticketId: issue.id,
+          actorId: null,
+          type: 'reminder',
+          data: { key: issue.key, title: issue.title },
+          snoozedUntil: remindAt,
+          createdAt: new Date(),
+        },
+      ],
       {
-        id: crypto.randomUUID(),
-        userId: auth.userId,
-        projectId: input.projectId,
-        ticketId: issue.id,
-        actorId: null,
-        type: 'reminder',
-        data: { key: issue.key, title: issue.title },
-        snoozedUntil: remindAt,
-        createdAt: new Date(),
+        beforeInsert: [
+          // Even when no previous reminder exists, a second setter must
+          // wait here and then see the first setter's committed insert.
+          lockLiveIssue(input.projectId, issue.id, 'update'),
+          db.delete(notifications).where(pendingReminder(auth.userId, issue.id)),
+        ],
       },
-    ],
-    { replacing: db.delete(notifications).where(pendingReminder(auth.userId, issue.id)) },
-  );
+    );
+  } catch (err) {
+    if (hasPgCode(err, '22012')) return fail(m.editor_err_issue_not_found());
+    throw err;
+  }
   return { ok: true, remindAt: remindAt.toISOString() };
 }
 

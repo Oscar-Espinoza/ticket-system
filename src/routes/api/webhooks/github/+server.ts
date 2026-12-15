@@ -41,6 +41,7 @@ async function candidates(hookId: string | null, repo: string | undefined) {
 
 export const POST: RequestHandler = async ({ request }) => {
   const event = request.headers.get('x-github-event');
+  const hookId = request.headers.get('x-github-hook-id');
   const signature = request.headers.get('x-hub-signature-256');
   if (!event || !signature) {
     return Response.json({ error: 'Missing GitHub headers' }, { status: 403 });
@@ -53,10 +54,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
   let verified: { id: string }[];
   try {
-    const found = await candidates(
-      request.headers.get('x-github-hook-id'),
-      payload.repository?.full_name,
-    );
+    const found = await candidates(hookId, payload.repository?.full_name);
     verified = found.filter(
       (project) =>
         project.githubWebhookSecret && verifyHmac(signature, raw, project.githubWebhookSecret, 'sha256='),
@@ -77,7 +75,8 @@ export const POST: RequestHandler = async ({ request }) => {
       provider: 'github',
       deliveryId: request.headers.get('x-github-delivery'),
       event,
-      payload,
+      // Retain the hook identity for retries across a repository rename.
+      payload: { ...payload, _githubHookId: hookId },
       targets: verified.map((project) => ({ projectId: project.id })),
     });
   } catch (err) {

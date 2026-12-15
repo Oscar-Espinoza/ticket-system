@@ -173,7 +173,7 @@ describe.skipIf(!localDb)('durable webhook, Slack, VCS & SLA event commits', () 
     expect((await updateCommentAs({ userId: owner }, dst, { commentId: cm.comment.id, body: 'Secret private comment' })).ok).toBe(true);
 
     // Racing sweeps deliver src's created event once, to src (Astra #5), with no dst data leaked.
-    const swept = await Promise.all([sweepPendingEvents({ now: later() }), sweepPendingEvents({ now: later() })]);
+    const swept = await Promise.all([sweepPendingEvents({ now: later(), projectIds: [src, dst] }), sweepPendingEvents({ now: later(), projectIds: [src, dst] })]);
     expect(swept.some((n) => n > 0)).toBe(true);
     const rowsSrc = await db.select().from(webhookDeliveries).where(eq(webhookDeliveries.webhookId, hookSrc));
     expect(rowsSrc.map((r) => r.eventType)).toEqual(['issue.created']);
@@ -184,7 +184,7 @@ describe.skipIf(!localDb)('durable webhook, Slack, VCS & SLA event commits', () 
     expect(JSON.stringify(payloadSrc)).not.toContain(insider);
 
     // Repeating sweep sends nothing; dst gets its own updated event; Slack posts original comment only.
-    await sweepPendingEvents({ now: later() });
+    await sweepPendingEvents({ now: later(), projectIds: [src, dst] });
     expect(received.filter((r) => r.delivery === createdEv.id)).toHaveLength(1);
     const rowsDst = await db.select().from(webhookDeliveries).where(eq(webhookDeliveries.webhookId, hookDst));
     expect(rowsDst.some((r) => r.eventType === 'issue.updated')).toBe(true);
@@ -240,8 +240,8 @@ describe.skipIf(!localDb)('durable webhook, Slack, VCS & SLA event commits', () 
     if (!s1.ok || !s2.ok) throw new Error('setup');
     const now = new Date();
     await db.update(tickets).set({ slaDueAt: new Date(now.getTime() - 60_000) }).where(eq(tickets.id, s1.issue.id));
-    await runSlaJob(now);
-    await runSlaJob(new Date(now.getTime() + 1000));
+    await runSlaJob(now, projectId);
+    await runSlaJob(new Date(now.getTime() + 1000), projectId);
     const breached = await eventsOf(s1.issue.id, 'issue.sla_breached');
     expect(breached).toHaveLength(1);
     expect((await db.select({ at: tickets.slaBreachedAt }).from(tickets).where(eq(tickets.id, s1.issue.id)))[0].at?.getTime()).toBe(breached[0].createdAt.getTime());

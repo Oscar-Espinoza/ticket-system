@@ -12,6 +12,7 @@ import { db } from '@/lib/db';
 import { epicLabelLinks, epicLabels, epics } from '@/db/schema';
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { isUniqueViolation } from '@/lib/db-errors';
+import { deleteWithEpicEvent } from '@/lib/epic-writes';
 import { commitWithEvents } from '@/lib/events';
 import {
   fail,
@@ -161,18 +162,14 @@ export async function deleteEpicLabel(input: {
   const label = await loadLabel(input.projectId, input.id);
   if (!label) return fail(m.projects_err_label_not_found());
 
-  await commitWithEvents(
-    [db.delete(epicLabels).where(and(eq(epicLabels.id, label.id), eq(epicLabels.projectId, input.projectId)))],
-    [
-      {
-        projectId: input.projectId,
-        ticketId: null,
-        actorId: authz.userId,
-        type: 'epic_label.deleted',
-        data: { summary: `deleted epic label ${label.name}`, labelId: label.id, name: label.name },
-      },
-    ],
-  );
+  const deleted = await deleteWithEpicEvent(epicLabels, label.id, {
+    projectId: input.projectId,
+    ticketId: null,
+    actorId: authz.userId,
+    type: 'epic_label.deleted',
+    data: { summary: `deleted epic label ${label.name}`, labelId: label.id, name: label.name },
+  });
+  if (!deleted) return fail(m.projects_err_label_not_found());
   refreshesData();
   return { ok: true };
 }

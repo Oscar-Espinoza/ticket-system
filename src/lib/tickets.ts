@@ -76,7 +76,11 @@ export const issueColumns = {
   waitingOnImage: waitingOnUsers.image,
 };
 
-export type IssueSelectRow = Awaited<ReturnType<typeof selectIssueRows>>[number];
+// PostgreSQL's inserting transaction identifies the row version, including
+// changes within one millisecond. Only used between planning and committing
+// a write, never persisted or exposed in IssueRow.
+export const ticketVersion = sql<string>`${tickets}.xmin::text`;
+export type IssueSelectRow = Omit<Awaited<ReturnType<typeof selectIssueRows>>[number], 'version'>;
 
 export interface QueryIssuesOptions {
   /** Default: newest first (createdAt desc, then number desc). */
@@ -89,7 +93,7 @@ export interface QueryIssuesOptions {
 // workflowStates, assigneeUsers, creatorUsers or waitingOnUsers is valid in either.
 function selectIssueRows(where: SQL | undefined, opts: QueryIssuesOptions = {}) {
   let query = db
-    .select(issueColumns)
+    .select({ ...issueColumns, version: ticketVersion })
     .from(tickets)
     .innerJoin(projects, eq(tickets.projectId, projects.id))
     .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
@@ -247,6 +251,21 @@ function mapIssueRowsInterned(rows: (IssueSelectRow & { labels: IssueLabel[] | n
       updatedAt: row.updatedAt,
     };
   });
+}
+
+/**
+ * Protect a dependent write against a move, purge or soft delete after
+ * validation. The caller handles SQLSTATE 22012 as a stale reference.
+ * Use update mode when replacing a set of dependent rows (reminders).
+ */
+export function lockLiveIssue(projectId: string, id: string, mode: 'share' | 'update' = 'share') {
+  return db.execute(sql`
+    select 1 / (case when exists (
+      select 1 from ${tickets}
+      where ${tickets.id} = ${id} and ${tickets.projectId} = ${projectId}
+        and ${tickets.deletedAt} is null for ${sql.raw(mode)}
+    ) then 1 else 0 end) as ok
+  `);
 }
 
 /**

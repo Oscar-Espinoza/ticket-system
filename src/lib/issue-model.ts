@@ -142,6 +142,13 @@ export interface IssuePatch {
 
 export type IssueField = keyof IssuePatch;
 
+/** A neighbour whose manual rank must move to make room for a drop. */
+export interface OrderShift {
+  id: string;
+  from: number;
+  to: number;
+}
+
 /** Everything an issue can be created with; only `title` is required. */
 export interface CreateIssueInput
   extends Omit<IssuePatch, 'title' | 'addLabelIds' | 'removeLabelIds'> {

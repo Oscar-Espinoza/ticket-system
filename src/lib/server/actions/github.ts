@@ -13,7 +13,7 @@ import { projects, tickets, users, workflowStates } from '@/db/schema';
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { PR_EVENT } from '@/lib/event-names';
 import { commitWithEvents } from '@/lib/events';
-import { getTicketById } from '@/lib/tickets';
+import { getTicketById, lockLiveIssue } from '@/lib/tickets';
 import {
   describeGithubError,
   githubMessage,
@@ -80,24 +80,22 @@ export async function saveBranchName(input: {
   if (!isValidBranchName(input.name)) return fail(m.settings_err_branch_name());
   if (typeof input.ticketId !== 'string' || !input.ticketId) return fail(m.settings_err_issue_not_found());
 
-  const [saved] = await db
-    .update(tickets)
-    .set({ githubBranch: input.name })
-    .where(
-      and(
-        eq(tickets.id, input.ticketId),
-        eq(tickets.projectId, input.projectId),
-        isNull(tickets.githubBranch),
-      ),
-    )
+  const branch = await reserveBranch(input.projectId, input.ticketId, input.name);
+  if (!branch) return fail(m.settings_err_issue_not_found());
+  refreshesData();
+  return { ok: true, branch };
+}
+
+// Both copying and creating use the same first-writer choice. Reserve it
+// before asking GitHub to create a ref so racing users create the same name.
+async function reserveBranch(projectId: string, ticketId: string, name: string) {
+  const live = and(eq(tickets.id, ticketId), eq(tickets.projectId, projectId), isNull(tickets.deletedAt));
+  const [saved] = await db.update(tickets).set({ githubBranch: name })
+    .where(and(live, isNull(tickets.githubBranch)))
     .returning({ branch: tickets.githubBranch });
-  if (saved) {
-    refreshesData();
-    return { ok: true, branch: input.name };
-  }
-  const issue = await getTicketById(input.projectId, input.ticketId);
-  if (!issue) return fail(m.settings_err_issue_not_found());
-  return { ok: true, branch: issue.githubBranch ?? input.name };
+  if (saved) return saved.branch;
+  const [winner] = await db.select({ branch: tickets.githubBranch }).from(tickets).where(live);
+  return winner?.branch ?? null;
 }
 
 export type CreateBranchResult =
@@ -148,6 +146,8 @@ export async function createBranch(input: {
       throw err;
     }
 
+    branch = await reserveBranch(input.projectId, issue.id, branch);
+    if (!branch) return fail(m.settings_err_issue_not_found());
     let existed = false;
     try {
       await octokit.rest.git.createRef({ ...target, ref: `refs/heads/${branch}`, sha });
@@ -156,22 +156,10 @@ export async function createBranch(input: {
       existed = true;
     }
 
-    // The stored branch name and the branch_created line commit together.
+    // A move while the GitHub request was in flight must not record
+    // an activity in the old project against a now-unrelated issue.
     await commitWithEvents(
-      issue.githubBranch
-        ? []
-        : [
-            db
-              .update(tickets)
-              .set({ githubBranch: branch })
-              .where(
-                and(
-                  eq(tickets.id, issue.id),
-                  eq(tickets.projectId, input.projectId),
-                  isNull(tickets.githubBranch),
-                ),
-              ),
-          ],
+      [lockLiveIssue(input.projectId, issue.id)],
       existed
         ? []
         : [

@@ -20,7 +20,8 @@ export function branchPrefix(login: string | null | undefined, name: string | nu
 
 /** e.g. branchNameFor('oscar', 'APP-12', 'Fix login on Safari') → oscar/app-12-fix-login-on-safari */
 export function branchNameFor(prefix: string, key: string, title: string): string {
-  const base = `${prefix}/${key.toLowerCase()}`;
+  const owner = prefix.slice(0, Math.max(1, BRANCH_NAME_MAX - key.length - 1));
+  const base = `${owner}/${key.toLowerCase()}`;
   let slug = slugify(title);
   const room = BRANCH_NAME_MAX - base.length - 1;
   if (slug.length > room) {
@@ -35,7 +36,7 @@ export function branchNameFor(prefix: string, key: string, title: string): strin
 
 // A conservative subset of `git check-ref-format`: what branchNameFor produces
 // plus what people commonly type (dots, underscores, nested slashes).
-const BRANCH_RE = /^(?![-./])(?!.*\/\/|.*\/$|.*\.\.|.*\.lock$|.*@\{)[A-Za-z0-9._\-/]+$/;
+const BRANCH_RE = /^(?![-./])(?!.*\/[./]|.*[./]$|.*\.\.|.*\.lock(?:\/|$))[A-Za-z0-9._\-/]+$/;
 
 export function isValidBranchName(name: unknown): name is string {
   return typeof name === 'string' && name.length > 0 && name.length <= 100 && BRANCH_RE.test(name);

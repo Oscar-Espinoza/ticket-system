@@ -385,7 +385,7 @@ export const getEpicDetail = cache(
           .innerJoin(epics, eq(epicUpdates.epicId, epics.id))
           .leftJoin(authorUsers, eq(epicUpdates.authorId, authorUsers.id))
           .where(inEpic)
-          .orderBy(desc(epicUpdates.createdAt))
+          .orderBy(desc(epicUpdates.createdAt), desc(epicUpdates.id))
           .limit(50),
         selectEpicLabels(projectId, userId),
         selectEpicLabelLinks(inEpic),

@@ -19,7 +19,7 @@ import { move } from '@dnd-kit/helpers';
 import { toast } from 'svelte-sonner';
 
 import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
-import { sortOrderBetween } from '@/lib/issue-grouping';
+import { manualPlacement } from '@/lib/issue-grouping';
 import type { IssuePatch, IssueRow } from '@/lib/issue-model';
 import { m } from '@/lib/i18n';
 
@@ -158,11 +158,14 @@ export class SortableGroups {
       patch = { ...groupPatch };
     }
     if (manual) {
-      const neighbour = (i: number) => {
-        const other = byId.get(list[i]);
-        return other && other.id !== issue.id ? other.sortOrder : undefined;
-      };
-      patch.sortOrder = sortOrderBetween(neighbour(index - 1), neighbour(index + 1));
+      // The same issue can already be in a target label group.
+      const ordered = list.flatMap((id) => {
+        const row = byId.get(id);
+        return row && (id === source || row.id !== issue.id) ? [row] : [];
+      });
+      const { sortOrder, shifts } = manualPlacement(ordered, ordered.indexOf(issue));
+      mutations.update(issue, { ...patch, sortOrder }, shifts);
+      return;
     }
     mutations.update(issue, patch);
   };

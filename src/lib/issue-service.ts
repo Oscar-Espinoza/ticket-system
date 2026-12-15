@@ -18,11 +18,13 @@
 // are stored as null. Every successful write emits activity + events
 // (src/lib/events.ts), written in the same db.batch as the change.
 
-import { and, asc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn, type PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { BatchItem } from 'drizzle-orm/batch';
 
 import { db } from '@/lib/db';
+import { deleteCollabState } from '@/lib/collab/store';
 import { hasPgCode, isUniqueViolation } from '@/lib/db-errors';
 import { epicAvailableSql, epicAvailableTo } from '@/lib/epics';
 import {
@@ -48,6 +50,7 @@ import {
   toStored,
   type IssueChange,
   type IssueEventInput,
+  type StoredIssueEvent,
 } from '@/lib/events';
 import { isValidEstimate } from '@/lib/estimates';
 import { isDateString } from '@/lib/dates';
@@ -58,11 +61,12 @@ import {
   type IssueLabel,
   type IssuePatch,
   type IssueRow,
+  type OrderShift,
   type IssueUser,
   type WorkflowState,
 } from '@/lib/issue-model';
 import { slaDeadline } from '@/lib/sla-server';
-import { issueQueries, mergeIssueRows, queryIssues, formatIssueKey } from '@/lib/tickets';
+import { issueQueries, mergeIssueRows, queryIssues, formatIssueKey, lockLiveIssue, ticketVersion } from '@/lib/tickets';
 import {
   defaultNewIssueState,
   firstStateOfType,
@@ -223,6 +227,7 @@ interface Context {
   };
   states: WorkflowState[];
   issues: IssueRow[];
+  versions: Map<string, string>;
   labels: Map<string, IssueLabel>;
   assignee: IssueUser | null;
   waitingOn: IssueUser | null;
@@ -247,6 +252,19 @@ function projectMemberQuery(projectId: string, userId: string | null | undefined
       userId ? and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)) : NOTHING,
     )
     .limit(1);
+}
+
+// UNION deduplicates visited rows even for corrupt old cycles. A depth cap
+// would silently accept a cycle through a deep but valid hierarchy.
+function ancestorIds(parentId: string) {
+  return sql`(
+    with recursive ancestors(id, parent_id) as (
+      select a.id, a.parent_id from ${tickets} a where a.id = ${parentId}
+      union
+      select p.id, p.parent_id from ${tickets} p join ancestors on p.id = ancestors.parent_id
+    )
+    select id from ancestors
+  )`;
 }
 
 async function loadContext(
@@ -349,7 +367,7 @@ async function loadContext(
       .innerJoin(epics, eq(milestones.epicId, epics.id))
       .where(refCond(milestones.id, patch.milestoneId, src.milestoneId)),
     // Walk up from the proposed parent; any of our issues on that path would
-    // make a cycle (including parent = self). Depth-capped against bad data.
+    // make a cycle (including parent = self).
     db
       .select({ id: tickets.id })
       .from(tickets)
@@ -357,16 +375,7 @@ async function loadContext(
         patch.parentId && issueIds.length
           ? and(
               inArray(tickets.id, issueIds),
-              sql`${tickets.id} in (
-                with recursive ancestors(id, parent_id, depth) as (
-                  select a.id, a.parent_id, 0 from ${tickets} a where a.id = ${patch.parentId}
-                  union all
-                  select p.id, p.parent_id, ancestors.depth + 1
-                  from ${tickets} p join ancestors on p.id = ancestors.parent_id
-                  where ancestors.depth < 50
-                )
-                select id from ancestors
-              )`,
+              sql`${tickets.id} in ${ancestorIds(patch.parentId)}`,
             )
           : NOTHING,
       ),
@@ -385,6 +394,7 @@ async function loadContext(
     project,
     states: sortStates(stateRows),
     issues: mergeIssueRows(issueRows, issueLabelRows),
+    versions: new Map(issueRows.map((r) => [r.id, r.version])),
     labels: new Map(labelRows.map((label) => [label.id, label])),
     assignee: assigneeRows[0] ?? null,
     waitingOn: waitingOnRows[0] ?? null,
@@ -625,6 +635,8 @@ export interface CreateIssueOptions {
    * duplicate the issue.
    */
   id?: string;
+  /** MCP binds a request id to its original normalized input, even after edits. */
+  verifyRequest?: boolean;
   /**
    * Rows that belong to the new issue (e.g. the link a Sentry alert dedupes
    * on), written in the create's own transaction so the issue never exists
@@ -636,49 +648,52 @@ export interface CreateIssueOptions {
 /** createIssue's error when `opts.id` belongs to an issue it cannot replay (another project or creator). */
 export const ISSUE_ID_IN_USE = 'This issue id is already in use.';
 
+// Hash the *request*, never the current issue (which may have been edited).
+// Fields are scalar except labels, a set whose order has no meaning.
+function createRequestHash(patch: IssuePatch): string {
+  const fields = Object.entries(patch)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([field, value]) => [field, Array.isArray(value) ? [...value].sort() : value]);
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+}
+
 /** The issue an earlier attempt with the same client id created, or why it can't be reused. */
 async function existingCreate(
   actor: IssueActor,
   projectId: string,
   id: string,
+  requestHash: string | null,
 ): Promise<CreateIssueResult | null> {
   const [row] = await db
-    .select({ projectId: tickets.projectId, creatorId: tickets.creatorId })
+    .select({ projectId: tickets.projectId, creatorId: tickets.creatorId, hash: tickets.createRequestHash })
     .from(tickets)
     .where(eq(tickets.id, id))
     .limit(1);
   if (!row) return null;
-  if (row.projectId !== projectId || row.creatorId !== actor.userId) {
+  // Pre-migration requests have no digest. Keep their original replay contract.
+  if (row.projectId !== projectId || row.creatorId !== actor.userId ||
+      (requestHash !== null && row.hash !== null && row.hash !== requestHash)) {
     return fail(ISSUE_ID_IN_USE);
   }
   const [issue] = await queryIssues(and(eq(tickets.id, id), eq(tickets.projectId, projectId)));
   return issue ? { ok: true, issue, replayed: true } : fail(ISSUE_ID_IN_USE);
 }
 
-/** moveIssue's guard statement divides by zero when the tree changed under it. */
-const isMoveConflict = (err: unknown) => hasPgCode(err, '22012') || hasPgCode(err, '40P01');
+// The batch guards use division by zero (22012) to abort the transaction.
+const isWriteConflict = (err: unknown) => hasPgCode(err, '22012') || hasPgCode(err, '40P01');
 
-const STALE_ISSUE = 'The issue changed meanwhile (it was moved to another project). Reload and try again.';
+const STALE_ISSUE = 'The issue changed meanwhile. Reload and try again.';
 
-/**
- * First statement of a write batch: locks `ids` and aborts the whole batch
- * (division by zero → 22012, see isMoveConflict) unless every one of them is
- * still in `projectId`. A concurrent move takes FOR UPDATE on the same rows,
- * so the two serialize: whichever runs second sees the other's result. Writes
- * use 'update'; parent / reference checks use 'share'.
- */
-function assertIssuesInProject(ids: string[], projectId: string, lock: 'update' | 'share' = 'update') {
-  const unique = [...new Set(ids)];
-  const list = sql.join(
-    unique.map((id) => sql`${id}`),
-    sql`, `,
-  );
+/** Lock in a consistent order and reject stale plans before any write or event. */
+function lockIssueVersions(projectId: string, rows: { id: string; version: string }[]) {
+  const expected = sql.join(rows.map(({ id, version }) => sql`(${id}, ${version})`), sql`, `);
   return db.execute(sql`
     select 1 / (case when (select count(*) from (
-      select ${tickets.id} from ${tickets}
-      where ${tickets.id} in (${list}) and ${tickets.projectId} = ${projectId}
-      for ${sql.raw(lock === 'update' ? 'update' : 'share')}
-    ) held) = ${unique.length} then 1 else 0 end) as ok
+      select t.id from ${tickets} t
+      join (values ${expected}) as expected(id, version) on expected.id = t.id
+      where t.project_id = ${projectId} and t.xmin::text = expected.version
+      order by t.id for update of t
+    ) held) = ${rows.length} then 1 else 0 end) as ok
   `);
 }
 
@@ -698,8 +713,10 @@ export async function createIssue(
   }
   if (opts?.id !== undefined && !isUuid(opts.id)) return fail('Invalid issue id.');
   const requestedId = opts?.id?.toLowerCase();
+  const digest = createRequestHash(patch);
+  const requestHash = opts?.verifyRequest ? digest : null;
   if (requestedId) {
-    const replay = await existingCreate(actor, projectId, requestedId);
+    const replay = await existingCreate(actor, projectId, requestedId, requestHash);
     if (replay) return replay;
   }
 
@@ -737,6 +754,7 @@ export async function createIssue(
     id,
     projectId,
     ticketNumber: counter,
+    createRequestHash: digest,
     title: patch.title,
     description: patch.description ?? null,
     stateId: state.id,
@@ -780,7 +798,7 @@ export async function createIssue(
 
   // The parent must still be in this project when the child is inserted (a
   // concurrent move would otherwise leave the child behind under it).
-  const parentGuard = patch.parentId ? [assertIssuesInProject([patch.parentId], projectId, 'share')] : [];
+  const parentGuard = patch.parentId ? [lockLiveIssue(projectId, patch.parentId)] : [];
   let bumped: { number: number } | undefined;
   try {
     const items: BatchItem<'pg'>[] = [
@@ -796,11 +814,11 @@ export async function createIssue(
     const results = await db.batch(items as [BatchItem<'pg'>, ...BatchItem<'pg'>[]]);
     [bumped] = results[parentGuard.length] as { number: number }[];
   } catch (err) {
-    if (isMoveConflict(err)) return fail('The parent issue was moved meanwhile. Reload and try again.', 'parentId');
+    if (isWriteConflict(err)) return fail('The parent issue changed meanwhile. Reload and try again.', 'parentId');
     // A concurrent attempt with the same client id won the insert (the batch
     // rolled back, counter included): answer with that issue.
     if (requestedId && isUniqueViolation(err)) {
-      const replay = await existingCreate(actor, projectId, requestedId);
+      const replay = await existingCreate(actor, projectId, requestedId, requestHash);
       if (replay) return replay;
     }
     throw err;
@@ -855,6 +873,10 @@ export async function createIssue(
  * are returned untouched and get no activity.
  */
 export interface UpdateIssueOptions {
+  /** Re-space adjacent ranks with this move, guarded by their original values. */
+  shifts?: OrderShift[];
+  /** A background job must still be editing the version it selected as eligible. */
+  expectedVersions?: ReadonlyMap<string, string>;
   /**
    * Extra fields merged into each `issue.updated` event's data (e.g. the
    * GitHub sync's `viaPullRequest`, which lets dispatchers tell an automated
@@ -882,14 +904,46 @@ export async function bulkUpdate(
   patch: IssuePatch,
   opts?: UpdateIssueOptions,
 ): Promise<IssuesResult> {
+  const plan = await planBulkUpdate(actor, projectId, ids, patch, opts);
+  if (!plan.ok) return plan;
+  if (plan.statements.length) {
+    try {
+      await db.batch(plan.statements as [BatchItem<'pg'>, ...BatchItem<'pg'>[]]);
+    } catch (err) {
+      if (isWriteConflict(err)) return fail(STALE_ISSUE);
+      throw err;
+    }
+    if (plan.stored.length) publishIssueEvents(plan.stored);
+  }
+  return { ok: true, issues: plan.issues };
+}
+
+/** For cycle completion, commit all guarded moves with the completion itself.
+ * The caller must publish stored events only after the batch commits. */
+export async function planBulkUpdate(
+  actor: IssueActor,
+  projectId: string,
+  ids: string[],
+  patch: IssuePatch,
+  opts?: UpdateIssueOptions,
+): Promise<IssueServiceError | { ok: true; issues: IssueRow[]; statements: BatchItem<'pg'>[]; stored: StoredIssueEvent[] }> {
   if (!projectId) return NOT_FOUND;
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id)) return NOT_FOUND;
   const uniqueIds = [...new Set(ids)];
-  if (uniqueIds.length === 0) return { ok: true, issues: [] };
+  if (uniqueIds.length === 0) return { ok: true, issues: [], statements: [], stored: [] };
   if (uniqueIds.length > BULK_MAX) return fail(`At most ${BULK_MAX} issues at a time.`);
 
   const normalized = normalizePatch(patch);
   if (!normalized.ok) return normalized;
+
+  const shifts = opts?.shifts;
+  if (shifts !== undefined && (!Array.isArray(shifts) ||
+      uniqueIds.length !== 1 || normalized.patch.sortOrder === undefined ||
+      !shifts.every((s) => s && typeof s.id === 'string' && s.id && s.id !== uniqueIds[0] &&
+        Number.isFinite(s.from) && Number.isFinite(s.to)) ||
+      new Set(shifts.map((s) => s.id)).size !== shifts.length)) {
+    return fail('Invalid sort order.', 'sortOrder');
+  }
 
   const ctx = await loadContext(projectId, actor.userId, normalized.patch, uniqueIds);
   if (!ctx) return NOT_FOUND;
@@ -905,9 +959,9 @@ export async function bulkUpdate(
     ...applyToIssue(ctx, old, normalized.patch, check.resolved, now),
   }));
   const changed = results.filter(
-    (r) => r.changes.length > 0 || r.next.sortOrder !== r.old.sortOrder,
+    (r) => r.changes.length > 0 || r.next.sortOrder !== r.old.sortOrder || !!shifts?.length,
   );
-  if (changed.length === 0) return { ok: true, issues };
+  if (changed.length === 0) return { ok: true, issues, statements: [], stored: [] };
   if (changed.some((r) => r.next.labels !== r.old.labels && r.next.labels.length > LABELS_MAX)) {
     return fail(`At most ${LABELS_MAX} labels.`, 'addLabelIds');
   }
@@ -926,6 +980,22 @@ export async function bulkUpdate(
       })
       .where(and(eq(tickets.id, old.id), eq(tickets.projectId, projectId))),
   );
+
+  if (shifts?.length) {
+    // A replay after a lost response can encounter the target rank. Anything
+    // else means a neighbour moved or disappeared. Roll back the entire drop.
+    const ranks = shifts.map(({ id, from, to }) => ({ id, old_rank: from, new_rank: to }));
+    statements.push(db.execute(sql`
+      with shifted as (
+        update ${tickets} t set sort_order = r.new_rank
+        from jsonb_to_recordset(${JSON.stringify(ranks)}::jsonb) as r(id text, old_rank float8, new_rank float8)
+        where t.id = r.id and t.project_id = ${projectId} and t.deleted_at is null
+          and t.sort_order in (r.old_rank, r.new_rank)
+        returning t.id
+      )
+      select 1 / case when count(*) = ${shifts.length} then 1 else 0 end from shifted
+    `));
+  }
 
   const relabeled = changed.filter((r) => r.changes.some((c) => c.field === 'labelIds'));
   if (relabeled.length && check.resolved.labels) {
@@ -985,26 +1055,33 @@ export async function bulkUpdate(
   const prepared = events.length ? prepareIssueEvents(events) : null;
   if (prepared) statements.push(prepared.insert);
 
-  // Nothing above may land unless every changed issue is still in this project
-  // (a concurrent move would otherwise get the labels / activity of a stale
-  // plan); a new parent must be here too.
-  const newParents = [
-    ...new Set(
-      changed.flatMap((r) => (r.next.parentId && r.next.parentId !== r.old.parentId ? [r.next.parentId] : [])),
-    ),
-  ];
-  const guards: BatchItem<'pg'>[] = [assertIssuesInProject(changed.map((r) => r.old.id), projectId)];
-  if (newParents.length) guards.push(assertIssuesInProject(newParents, projectId, 'share'));
-  try {
-    await db.batch([...guards, ...statements] as [BatchItem<'pg'>, ...BatchItem<'pg'>[]]);
-  } catch (err) {
-    if (isMoveConflict(err)) return fail(STALE_ISSUE);
-    throw err;
+  const guards: BatchItem<'pg'>[] = [];
+  const parent = normalized.patch.parentId;
+  if (parent) {
+    // Serialize edge additions, including two disjoint links that would
+    // jointly close a cycle. The ancestor read must start *after* this wait.
+    guards.push(db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`parents:${projectId}`}, 0))`));
   }
-  if (prepared) publishIssueEvents(prepared.stored);
-
+  const versions = opts?.expectedVersions ?? ctx.versions;
+  guards.push(lockIssueVersions(projectId, changed.map(({ old }) => ({
+    id: old.id, version: versions.get(old.id)!,
+  }))));
+  if (parent) {
+    guards.push(lockLiveIssue(projectId, parent));
+    guards.push(db.execute(sql`
+      select 1 / (case when exists (
+        select 1 from ${tickets} where ${inArray(tickets.id, uniqueIds)}
+          and ${tickets.id} in ${ancestorIds(parent)}
+      ) then 0 else 1 end)
+    `));
+  }
   const nextById = new Map(changed.map((r) => [r.old.id, { ...r.next, updatedAt: now }]));
-  return { ok: true, issues: issues.map((issue) => nextById.get(issue.id) ?? issue) };
+  return {
+    ok: true,
+    issues: issues.map((issue) => nextById.get(issue.id) ?? issue),
+    statements: [...guards, ...statements],
+    stored: prepared?.stored ?? [],
+  };
 }
 
 /**
@@ -1063,6 +1140,7 @@ async function changeLifecycle(
   projectId: string,
   ids: string[],
   kind: Lifecycle,
+  expectedVersion?: string,
 ): Promise<IssuesResult> {
   if (!projectId) return NOT_FOUND;
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string' && id)) return NOT_FOUND;
@@ -1070,9 +1148,10 @@ async function changeLifecycle(
   if (uniqueIds.length === 0) return { ok: true, issues: [] };
   if (uniqueIds.length > BULK_MAX) return fail(`At most ${BULK_MAX} issues at a time.`);
 
-  const olds = await queryIssues(
+  const [rows, labelRows] = await db.batch(issueQueries(
     and(eq(tickets.projectId, projectId), inArray(tickets.id, uniqueIds)),
-  );
+  ));
+  const olds = mergeIssueRows(rows, labelRows);
   if (olds.length !== uniqueIds.length) return NOT_FOUND;
 
   const now = new Date();
@@ -1115,7 +1194,7 @@ async function changeLifecycle(
   // Every change in one kind shares its `set`, so one UPDATE covers them all.
   try {
     await db.batch([
-      assertIssuesInProject(changes.map(({ old }) => old.id), projectId),
+      lockIssueVersions(projectId, rows.map(({ id, version }) => ({ id, version: expectedVersion ?? version }))),
       db
         .update(tickets)
         .set({ ...changes[0].set, updatedAt: now })
@@ -1128,7 +1207,7 @@ async function changeLifecycle(
       insert,
     ]);
   } catch (err) {
-    if (isMoveConflict(err)) return fail(STALE_ISSUE);
+    if (isWriteConflict(err)) return fail(STALE_ISSUE);
     throw err;
   }
   publishIssueEvents(stored);
@@ -1144,17 +1223,18 @@ async function changeOne(
   projectId: string,
   id: string,
   kind: Lifecycle,
+  expectedVersion?: string,
 ): Promise<IssueResult> {
   if (typeof id !== 'string' || !id) return NOT_FOUND;
-  const result = await changeLifecycle(actor, projectId, [id], kind);
+  const result = await changeLifecycle(actor, projectId, [id], kind, expectedVersion);
   if (!result.ok) return result;
   const [issue] = result.issues;
   return issue ? { ok: true, issue } : NOT_FOUND;
 }
 
 /** Hide from lists; still reachable by key / archive page. */
-export const archive = (actor: IssueActor, projectId: string, id: string) =>
-  changeOne(actor, projectId, id, 'archive');
+export const archive = (actor: IssueActor, projectId: string, id: string, expectedVersion?: string) =>
+  changeOne(actor, projectId, id, 'archive', expectedVersion);
 
 export const unarchive = (actor: IssueActor, projectId: string, id: string) =>
   changeOne(actor, projectId, id, 'unarchive');
@@ -1181,16 +1261,16 @@ export const restoreMany = (actor: IssueActor, projectId: string, ids: string[])
   changeLifecycle(actor, projectId, ids, 'restore');
 
 /**
- * Permanent delete. Callers must require admin. The issue's own activity rows
+ * Permanent delete from trash. Callers must require admin. The issue's own activity rows
  * cascade away; the purge event is stored project-level (ticketId null).
  */
-export async function purge(actor: IssueActor, projectId: string, id: string): Promise<PurgeResult> {
+export async function purge(actor: IssueActor, projectId: string, id: string, expectedVersion?: string): Promise<PurgeResult> {
   if (!projectId || typeof id !== 'string' || !id) return NOT_FOUND;
   const [old] = await db
-    .select({ id: tickets.id, number: tickets.ticketNumber, title: tickets.title, key: projects.ticketKey })
+    .select({ id: tickets.id, number: tickets.ticketNumber, title: tickets.title, key: projects.ticketKey, version: ticketVersion })
     .from(tickets)
     .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .where(and(eq(tickets.projectId, projectId), eq(tickets.id, id)))
+    .where(and(eq(tickets.projectId, projectId), eq(tickets.id, id), isNotNull(tickets.deletedAt)))
     .limit(1);
   if (!old) return NOT_FOUND;
 
@@ -1205,12 +1285,13 @@ export async function purge(actor: IssueActor, projectId: string, id: string): P
   ]);
   try {
     await db.batch([
-      assertIssuesInProject([old.id], projectId),
+      lockIssueVersions(projectId, [{ id, version: expectedVersion ?? old.version }]),
       db.delete(tickets).where(and(eq(tickets.id, old.id), eq(tickets.projectId, projectId))),
+      ...deleteCollabState('issue', id),
       insert,
     ]);
   } catch (err) {
-    if (isMoveConflict(err)) return fail(STALE_ISSUE);
+    if (isWriteConflict(err)) return fail(STALE_ISSUE);
     throw err;
   }
   publishIssueEvents(stored);
@@ -1255,20 +1336,16 @@ export async function moveIssue(
   if (!fromProjectId || !toProjectId || typeof id !== 'string' || !id) return NOT_FOUND;
   if (fromProjectId === toProjectId) return fail('The issue is already in that project.');
 
-  // The issue and every descendant (depth-capped against bad data), all in the
-  // source project.
-  const inTree = and(
-    eq(tickets.projectId, fromProjectId),
-    sql`${tickets.id} in (
-      with recursive tree(id, depth) as (
-        select t.id, 0 from ${tickets} t where t.id = ${id} and t.project_id = ${fromProjectId}
-        union all
-        select c.id, tree.depth + 1 from ${tickets} c join tree on c.parent_id = tree.id
-        where tree.depth < 50
-      )
-      select id from tree
-    )`,
-  )!;
+  // Walk the entire tree. UNION stops on a repeated id, even in bad old data.
+  const subtree = sql`
+    with recursive tree(id) as (
+      select t.id from ${tickets} t where t.id = ${id} and t.project_id = ${fromProjectId}
+      union
+      select c.id from ${tickets} c join tree on c.parent_id = tree.id
+    )
+    select id from tree
+  `;
+  const inTree = and(eq(tickets.projectId, fromProjectId), sql`${tickets.id} in (${subtree})`)!;
   const treeEpicIds = db.select({ epicId: tickets.epicId }).from(tickets).where(inTree);
 
   const [issueRows, issueLabelRows, targetRows, stateRows, labelRows, memberRows, epicRows] =
@@ -1400,33 +1477,14 @@ export async function moveIssue(
       .set({ projectId: toProjectId })
       .where(inArray(notifications.ticketId, treeIds)),
   ];
-  // Runs first in the transaction: locks the planned rows and aborts the whole
-  // batch (division by zero → 22012) unless the tree is still exactly what was
-  // read — every planned issue still in the source project, and the subtree
-  // under the root (re-walked now) is the same set. A concurrent move that
-  // committed first, or a sub-issue attached/detached meanwhile, means no
-  // dependent row (labels, activity, PRs, inbox) is rewritten.
-  const treeIdList = sql.join(
-    treeIds.map((treeId) => sql`${treeId}`),
-    sql`, `,
-  );
+  // A separate statement gets a fresh snapshot after any wait for row
+  // locks. An attach/create that had a share lock may just have committed.
+  const lock = lockIssueVersions(fromProjectId, issueRows);
   const guard = db.execute(sql`
-    select 1 / (case when
-      (select count(*) from (
-        select ${tickets.id} from ${tickets}
-        where ${tickets.id} in (${treeIdList}) and ${tickets.projectId} = ${fromProjectId}
-        for update
-      ) locked) = ${count}
-      and (
-        with recursive tree(id, depth) as (
-          select t.id, 0 from ${tickets} t where t.id = ${id} and t.project_id = ${fromProjectId}
-          union all
-          select c.id, tree.depth + 1 from ${tickets} c join tree on c.parent_id = tree.id
-          where tree.depth < 50
-        )
-        select count(*) = ${count} and count(*) filter (where id in (${treeIdList})) = ${count} from tree
-      )
-    then 1 else 0 end) as ok
+    select 1 / (case when (
+      select count(*) = ${count} and count(*) filter (where ${inArray(sql`tree.id`, treeIds)}) = ${count}
+      from (${subtree}) tree
+    ) then 1 else 0 end) as ok
   `);
   // The moved events commit with the move (keys come from the bumped counter
   // inside the transaction), so a crash right after the commit can't lose
@@ -1479,10 +1537,10 @@ export async function moveIssue(
 
   let bumped: { number: number } | undefined;
   try {
-    const results = await db.batch([guard, bump, ...statements, eventInsert]);
-    [bumped] = results[1] as { number: number }[];
+    const results = await db.batch([lock, guard, bump, ...statements, eventInsert]);
+    [bumped] = results[2] as { number: number }[];
   } catch (err) {
-    if (isMoveConflict(err)) {
+    if (isWriteConflict(err)) {
       return fail('The issue changed while it was being moved (moved, or sub-issues changed). Try again.');
     }
     throw err;

@@ -50,8 +50,8 @@ const ruleFor = (type: string): NotificationRule => RULES[type as NotificationTy
 const CHUNK = 500;
 
 export interface CreateNotificationsOptions {
-  /** Runs in the same transaction, before the insert (a new reminder replaces its predecessor). */
-  replacing?: BatchItem<'pg'>;
+  /** Run in the insert transaction, even if every recipient opted out (claims, reminder replacement). */
+  beforeInsert?: BatchItem<'pg'>[];
 }
 
 /** Rows that were inserted, waiting to be delivered by `deliverNotifications`. */
@@ -100,7 +100,7 @@ export async function insertNotifications(
     return !!person && prefEnabled(person.prefs, row.type);
   });
 
-  const statements: BatchItem<'pg'>[] = options.replacing ? [options.replacing] : [];
+  const statements: BatchItem<'pg'>[] = [...(options.beforeInsert ?? [])];
   for (let i = 0; i < accepted.length; i += CHUNK) {
     statements.push(db.insert(notifications).values(accepted.slice(i, i + CHUNK)));
   }

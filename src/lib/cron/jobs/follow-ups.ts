@@ -5,8 +5,8 @@
 // member of its project, and that was not yet notified for that date is claimed
 // with a conditional update that sets `follow_up_notified_on = follow_up`. A
 // rerun the same day, or a retry after a crash, finds nothing left to claim, so
-// nobody is notified twice. Like the SLA job, the claim commits before the inbox
-// rows: a crash in between loses that notification rather than repeating it.
+// nobody is notified twice. Claims and inbox rows commit in the same transaction,
+// so a failed insert leaves the issue eligible for the next run.
 //
 // Re-arm rule (as built): a follow-up notifies once per date VALUE, tracked by
 // `follow_up_notified_on` (the last date notified). Changing `follow_up` to a new
@@ -24,13 +24,15 @@
 // convention as the due-date filters (`due:overdue`) — UTC on Vercel and in
 // the Docker image.
 
-import { and, exists, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
+import { claimTickets } from '@/lib/cron/claim-tickets';
+import { hasPgCode } from '@/lib/db-errors';
 import { projectMembers, projects, tickets, users, workflowStates, type notifications } from '@/db/schema';
 import { toDateString } from '@/lib/dates';
 import { createNotifications } from '@/lib/notifications/create';
-import { formatIssueKey } from '@/lib/tickets';
+import { formatIssueKey, ticketVersion } from '@/lib/tickets';
 import { openStateType } from '@/lib/workflow-server';
 
 const BATCH = 500;
@@ -80,81 +82,57 @@ export function followUpSummary(waitingOnName: string | null): string {
   return waitingOnName ? `follow-up date reached — waiting on ${waitingOnName}` : 'follow-up date reached';
 }
 
-async function notifyBatch(now: Date, today: string): Promise<number> {
-  const due = await db.select({ id: tickets.id }).from(tickets).where(pending(today)).limit(BATCH);
-  if (due.length === 0) return 0;
-
-  const claimed = await db
-    .update(tickets)
-    .set({ followUpNotifiedOn: sql`${tickets.followUp}` })
-    .where(
-      and(
-        inArray(
-          tickets.id,
-          due.map((row) => row.id),
-        ),
-        pending(today),
-      ),
-    )
-    .returning({
+async function notifyBatch(now: Date, today: string, projectId?: string): Promise<number | null> {
+  const due = await db
+    .select({
       id: tickets.id,
       projectId: tickets.projectId,
+      key: projects.ticketKey,
       number: tickets.ticketNumber,
       title: tickets.title,
       assigneeId: tickets.assigneeId,
-      waitingOnId: tickets.waitingOnId,
-      followUp: tickets.followUp,
-    });
-  if (claimed.length === 0) return 0;
+      version: ticketVersion,
+      waitingOnName: users.name,
+    })
+    .from(tickets)
+    .innerJoin(projects, eq(projects.id, tickets.projectId))
+    .leftJoin(users, eq(users.id, tickets.waitingOnId))
+    .where(and(pending(today), projectId ? eq(tickets.projectId, projectId) : undefined))
+    .orderBy(asc(tickets.followUp), asc(tickets.id))
+    .limit(BATCH);
+  if (!due.length) return 0;
 
-  const projectIds = [...new Set(claimed.map((row) => row.projectId))];
-  const waitingOnIds = [...new Set(claimed.map((row) => row.waitingOnId).filter((id): id is string => !!id))];
-  const [keyRows, memberRows, waitingRows] = await Promise.all([
-    db
-      .select({ id: projects.id, key: projects.ticketKey })
-      .from(projects)
-      .where(inArray(projects.id, projectIds)),
-    db
-      .select({ projectId: projectMembers.projectId, userId: projectMembers.userId })
-      .from(projectMembers)
-      .where(inArray(projectMembers.projectId, projectIds)),
-    waitingOnIds.length
-      ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, waitingOnIds))
-      : Promise.resolve([]),
-  ]);
-  const keyOf = new Map(keyRows.map((row) => [row.id, row.key]));
-  const members = new Set(memberRows.map((row) => `${row.projectId}:${row.userId}`));
-  const nameOf = new Map(waitingRows.map((row) => [row.id, row.name]));
+  const rows: NotificationInsert[] = due.map((issue) => ({
+    id: crypto.randomUUID(),
+    userId: issue.assigneeId!,
+    projectId: issue.projectId,
+    ticketId: issue.id,
+    actorId: null,
+    type: 'follow_up',
+    data: {
+      key: formatIssueKey(issue.key, issue.number),
+      title: issue.title,
+      summary: followUpSummary(issue.waitingOnName),
+    },
+    createdAt: now,
+  }));
 
-  const rows: NotificationInsert[] = [];
-  for (const issue of claimed) {
-    // Removed members are never notified; their type switch is applied on creation.
-    if (!issue.assigneeId || !members.has(`${issue.projectId}:${issue.assigneeId}`)) continue;
-    const waitingOn = issue.waitingOnId ? (nameOf.get(issue.waitingOnId) ?? null) : null;
-    rows.push({
-      id: crypto.randomUUID(),
-      userId: issue.assigneeId,
-      projectId: issue.projectId,
-      ticketId: issue.id,
-      actorId: null,
-      type: 'follow_up',
-      data: {
-        key: formatIssueKey(keyOf.get(issue.projectId) ?? '?', issue.number),
-        title: issue.title,
-        summary: followUpSummary(waitingOn),
-      },
-      createdAt: now,
-    });
+  const claim = claimTickets(due, sql`follow_up_notified_on = ${tickets.followUp}`, pending(today));
+  try {
+    await createNotifications(rows, { beforeInsert: [claim] });
+  } catch (err) {
+    if (hasPgCode(err, '22012')) return null;
+    throw err;
   }
-  if (rows.length) await createNotifications(rows);
-  return claimed.length;
+  return due.length;
 }
 
-export async function run(now: Date): Promise<string> {
+export async function run(now: Date, projectId?: string): Promise<string> {
   const today = toDateString(now);
   let notified = 0;
   for (let i = 0; i < MAX_BATCHES; i++) {
-    const count = await notifyBatch(now, today);
+    const count = await notifyBatch(now, today, projectId);
+    if (count === null) continue;
     notified += count;
     if (count < BATCH) break;
   }

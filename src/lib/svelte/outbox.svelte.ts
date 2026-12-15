@@ -27,7 +27,7 @@ import { createSubscriber } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
 import { actionErrorText } from '@/lib/action-errors';
-import type { IssuePatch, IssueRow } from '@/lib/issue-model';
+import type { IssuePatch, IssueRow, OrderShift } from '@/lib/issue-model';
 import { runOutboxCall, type OutboxSuspended } from '@/lib/actions/sync';
 import type { OutboxActionName, OutboxArgs, OutboxResult } from '@/lib/sync/actions';
 import { broadcastOutboxChanged, broadcastProjectChanged, onOutboxChanged } from '@/lib/sync/broadcast';
@@ -35,7 +35,7 @@ import { m } from '@/lib/i18n';
 
 /** How a queued op shows up on the issue list until it has synced. */
 export type OutboxOverlay =
-  | { kind: 'patch'; ids: string[]; patch: IssuePatch }
+  | { kind: 'patch'; ids: string[]; patch: IssuePatch; shifts?: OrderShift[] }
   | { kind: 'set'; ids: string[]; fields: Partial<Pick<IssueRow, 'archivedAt' | 'deletedAt'>> }
   | { kind: 'add'; issue: IssueRow };
 

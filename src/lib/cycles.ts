@@ -28,8 +28,10 @@ import {
 import type { BatchItem } from 'drizzle-orm/batch';
 
 import { db } from '@/lib/db';
-import { activities, cycles, tickets, workflowStates } from '@/db/schema';
-import { bulkUpdate, BULK_MAX, type IssueActor } from '@/lib/issue-service';
+import { activities, cycles, projects, tickets, workflowStates } from '@/db/schema';
+import { hasPgCode } from '@/lib/db-errors';
+import { publishIssueEvents, type StoredIssueEvent } from '@/lib/events';
+import { planBulkUpdate, BULK_MAX, type IssueActor } from '@/lib/issue-service';
 import {
   EMPTY_TOTALS,
   MAX_COOLDOWN_WEEKS,
@@ -43,6 +45,7 @@ import {
   type CycleCadence,
   type CycleTotals,
 } from '@/lib/cycle-utils';
+import { ticketVersion } from '@/lib/tickets';
 import { DAY_MS, WEEK_MS } from '@/lib/time';
 import { openStateType } from '@/lib/workflow-server';
 
@@ -100,6 +103,25 @@ export async function findOverlappingCycle(
   return row ?? null;
 }
 
+// All writers of cycle dates lock the project before modifying the schedule.
+// A separate statement then checks the final ranges (rescheduling can have
+// transient overlaps). As in issue-service, 22012 rolls back the whole batch.
+export function lockCycleSchedule(projectId: string) {
+  return db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for('no key update');
+}
+
+export function assertCycleDates(projectId: string, changedIds: string[]) {
+  const ids = sql.join(changedIds.map((id) => sql`${id}`), sql`, `);
+  return db.execute(sql`
+    select 1 / case when exists (
+      select 1 from ${cycles} a join ${cycles} b
+        on a.project_id = b.project_id and a.id <> b.id
+        and a.starts_at < b.ends_at and b.starts_at < a.ends_at
+      where a.project_id = ${projectId} and a.id in (${ids})
+    ) then 0 else 1 end
+  `);
+}
+
 /** Insert cycles with the next free numbers. Unique (project, number) is the race backstop. */
 export async function insertCycles(
   projectId: string,
@@ -122,7 +144,12 @@ export async function insertCycles(
     completedAt: null,
     createdAt: now,
   }));
-  return db.insert(cycles).values(values).returning();
+  const [, created] = await db.batch([
+    lockCycleSchedule(projectId),
+    db.insert(cycles).values(values).returning(),
+    assertCycleDates(projectId, values.map((row) => row.id)),
+  ]);
+  return created;
 }
 
 // ---------------------------------------------------------------------------
@@ -206,14 +233,14 @@ export async function rescheduleUpcomingCycles(
         db
           .update(cycles)
           .set({ endsAt: new Date(end) })
-          .where(and(eq(cycles.id, current.id), eq(cycles.projectId, projectId))),
+          .where(and(eq(cycles.id, current.id), eq(cycles.projectId, projectId), isNull(cycles.completedAt))),
       );
     }
     anchor = end + cooldown;
   } else {
     anchor = alignOnOrAfter(utcDay(now).getTime() + DAY_MS, weekday).getTime();
     const started = rows.filter((row) => row.startsAt <= now);
-    if (started.length && cooldown > 0) {
+    if (started.length) {
       const lastEnd = Math.max(...started.map((row) => row.endsAt.getTime()));
       if (lastEnd + cooldown > anchor) anchor = alignOnOrAfter(lastEnd + cooldown, weekday).getTime();
     }
@@ -229,10 +256,17 @@ export async function rescheduleUpcomingCycles(
       db
         .update(cycles)
         .set({ startsAt, endsAt })
-        .where(and(eq(cycles.id, row.id), eq(cycles.projectId, projectId))),
+        .where(and(eq(cycles.id, row.id), eq(cycles.projectId, projectId), isNull(cycles.completedAt))),
     );
   });
-  if (statements.length) await db.batch(statements as [BatchItem<'pg'>, ...BatchItem<'pg'>[]]);
+  if (statements.length) {
+    const changed = current ? [current, ...upcoming] : upcoming;
+    await db.batch([
+      lockCycleSchedule(projectId),
+      ...statements,
+      assertCycleDates(projectId, changed.map((row) => row.id)),
+    ]);
+  }
 }
 
 function clampCooldown(weeks: number): number {
@@ -278,43 +312,71 @@ export async function completeCycle(
   actor: IssueActor,
   projectId: string,
   cycleId: string,
-  { completedAt, rollover }: { completedAt: Date; rollover: boolean },
+  { completedAt, rollover, automatic }: { completedAt: Date; rollover: boolean; automatic?: boolean },
 ): Promise<CompleteCycleResult> {
-  const [cycle] = await db
-    .update(cycles)
-    .set({ completedAt })
-    .where(and(eq(cycles.id, cycleId), eq(cycles.projectId, projectId), isNull(cycles.completedAt)))
-    .returning();
-  if (!cycle) return { ok: false, error: m.projects_err_cycle_not_found_or_completed() };
-  if (!rollover) return { ok: true, moved: 0, next: null };
-
-  const next = await findNextCycle(projectId, cycle);
-  if (!next) return { ok: true, moved: 0, next: null };
-
-  const unfinished = await db
-    .select({ id: tickets.id })
-    .from(tickets)
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .where(
-      and(
-        eq(tickets.projectId, projectId),
-        eq(tickets.cycleId, cycle.id),
-        isNull(tickets.archivedAt),
-        isNull(tickets.deletedAt),
-        openStateType(),
-      ),
-    );
-  let moved = 0;
-  for (let i = 0; i < unfinished.length; i += BULK_MAX) {
-    const ids = unfinished.slice(i, i + BULK_MAX).map((row) => row.id);
-    const result = await bulkUpdate(actor, projectId, ids, { cycleId: next.id });
-    if (!result.ok) {
-      console.error('[cycles] rollover failed', cycle.id, result.error);
-      break;
+  // If an issue moved or the schedule changed during planning, refresh the
+  // entire snapshot once. A failed rollover must leave the cycle retryable.
+  retry: for (let attempt = 0; attempt < 2; attempt++) {
+    const cycle = await getCycle(projectId, cycleId);
+    if (!cycle || cycle.completedAt || cycle.startsAt > completedAt ||
+        (automatic && +cycle.endsAt !== +completedAt)) {
+      return { ok: false, error: m.projects_err_cycle_not_found_or_completed() };
     }
-    moved += ids.length;
+    const next = rollover ? await findNextCycle(projectId, cycle) : null;
+    const statements: BatchItem<'pg'>[] = [];
+    const stored: StoredIssueEvent[] = [];
+    if (next) {
+      const unfinished = await db
+        .select({ id: tickets.id, version: ticketVersion })
+        .from(tickets)
+        .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
+        .where(and(
+          eq(tickets.projectId, projectId), eq(tickets.cycleId, cycle.id),
+          isNull(tickets.archivedAt), isNull(tickets.deletedAt), openStateType(),
+        ))
+        .orderBy(asc(tickets.id));
+      for (let i = 0; i < unfinished.length; i += BULK_MAX) {
+        const batch = unfinished.slice(i, i + BULK_MAX);
+        const plan = await planBulkUpdate(actor, projectId, batch.map((row) => row.id), { cycleId: next.id }, {
+          expectedVersions: new Map(batch.map((row) => [row.id, row.version])),
+        });
+        if (!plan.ok) {
+          if (attempt === 0) continue retry;
+          return plan;
+        }
+        statements.push(...plan.statements);
+        stored.push(...plan.stored);
+      }
+    }
+
+    // Check the successor after taking the schedule lock. Abort the batch if
+    // another completion, reschedule or insertion invalidated this plan.
+    const sameNext = rollover ? sql`and (
+      select id from ${cycles} where project_id = ${projectId} and id <> ${cycle.id}
+        and completed_at is null and starts_at >= ${cycle.startsAt.toISOString()}::timestamp
+      order by starts_at limit 1
+    ) is not distinct from ${next?.id ?? null}::text` : sql``;
+    const complete = db.execute(sql`
+      with changed as (
+        update ${cycles} set completed_at = ${completedAt.toISOString()}::timestamp
+        where project_id = ${projectId} and id = ${cycleId} and completed_at is null
+          and starts_at = ${cycle.startsAt.toISOString()}::timestamp
+          and ends_at = ${cycle.endsAt.toISOString()}::timestamp
+          ${sameNext}
+        returning id
+      )
+      select 1 / case when count(*) = 1 then 1 else 0 end from changed
+    `);
+    try {
+      await db.batch([lockCycleSchedule(projectId), complete, ...statements]);
+    } catch (err) {
+      if (hasPgCode(err, '22012') || hasPgCode(err, '40P01')) continue;
+      throw err;
+    }
+    if (stored.length) publishIssueEvents(stored);
+    return { ok: true, moved: stored.length, next };
   }
-  return { ok: true, moved, next };
+  return { ok: false, error: m.projects_schedule_conflict() };
 }
 
 /**
@@ -342,6 +404,7 @@ export async function completeEndedCycles(
   for (const cycle of ended) {
     const result = await completeCycle(actor, projectId, cycle.id, {
       completedAt: cycle.endsAt,
+      automatic: true,
       rollover,
     });
     if (!result.ok) console.error('[cycles] complete failed', cycle.id, result.error);

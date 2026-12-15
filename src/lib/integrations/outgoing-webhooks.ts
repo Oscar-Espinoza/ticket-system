@@ -317,10 +317,13 @@ const SWEEP_GIVE_UP_MS = 3 * 24 * 60 * MINUTE_MS;
  * were picked up. Never throws.
  */
 export async function sweepPendingEvents(
-  options: { limit?: number; now?: Date } = {},
+  options: { limit?: number; now?: Date; projectIds?: string[] } = {},
 ): Promise<number> {
   try {
     const now = (options.now ?? new Date()).getTime();
+    const pending = options.projectIds
+      ? inArray(activities.webhookPendingProjectId, options.projectIds)
+      : isNotNull(activities.webhookPendingProjectId);
     const cutoff = new Date(now - SWEEP_GRACE_MS);
     // Events stuck longer than the whole retry window are given up on, so a
     // poison row can't block the sweep forever.
@@ -328,7 +331,7 @@ export async function sweepPendingEvents(
       .update(activities)
       .set({ webhookPendingProjectId: null })
       .where(
-        and(isNotNull(activities.webhookPendingProjectId), lt(activities.createdAt, new Date(now - SWEEP_GIVE_UP_MS))),
+        and(pending, lt(activities.createdAt, new Date(now - SWEEP_GIVE_UP_MS))),
       );
     const rows = await db
       .select({
@@ -342,7 +345,7 @@ export async function sweepPendingEvents(
         createdAt: activities.createdAt,
       })
       .from(activities)
-      .where(and(isNotNull(activities.webhookPendingProjectId), lt(activities.createdAt, cutoff)))
+      .where(and(pending, lt(activities.createdAt, cutoff)))
       .orderBy(asc(activities.createdAt))
       .limit(options.limit ?? 200);
     if (rows.length === 0) return 0;

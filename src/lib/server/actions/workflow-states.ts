@@ -292,6 +292,7 @@ export async function deleteWorkflowState(input: {
       .set({
         stateId: replacement.id,
         ...transitionSet(state.type, replacement.type, now),
+        stateChangedAt: now,
         updatedAt: now,
       })
       .where(and(eq(tickets.projectId, input.projectId), eq(tickets.stateId, state.id))),

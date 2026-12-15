@@ -12,7 +12,7 @@ import { and, desc, eq, exists, gt, gte, isNotNull, isNull, lt, lte, or, sql, ty
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
-import { comments, cycles, epics, issueLabels, labels, projectMembers, projects, tickets, users, workflowStates, workspaces } from '@/db/schema';
+import { comments, cycles, epics, issueLabels, labels, projectMembers, projects, ticketKeyAliases, tickets, users, workflowStates, workspaces } from '@/db/schema';
 import { toDateString, weekRange } from '@/lib/dates';
 import {
   SLA_RISK_MS,
@@ -489,11 +489,17 @@ export async function searchIssues(
     .orderBy(desc(commentHits.rank))
     .limit(cap);
 
+  // Prefer the live key if its prefix has since been reused. Moved issues
+  // remain searchable under old keys, subject to the same scope as any hit.
+  const direct = and(sql`upper(${projects.ticketKey}) = ${key.prefix}`, eq(tickets.ticketNumber, key.number))!;
+  const alias = db.select({ id: ticketKeyAliases.ticketId }).from(ticketKeyAliases)
+    .where(eq(ticketKeyAliases.key, `${key.prefix}-${key.number}`));
   const keyMatch = db
     .select({ id: tickets.id })
     .from(tickets)
     .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .where(and(sql`upper(${projects.ticketKey}) = ${key.prefix}`, eq(tickets.ticketNumber, key.number), ...scope))
+    .where(and(or(direct, sql`${tickets.id} in (${alias})`), ...scope))
+    .orderBy(desc(direct))
     .limit(1);
   const [issueRows, commentRows, keyRows] = await readBatch([issueMatches, commentMatches, keyMatch]);
 
@@ -537,7 +543,8 @@ export async function searchIssues(
     .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
     .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
     .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    .where(inJsonList(tickets.id, [...merged.keys()]));
+    // The issue may have moved, been archived or gone to trash between reads.
+    .where(and(inJsonList(tickets.id, [...merged.keys()]), ...scope));
   return hydratedRows
     .map((row) => {
       const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);

@@ -68,9 +68,14 @@ export function handlesEvent(provider: InboundProvider, event: string): boolean 
   return event.startsWith('pullrequest:') || event === 'repo:push' || event.startsWith('repo:commit_status_');
 }
 
-const githubProjectColumns = { ...vcsProjectColumns, githubConnectedById: projects.githubConnectedById };
+const githubProjectColumns = {
+  ...vcsProjectColumns,
+  githubConnectedById: projects.githubConnectedById,
+  githubRepo: projects.githubRepo,
+  githubWebhookId: projects.githubWebhookId,
+};
 
-type Row = typeof vcsWebhookDeliveries.$inferSelect;
+type Row = typeof vcsWebhookDeliveries.$inferSelect & { restarted?: boolean };
 
 /** Run one delivery's handler. Throws when the work failed (the row is retried). */
 async function processRow(row: Row): Promise<void> {
@@ -82,8 +87,16 @@ async function processRow(row: Row): Promise<void> {
       .from(projects)
       .where(eq(projects.id, row.projectId))
       .limit(1);
-    if (!project) return; // disconnected / deleted since: nothing to do
-    await handler(project, row.payload as never);
+    if (!project) return;
+    // A queued delivery can outlive the connection it was verified against.
+    // The hook survives repo renames, the repo survives hook re-registration
+    // (and covers older queued payloads stored without a hook id).
+    const payload = row.payload as { _githubHookId?: string; repository?: { full_name?: string } };
+    const repo = payload.repository?.full_name;
+    const sameHook = project.githubWebhookId && project.githubWebhookId === payload._githubHookId;
+    if (repo && (!project.githubRepo || (!sameHook && project.githubRepo.toLowerCase() !== repo.toLowerCase()))) return;
+    const delivery = { id: row.id, retry: row.attempts > 1 || !!row.restarted };
+    await handler({ ...project, delivery }, row.payload as never);
     return;
   }
   if (!row.integrationId) return;
@@ -175,11 +188,12 @@ export async function recordInbound(delivery: InboundDelivery): Promise<Row[]> {
   const now = new Date();
   const given = delivery.deliveryId?.trim().slice(0, 200);
   const deliveryId = given || crypto.randomUUID();
-  return db
+  const ids = delivery.targets.map(() => crypto.randomUUID());
+  const rows = await db
     .insert(vcsWebhookDeliveries)
     .values(
-      delivery.targets.map((target) => ({
-        id: crypto.randomUUID(),
+      delivery.targets.map((target, i) => ({
+        id: ids[i],
         provider: delivery.provider,
         deliveryId,
         projectId: target.projectId,
@@ -204,6 +218,10 @@ export async function recordInbound(delivery: InboundDelivery): Promise<Row[]> {
       setWhere: gaveUpIdle(now),
     })
     .returning();
+  // A manual restart resets attempts to 1 but retains the original row id.
+  // Only this immediate runner needs the hint. Later claims increment attempts.
+  const fresh = new Set<string>(ids);
+  return rows.map((row) => ({ ...row, restarted: !fresh.has(row.id) }));
 }
 
 /**
@@ -264,7 +282,7 @@ export async function pruneInbound(now = new Date()): Promise<number> {
     isNotNull(vcsWebhookDeliveries.processedAt),
     lt(vcsWebhookDeliveries.processedAt, new Date(now.getTime() - KEEP_PROCESSED_MS)),
   );
-  const failed = and(gaveUp(), lt(vcsWebhookDeliveries.createdAt, new Date(now.getTime() - KEEP_FAILED_MS)));
+  const failed = and(gaveUpIdle(now), lt(vcsWebhookDeliveries.createdAt, new Date(now.getTime() - KEEP_FAILED_MS)));
   const removed = await db
     .delete(vcsWebhookDeliveries)
     .where(sql`(${processed}) or (${failed})`)

@@ -15,7 +15,7 @@ import { toast } from 'svelte-sonner';
 
 import { actionErrorText } from '@/lib/action-errors';
 import { useProjectData } from '@/lib/components/project/project-data.svelte';
-import type { CreateIssueInput, IssueField, IssuePatch, IssueRow } from '@/lib/issue-model';
+import type { CreateIssueInput, IssueField, IssuePatch, IssueRow, OrderShift } from '@/lib/issue-model';
 import type { ProjectData } from '@/lib/project-data-types';
 import type { OutboxActionName } from '@/lib/sync/actions';
 import {
@@ -125,7 +125,7 @@ export function patchChangesIssue(issue: IssueRow, patch: IssuePatch): boolean {
 
 type Op =
   | { type: 'add'; issue: IssueRow }
-  | { type: 'patch'; ids: string[]; patch: IssuePatch; data: PatchData }
+  | { type: 'patch'; ids: string[]; patch: IssuePatch; shifts?: OrderShift[]; data: PatchData }
   | { type: 'upsert'; issues: IssueRow[] };
 
 function reduce(issues: IssueRow[], op: Op): IssueRow[] {
@@ -134,7 +134,12 @@ function reduce(issues: IssueRow[], op: Op): IssueRow[] {
       return [op.issue, ...issues];
     case 'patch': {
       const ids = new Set(op.ids);
-      return issues.map((i) => (ids.has(i.id) ? applyIssuePatch(i, op.patch, op.data) : i));
+      const ranks = op.shifts && new Map(op.shifts.map((s) => [s.id, s.to]));
+      return issues.map((i) => {
+        if (ids.has(i.id)) return applyIssuePatch(i, op.patch, op.data);
+        const rank = ranks?.get(i.id);
+        return rank === undefined ? i : { ...i, sortOrder: rank };
+      });
     }
     case 'upsert': {
       const byId = new Map(op.issues.map((i) => [i.id, i]));
@@ -168,7 +173,7 @@ function withPending(
       // Placeholders belong to one project's lists; edits match by id.
       if (overlay.issue.projectId === data.project.id) next = reduce(next, { type: 'add', issue: overlay.issue });
     } else if (overlay.kind === 'patch') {
-      next = reduce(next, { type: 'patch', ids: overlay.ids, patch: overlay.patch, data });
+      next = reduce(next, { type: 'patch', ids: overlay.ids, patch: overlay.patch, shifts: overlay.shifts, data });
     } else {
       const ids = new Set(overlay.ids);
       next = next.map((i) => (ids.has(i.id) ? { ...i, ...overlay.fields } : i));
@@ -200,7 +205,7 @@ export interface IssueMutations {
   /** Server issues with optimistic changes applied, filtered by `include` (reactive getter). */
   readonly issues: IssueRow[];
   create: (input: CreateIssueInput, callbacks?: CreateCallbacks) => void;
-  update: (issue: IssueRow, patch: IssuePatch) => void;
+  update: (issue: IssueRow, patch: IssuePatch, shifts?: OrderShift[]) => void;
   /**
    * Save the collaborative editor's projection of its doc as the description
    * (marked 'collab', so later editors trust the doc over this snapshot).
@@ -373,9 +378,9 @@ export function useIssueMutations(
     targets.length === 1 ? patchLabel(patch, targets[0]) : m.issues_mut_on_issues({ what: describePatch(patch), count: targets.length });
 
   /** Send `patch` for one issue (callers have already checked it is worth sending). */
-  function sendPatch(issue: IssueRow, patch: IssuePatch, onSuccess?: () => void, source?: 'collab') {
+  function sendPatch(issue: IssueRow, patch: IssuePatch, onSuccess?: () => void, source?: 'collab', shifts?: OrderShift[]) {
     run(
-      { type: 'patch', ids: [issue.id], patch, data },
+      { type: 'patch', ids: [issue.id], patch, shifts, data },
       {
         projectId: issue.projectId,
         action: 'updateIssue',
@@ -383,9 +388,10 @@ export function useIssueMutations(
           projectId: issue.projectId,
           id: issue.id,
           patch,
+          ...(shifts?.length ? { shifts } : {}),
           ...(source ? { descriptionSource: source } : {}),
         },
-        overlay: { kind: 'patch', ids: [issue.id], patch },
+        overlay: { kind: 'patch', ids: [issue.id], patch, shifts },
         label: patchLabel(patch, issue),
       },
       onSuccess,
@@ -393,23 +399,24 @@ export function useIssueMutations(
   }
 
   /** Captures the undo of `patch` now; the returned function pushes it once the change landed. */
-  function undoRecorder(issue: IssueRow, patch: IssuePatch) {
+  function undoRecorder(issue: IssueRow, patch: IssuePatch, shifts?: OrderShift[]) {
     const inverse = inversePatch(issue, patch);
     return () => {
       const after = applyIssuePatch(issue, patch, data);
-      pushUndo(patchLabel(patch, issue), () => patchUntracked(after, inverse));
+      const reverse = shifts?.map(({ id, from, to }) => ({ id, from: to, to: from }));
+      pushUndo(patchLabel(patch, issue), () => patchUntracked(after, inverse, reverse));
     };
   }
 
   /** `update` without an undo entry — what undo itself runs. */
-  function patchUntracked(issue: IssueRow, patch: IssuePatch) {
-    if (isPendingIssue(issue) || !patchChangesIssue(issue, patch)) return;
-    sendPatch(issue, patch);
+  function patchUntracked(issue: IssueRow, patch: IssuePatch, shifts?: OrderShift[]) {
+    if (isPendingIssue(issue) || (!shifts?.length && !patchChangesIssue(issue, patch))) return;
+    sendPatch(issue, patch, undefined, undefined, shifts);
   }
 
-  function update(issue: IssueRow, patch: IssuePatch) {
-    if (isPendingIssue(issue) || !patchChangesIssue(issue, patch)) return;
-    sendPatch(issue, patch, undoRecorder(issue, patch));
+  function update(issue: IssueRow, patch: IssuePatch, shifts?: OrderShift[]) {
+    if (isPendingIssue(issue) || (!shifts?.length && !patchChangesIssue(issue, patch))) return;
+    sendPatch(issue, patch, undoRecorder(issue, patch, shifts), undefined, shifts);
   }
 
   function saveCollabDescription(issue: IssueRow, description: string | null) {

@@ -19,9 +19,11 @@ vi.mock('@/lib/server/mcp/tools/detail', async (orig) => {
 });
 
 import { db } from '@/lib/db';
-import { activities, apiKeys, comments, notifications, oauthAccessTokens, oauthClients, oauthConsents, projectMembers, projects, tickets, users, workflowStates, workspaceMembers, workspaces } from '@/db/schema';
+import { activities, apiKeys, comments, cycles, epics, labels, notifications, oauthAccessTokens, oauthClients, oauthConsents, projectMembers, projects, tickets, users, workflowStates, workspaceMembers, workspaces } from '@/db/schema';
 import { generateApiKey } from '@/lib/api-auth';
 import { createIssue } from '@/lib/issue-service';
+import * as issueService from '@/lib/issue-service';
+import * as subscriptions from '@/lib/subscriptions';
 import { handleMcpPost } from '@/lib/server/mcp/http';
 import { RESOURCE_MIME_TYPE } from '@/lib/server/mcp/ui';
 import { localDb, makeProject, makeUser } from './fixtures';
@@ -199,6 +201,146 @@ describe.skipIf(!localDb)('MCP tools over /mcp', () => {
     if (!other.ok) throw new Error(other.error);
     expect((await call(aliceToken, 'add_comment', { key: other.issue.key, body: 'Other issue', request_id: cmReq })).isError).toBe(true);
     expect(await db.select({ body: comments.body }).from(comments).where(eq(comments.id, cmReq))).toEqual([{ body: 'Text A' }]);
+  });
+
+  it('keeps a committed comment successful when auto-subscription fails', async () => {
+    const request_id = uid();
+    const outage = vi.spyOn(subscriptions, 'ensureSubscribed').mockRejectedValueOnce(new Error('subscription unavailable'));
+    try {
+      const result = await call(aliceToken, 'add_comment', { key: issueKey, body: 'Saved before outage', request_id });
+      expect(await db.select({ id: comments.id }).from(comments).where(eq(comments.id, request_id))).toHaveLength(1);
+      expect(result.isError, text(result)).toBeUndefined();
+      expect((await mcpAudit(project)).at(-1)).toMatchObject({ tool: 'add_comment', outcome: 'success' });
+    } finally { outage.mockRestore(); }
+  });
+
+  it('refuses a different issue title under an existing request_id', async () => {
+    const args = { project, title: 'Original', request_id: uid() };
+    expect((await call(aliceToken, 'create_issue', args)).isError).toBeUndefined();
+    const other = await call(aliceToken, 'create_issue', { ...args, title: 'Different issue' });
+    expect(other.isError, text(other)).toBe(true);
+    expect(text(other)).toContain('already in use');
+  });
+
+  it('retains legacy replay when there is no stored creation digest', async () => {
+    const args = { project, title: 'Before migration', request_id: uid() };
+    expect((await call(aliceToken, 'create_issue', args)).isError).toBeUndefined();
+    await db.update(tickets).set({ createRequestHash: null }).where(eq(tickets.id, args.request_id));
+    const result = await call(aliceToken, 'create_issue', { ...args, title: 'Different request' });
+    expect(result.structuredContent).toMatchObject({
+      issue: { title: args.title }, changes: ['already created'],
+    });
+  });
+
+  it('compares create retries with the original input even after an edit', async () => {
+    const args = { project, title: 'Before editing', priority: 'low', request_id: uid() };
+    const created = await call(aliceToken, 'create_issue', args);
+    const { key } = created.structuredContent!.issue as { key: string };
+    const edit = await call(aliceToken, 'update_issue', { key, title: 'Edited', priority: 'high' });
+    expect(edit.isError).toBeUndefined();
+    const replay = await call(aliceToken, 'create_issue', { ...args, request_id: args.request_id.toUpperCase() });
+    expect(replay.structuredContent).toMatchObject({ issue: { key, title: 'Edited', priority: 'high' }, changes: ['already created'] });
+    const conflict = await call(aliceToken, 'create_issue', { ...args, priority: 'high' });
+    expect(conflict.isError, text(conflict)).toBe(true);
+    expect(text(conflict)).toContain('already in use');
+  });
+
+  it('only accepts one of two concurrent creates with different inputs and the same request_id', async () => {
+    const request_id = uid();
+    const results = await Promise.all(['low', 'high'].map((priority) =>
+      call(aliceToken, 'create_issue', { project, title: 'Racing requests', request_id, priority }),
+    ));
+    expect(results.filter((r) => r.isError)).toHaveLength(1);
+    expect(text(results.find((r) => r.isError)!)).toContain('already in use');
+    expect((await mcpAudit(project)).filter((a) => a.issueId === request_id && a.outcome === 'success')).toHaveLength(1);
+  });
+
+  it('does not claim or audit a concurrent change on a no-op update', async () => {
+    const created = await createIssue({ userId: alice }, project, { title: 'Concurrent update' });
+    if (!created.ok) throw new Error(created.error);
+    const { id, key } = created.issue;
+    const update = issueService.updateIssueFields;
+    const concurrent = vi.spyOn(issueService, 'updateIssueFields').mockImplementationOnce(async (...args) => {
+      // Another caller saves the requested priority after MCP reads the issue.
+      await update({ userId: alice }, project, id, { priority: 'high' });
+      return update(...args);
+    });
+    try {
+      const result = await call(aliceToken, 'update_issue', { key, priority: 'high' });
+      expect(result.structuredContent?.changes).toEqual([]);
+      expect((await mcpAudit(project)).filter((a) => a.issueId === id)).toEqual([]);
+    } finally { concurrent.mockRestore(); }
+  });
+
+  it.each(['bad id', 'unknown version', 'modern mismatch'])('refuses a malformed RPC write (%s) before creating an issue', async (kind) => {
+    const request_id = uid();
+    const message = msg('tools/call', { name: 'create_issue', arguments: { project, title: kind, request_id } });
+    const headers: Record<string, string> = {};
+    if (kind === 'unknown version') headers['mcp-protocol-version'] = '2099-01-01';
+    if (kind === 'modern mismatch') Object.assign(headers, { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'get_issue' });
+    const response = await post(aliceToken, kind === 'bad id' ? { ...message, id: {} } : message, headers);
+    expect(await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.id, request_id))).toHaveLength(0);
+    expect(response.status).toBe(400);
+  });
+
+  it.each([
+    ['create_issue', { title: 'Ignored id', requestId: uid() }],
+    ['add_comment', { body: 'Unintended top-level comment', reply_to: '' }],
+    ['update_issue', { title: 'Partial write', dueDate: '2026-12-01' }],
+    ['list_issues', { updated_since: '2026-02-30' }],
+    ['list_issues', { updated_since: '123' }],
+    ['my_work', { cursor: 'bzox!' }],
+  ] as const)('rejects invalid %s arguments %j', async (name, args) => {
+    const target = name === 'my_work' ? {} : name === 'create_issue' || name === 'list_issues' ? { project } : { key: issueKey };
+    const result = await call(aliceToken, name, { ...target, ...args });
+    expect(result.isError, text(result).slice(0, 160)).toBe(true);
+  });
+
+  it.each(['epic', 'cycle', 'state', 'labels'])('requires an id when the %s field matches several names', async (field) => {
+    const now = new Date();
+    const pair = ['Release', 'RELEASE'].map((name) => ({ id: uid(), name, projectId: project, createdAt: now }));
+    if (field === 'epic') await db.insert(epics).values(pair.map((row) => ({ ...row, updatedAt: now })));
+    if (field === 'cycle') await db.insert(cycles).values(pair.map((row, i) => ({ ...row, number: i + 1, startsAt: now, endsAt: new Date(+now + 86400000) })));
+    if (field === 'state') await db.insert(workflowStates).values(pair.map((row, i) => ({ ...row, type: 'started' as const, color: '#abcdef', position: i + 10 })));
+    if (field === 'labels') await db.insert(labels).values(pair.map((row) => ({ ...row, color: '#abcdef' })));
+    const set = (value: string) => call(aliceToken, 'update_issue', { key: issueKey, [field]: field === 'labels' ? [value] : value });
+    const ambiguous = await set('release');
+    expect(ambiguous.isError, text(ambiguous).slice(0, 100)).toBe(true);
+    for (const { id } of pair) expect(text(ambiguous)).toContain(id);
+    const selected = { id: pair[1].id };
+    const byId = await set(selected.id);
+    expect(byId.structuredContent?.issue).toMatchObject({ [field]: field === 'labels' ? [selected] : selected });
+  });
+
+  it('keeps user names in resolution errors inert and bounded', async () => {
+    const member = await makeUser('unusual');
+    await db.update(users).set({ name: '# injected\n[link](https://example.org) ' + 'x'.repeat(10_000) }).where(eq(users.id, member));
+    await db.insert(projectMembers).values({ id: uid(), projectId: project, userId: member, role: 'member', createdAt: new Date() });
+    const invalid = await call(aliceToken, 'update_issue', { key: issueKey, assignee: 'not-a-member' });
+    expect(invalid.isError).toBe(true);
+    expect(text(invalid).length).toBeLessThan(2_000);
+    expect(text(invalid)).toContain('` # injected [link](https://example.org)');
+  });
+
+  it('paginates my_work without duplicate or missing issues when sort fields tie', async () => {
+    const owner = await makeUser('tied');
+    const projectId = await makeProject(owner, 'TIE');
+    const token = await oauthTokenFor(owner, ['read'], 'Claude', [CLAUDE_CB]);
+    const [state] = await db.select({ id: workflowStates.id }).from(workflowStates).where(and(eq(workflowStates.projectId, projectId), eq(workflowStates.type, 'unstarted')));
+    const now = new Date();
+    const ids = Array.from({ length: 12 }, uid);
+    await db.insert(tickets).values(ids.map((id, i) => ({
+      id, projectId, ticketNumber: i + 1, title: 'Tied', stateId: state.id, assigneeId: owner, creatorId: owner, createdAt: now, updatedAt: now,
+    })));
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < ids.length / 2; i++) {
+      const result = await call(token, 'my_work', { limit: 2, cursor: cursor ?? undefined });
+      seen.push(...(result.structuredContent!.issues as { id: string }[]).map((issue) => issue.id));
+      cursor = result.structuredContent!.nextCursor as string | null;
+    }
+    expect(cursor).toBeNull();
+    expect(seen.sort()).toEqual(ids.sort());
   });
 
   it('enforces guest role, read-only scope, JSON-RPC batch refusal, and per-connection rate limit', async () => {

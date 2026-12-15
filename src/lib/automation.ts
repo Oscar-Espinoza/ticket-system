@@ -11,6 +11,7 @@
 import { and, asc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
+import { ticketVersion } from '@/lib/tickets';
 import { projects, tickets, workflowStates } from '@/db/schema';
 import { ensureUpcomingCycles, completeEndedCycles } from '@/lib/cycles';
 import { SYSTEM_ACTOR, archive, bulkUpdate, purge, BULK_MAX } from '@/lib/issue-service';
@@ -63,7 +64,7 @@ const monthsAgo = (months: number) => sql`now() - make_interval(months => ${mont
 
 async function autoArchive(projectId: string, months: number) {
   const rows = await db
-    .select({ id: tickets.id })
+    .select({ id: tickets.id, version: ticketVersion })
     .from(tickets)
     .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
     .where(
@@ -78,8 +79,8 @@ async function autoArchive(projectId: string, months: number) {
     .orderBy(asc(tickets.updatedAt))
     .limit(ARCHIVE_LIMIT);
   // Sequential: each archive is one batch; this runs after the response anyway.
-  for (const { id } of rows) {
-    const result = await archive(SYSTEM_ACTOR, projectId, id);
+  for (const { id, version } of rows) {
+    const result = await archive(SYSTEM_ACTOR, projectId, id, version);
     if (!result.ok) console.error('[automation] archive failed', id, result.error);
   }
 }
@@ -89,7 +90,7 @@ async function autoClose(projectId: string, months: number) {
   if (!target) return;
 
   const rows = await db
-    .select({ id: tickets.id })
+    .select({ id: tickets.id, version: ticketVersion })
     .from(tickets)
     .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
     .where(
@@ -113,6 +114,7 @@ async function autoClose(projectId: string, months: number) {
     rows.map((r) => r.id),
     { stateId: target.id },
     {
+      expectedVersions: new Map(rows.map((r) => [r.id, r.version])),
       extraEvents: (changed) =>
         changed.map((issue) => ({
           projectId,
@@ -128,7 +130,7 @@ async function autoClose(projectId: string, months: number) {
 
 async function purgeTrash(projectId: string) {
   const rows = await db
-    .select({ id: tickets.id })
+    .select({ id: tickets.id, version: ticketVersion })
     .from(tickets)
     .where(
       and(
@@ -138,8 +140,8 @@ async function purgeTrash(projectId: string) {
     )
     .orderBy(asc(tickets.deletedAt))
     .limit(PURGE_LIMIT);
-  for (const { id } of rows) {
-    const result = await purge(SYSTEM_ACTOR, projectId, id);
+  for (const { id, version } of rows) {
+    const result = await purge(SYSTEM_ACTOR, projectId, id, version);
     if (!result.ok) console.error('[automation] purge failed', id, result.error);
   }
 }

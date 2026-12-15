@@ -14,13 +14,14 @@
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
-import { githubPullRequests, tickets } from '@/db/schema';
+import { hasPgCode } from '@/lib/db-errors';
+import { activities, githubPullRequests, tickets } from '@/db/schema';
 import { projectStatesQuery } from '@/lib/workflow-server';
-import { PR_EVENT } from '@/lib/event-names';
+import { ISSUE_EVENT, PR_EVENT } from '@/lib/event-names';
 import { insertEventIf, publishWrittenEvents, toStored, type IssueEventInput } from '@/lib/events';
 import { SYSTEM_ACTOR, updateIssueFields } from '@/lib/issue-service';
 import type { IssueRow, WorkflowState } from '@/lib/issue-model';
-import { queryIssues } from '@/lib/tickets';
+import { issueQueries, queryIssues, toIssueRow } from '@/lib/tickets';
 import {
   defaultPrMergeState,
   defaultPrOpenState,
@@ -48,6 +49,7 @@ export interface VcsPullRequest {
   state: 'open' | 'closed' | 'merged';
   draft: boolean;
   branch: string | null;
+  headSha?: string;
   /** null = unknown in this delivery (keeps the stored author). */
   author: string | null;
   mergedAt: Date | null;
@@ -63,6 +65,8 @@ export interface VcsPullRequest {
    * Only such a delivery replaces a closed link carrying the same timestamp.
    */
   reopened?: boolean;
+  /** New commits restart known checks only when this snapshot advances. */
+  resetChecks?: boolean;
 }
 
 /** A provider timestamp from a payload; null when missing or unparseable. */
@@ -80,28 +84,57 @@ export function providerTime(value: string | null | undefined): Date | null {
  */
 export type PrTrigger = 'opened' | 'updated' | 'closed';
 
+type MoveCandidate = IssueRow & { version: string };
+
 /** Non-deleted issues of the project by number and/or stored branch name. */
-async function findIssues(projectId: string, numbers: number[], branch: string | null): Promise<IssueRow[]> {
+async function findIssues(projectId: string, numbers: number[], branch: string | null): Promise<MoveCandidate[]> {
   const match: SQL[] = [];
   if (numbers.length) match.push(inArray(tickets.ticketNumber, numbers));
   if (branch) match.push(eq(tickets.githubBranch, branch));
   if (!match.length) return [];
-  return queryIssues(and(eq(tickets.projectId, projectId), isNull(tickets.deletedAt), or(...match)));
+  // Take the version with the state used by shouldAdvance. Labels aren't
+  // needed here, so only run the row query.
+  const [rows] = issueQueries(and(eq(tickets.projectId, projectId), isNull(tickets.deletedAt), or(...match)));
+  return (await rows).map((row) => ({ ...toIssueRow(row), version: row.version }));
 }
 
 async function moveIssues(
   project: VcsProject,
-  issues: IssueRow[],
+  issues: MoveCandidate[],
   target: WorkflowState | null,
   states: WorkflowState[],
   opts: {
+    /** On edits, only tickets first linked by this delivery may advance. */
+    newLinks?: Set<string>;
     eventData?: (issue: IssueRow) => Record<string, unknown> | undefined;
     /** Events about the move, committed with it (e.g. github.commit_closed). */
     extraEvents?: (issue: IssueRow) => IssueEventInput[];
   } = {},
 ) {
-  if (!target) return;
+  if (!target || !issues.length) return;
+  // A runner can stop after linking, or after moving only some issues.
+  // Recover exactly this delivery's progress from the activities committed
+  // with each step. Replaying a completed move could undo a manual reopen.
+  const delivery = project.delivery;
+  const moved = new Set<string>();
+  if (delivery?.retry) {
+    const progress = await db
+      .select({ id: activities.ticketId, type: activities.type })
+      .from(activities)
+      .where(and(
+        eq(activities.projectId, project.id),
+        inArray(activities.ticketId, issues.map((issue) => issue.id)),
+        inArray(activities.type, [PR_EVENT.prLinked, ISSUE_EVENT.updated]),
+        sql`${activities.data}->>'vcsDeliveryId' = ${delivery.id}`,
+      ));
+    for (const row of progress) {
+      if (!row.id) continue;
+      if (row.type === ISSUE_EVENT.updated) moved.add(row.id);
+      else opts.newLinks?.add(row.id);
+    }
+  }
   for (const issue of issues) {
+    if (moved.has(issue.id) || (opts.newLinks && !opts.newLinks.has(issue.id))) continue;
     if (!shouldAdvance(issue.state, target, states)) continue;
     const extra = opts.extraEvents;
     const result = await updateIssueFields(
@@ -110,11 +143,18 @@ async function moveIssues(
       issue.id,
       { stateId: target.id },
       {
-        eventData: opts.eventData?.(issue),
+        expectedVersions: new Map([[issue.id, issue.version]]),
+        eventData: { ...opts.eventData?.(issue), vcsDeliveryId: delivery?.id },
         ...(extra ? { extraEvents: () => extra(issue) } : {}),
       },
     );
-    if (!result.ok) console.error(`[vcs] could not move ${issue.key}: ${result.error}`);
+    if (!result.ok) {
+      // A concurrent write invalidated the plan. A queued webhook must
+      // re-evaluate the current PR and issue instead of marking it done.
+      const message = `[vcs] could not move ${issue.key}: ${result.error}`;
+      if (delivery) throw new Error(message);
+      console.error(message);
+    }
   }
 }
 
@@ -126,6 +166,17 @@ const samePullRequest = (projectId: string, provider: VcsProvider, repo: string)
   );
 
 export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, trigger: PrTrigger) {
+  // A concurrent delivery may add links between planning and taking the PR
+  // lock. Rebuild the plan once, then let the inbound queue retry contention.
+  try {
+    await applyPullRequest(project, pr, trigger);
+  } catch (err) {
+    if (!hasPgCode(err, '22012')) throw err;
+    await applyPullRequest(project, pr, trigger);
+  }
+}
+
+async function applyPullRequest(project: VcsProject, pr: VcsPullRequest, trigger: PrTrigger) {
   const { auto, linkOnly } = classifyPullRequest(
     { branch: pr.branch, title: pr.title, body: pr.body },
     project.ticketKey,
@@ -169,6 +220,23 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
   const lock = db.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`pr:${project.id}:${pr.provider}:${pr.repo.toLowerCase()}:${pr.number}`}, 0))`,
   );
+  // Match the issue service's batch guard (22012 rolls back the plan).
+  // Include deleted links in knownIds too, as the lookup did. Hold the
+  // actual targets through commit so a project move can't strand their
+  // links and activity in the source project.
+  const linkedIds = linked.map((issue) => issue.id);
+  const knownIds = [...referenced.map((issue) => issue.id), ...missing];
+  const guard = db.execute(sql`
+    select 1 / (case when exists (
+      select 1 from ${githubPullRequests} where ${thisPr}
+      and not ${inArray(githubPullRequests.ticketId, knownIds)}
+    ) or (select count(*) from (
+      select ${tickets.id} from ${tickets}
+      where ${inArray(tickets.id, linkedIds)} and ${tickets.projectId} = ${project.id}
+        and ${tickets.deletedAt} is null
+      order by ${tickets.id} for share
+    ) held) <> ${linkedIds.length} then 0 else 1 end)
+  `);
   const title = pr.title.slice(0, 500);
   // Deliveries are retried (vcs/inbound.ts), so an older snapshot can arrive
   // after a newer one. A link moves only forward: never away from `merged`
@@ -187,6 +255,18 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
     or (${githubPullRequests.state} = 'closed' and ${pr.state}::text = 'open' and not ${!!pr.reopened}::boolean
         and ${githubPullRequests.providerUpdatedAt} = ${providerAt}::timestamp)
   )`;
+  // A PR has one snapshot across all its links. Even an issue mentioned
+  // only in the old payload must not acquire a stale link or activity.
+  const fresh = sql`not exists (select 1 from ${githubPullRequests} where ${thisPr} and ${stale})`;
+  // A payload may be the first one we see for a new commit even when
+  // it is an edit. If either SHA is missing, fall back to synchronize time.
+  const newHead = sql`case
+    when ${pr.headSha ?? null}::text is not null and ${githubPullRequests.headSha} is not null
+      then ${githubPullRequests.headSha} <> ${pr.headSha ?? null}::text
+    else ${!!pr.resetChecks}::boolean and (
+      ${providerAt}::timestamp is null or ${githubPullRequests.providerUpdatedAt} is null
+      or ${githubPullRequests.providerUpdatedAt} < ${providerAt}::timestamp)
+    end`;
   const update = db
     .update(githubPullRequests)
     .set({
@@ -196,6 +276,11 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
       state: pr.state,
       draft: pr.draft,
       branch: pr.branch,
+      headSha: pr.headSha,
+      checksState: pr.headSha || pr.resetChecks
+        ? sql`case when ${githubPullRequests.checksState} is not null and (${newHead})
+            then 'pending' else ${githubPullRequests.checksState} end`
+        : undefined,
       authorLogin: sql`coalesce(${pr.author}, ${githubPullRequests.authorLogin})`,
       reviewDecision: sql`coalesce(${pr.reviewDecision ?? null}, ${githubPullRequests.reviewDecision})`,
       // A merged link keeps its first merge time (Bitbucket sends none of its own).
@@ -204,18 +289,18 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
       providerUpdatedAt: sql`coalesce(${providerAt}::timestamp, ${githubPullRequests.providerUpdatedAt})`,
       updatedAt: now,
     })
-    .where(and(thisPr, inArray(githubPullRequests.ticketId, linked.map((issue) => issue.id)), sql`not ${stale}`))
+    .where(and(thisPr, inArray(githubPullRequests.ticketId, linkedIds), fresh))
     .returning({ ticketId: githubPullRequests.ticketId });
   const inserts = linked.map(
     (issue) => db.execute(sql`
       insert into ${githubPullRequests}
-        (id, project_id, ticket_id, provider, repo, number, title, url, state, draft, branch,
+        (id, project_id, ticket_id, provider, repo, number, title, url, state, draft, branch, head_sha,
          author_login, review_decision, merged_at, provider_updated_at, created_at, updated_at)
       select ${crypto.randomUUID()}, ${project.id}, ${issue.id}, ${pr.provider}, ${pr.repo}, ${pr.number}::int,
-        ${title}, ${pr.url}, ${pr.state}, ${pr.draft}::boolean, ${pr.branch}, ${pr.author},
+        ${title}, ${pr.url}, ${pr.state}, ${pr.draft}::boolean, ${pr.branch}, ${pr.headSha ?? null}, ${pr.author},
         ${pr.reviewDecision ?? null}, ${mergedAt}::timestamp, ${providerAt}::timestamp,
         ${now.toISOString()}::timestamp, ${now.toISOString()}::timestamp
-      where not ${linkOf(issue.id)}
+      where ${fresh} and not ${linkOf(issue.id)}
       on conflict do nothing
       returning ticket_id
     `),
@@ -234,40 +319,41 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
       pullRequest: base,
     };
     planned.push({
-      event: { ...common, type: PR_EVENT.prLinked, data: { ...about, summary: `linked ${label}` } },
+      event: {
+        ...common, type: PR_EVENT.prLinked,
+        data: { ...about, summary: `linked ${label}`, vcsDeliveryId: project.delivery?.id },
+      },
       when: sql`not ${linkOf(issue.id)}`,
     });
     if (pr.state === 'merged') {
       planned.push({
         event: { ...common, type: PR_EVENT.prMerged, data: { ...about, summary: `merged ${label}` } },
-        when: sql`not ${linkOf(issue.id, eq(githubPullRequests.state, 'merged'))} and not ${linkOf(issue.id, stale)}`,
+        when: sql`not ${linkOf(issue.id, eq(githubPullRequests.state, 'merged'))}`,
       });
     } else if (pr.state === 'closed') {
       planned.push({
         event: { ...common, type: PR_EVENT.prClosed, data: { ...about, summary: `closed ${label} without merging` } },
-        when: sql`not ${linkOf(issue.id, eq(githubPullRequests.state, 'closed'))} and not ${linkOf(issue.id, stale)}`,
+        when: sql`not ${linkOf(issue.id, eq(githubPullRequests.state, 'closed'))}`,
       });
     }
   }
   const stored = toStored(planned.map((p) => p.event));
   const results = await db.batch([
     lock,
-    ...stored.map((event, i) => insertEventIf(event, planned[i].when)),
+    guard,
+    ...stored.map((event, i) => insertEventIf(event, sql`${fresh} and ${planned[i].when}`)),
     update,
     ...inserts,
   ]);
   // The links THIS delivery wrote (updated or created). Both drivers return
   // each statement's result: rows for a builder's returning(), { rows } for a
   // raw statement (db.ts).
-  const updatedRows = results[1 + stored.length] as { ticketId: string }[];
-  const insertedRows = results.slice(2 + stored.length) as unknown as { rows: { ticket_id: string }[] }[];
-  const wroteLink = new Set([
-    ...updatedRows.map((row) => row.ticketId),
-    ...insertedRows.flatMap((result) => result.rows.map((row) => row.ticket_id)),
-  ]);
+  const updatedRows = results[2 + stored.length] as { ticketId: string }[];
+  const insertedRows = results.slice(3 + stored.length) as unknown as { rows: { ticket_id: string }[] }[];
+  const linkedNow = new Set(insertedRows.flatMap((result) => result.rows.map((row) => row.ticket_id)));
+  const wroteLink = new Set([...updatedRows.map((row) => row.ticketId), ...linkedNow]);
   const written = await publishWrittenEvents(stored);
   const wrote = (type: string) => new Set(written.filter((e) => e.type === type).map((e) => e.ticketId));
-  const linkedNow = wrote(PR_EVENT.prLinked);
   const mergedNow = wrote(PR_EVENT.prMerged);
 
   // Only issues whose link THIS delivery wrote: a stale snapshot (not applied
@@ -292,9 +378,8 @@ export async function syncPullRequest(project: VcsProject, pr: VcsPullRequest, t
   } else if (pr.state === 'open' && !pr.draft) {
     // Edits / pushes only move issues this delivery linked for the first time —
     // otherwise every push would undo a manual move back to In Progress.
-    const candidates = trigger === 'opened' ? autoIssues : autoIssues.filter((issue) => linkedNow.has(issue.id));
     const target = resolveAutomationState(project.prOpenStateId, states, defaultPrOpenState);
-    await moveIssues(project, candidates, target, states);
+    await moveIssues(project, autoIssues, target, states, { newLinks: trigger === 'opened' ? undefined : linkedNow });
   }
 }
 
@@ -367,6 +452,7 @@ export async function updatePullRequestStatus(
     numbers?: number[];
     branches?: string[];
     openOnly?: boolean;
+    headSha?: string;
   },
   set: { reviewDecision?: ReviewDecision | null; checksState?: ChecksState | null },
 ): Promise<void> {
@@ -382,6 +468,7 @@ export async function updatePullRequestStatus(
         samePullRequest(projectId, match.provider, match.repo),
         or(...which),
         match.openOnly ? eq(githubPullRequests.state, 'open') : undefined,
+        match.headSha ? or(isNull(githubPullRequests.headSha), eq(githubPullRequests.headSha, match.headSha)) : undefined,
       ),
     );
 }

@@ -204,5 +204,6 @@ export function decodeOffset(cursor: string | null | undefined): number | null {
   if (!cursor) return 0;
   const raw = Buffer.from(cursor, 'base64url').toString();
   const match = /^o:(\d{1,7})$/.exec(raw);
-  return match ? Number(match[1]) : null;
+  // Node's decoder silently ignores non-base64 characters and stray padding.
+  return match && encodeOffset(Number(match[1])) === cursor ? Number(match[1]) : null;
 }

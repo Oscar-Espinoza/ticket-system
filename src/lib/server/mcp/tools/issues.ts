@@ -107,7 +107,10 @@ export const listIssuesTool = defineTool({
         'Follow-up date: "overdue" (before today, open issues), "today", "week", "next-week", "none", or YYYY-MM-DD with an optional <, <=, >, >= (e.g. "<=2026-12-01").',
       ),
     label: z.string().max(100).optional().describe('Label name or id.'),
-    updated_since: z.string().max(40).optional().describe('ISO 8601 date or date-time.'),
+    updated_since: z
+      .union([z.iso.date(), z.iso.datetime({ offset: true, local: true }).max(40)])
+      .optional()
+      .describe('ISO 8601 date or date-time.'),
     include_archived: z.boolean().optional(),
     group_by: z.enum(['state']).optional().describe('Group rows by workflow state.'),
     limit: limitArg(LIST_MAX),
@@ -213,7 +216,9 @@ export const myWorkTool = defineTool({
             openStateType(),
           ),
           {
-            orderBy: [asc(priorityRank), sql`${tickets.dueDate} asc nulls last`, desc(tickets.updatedAt)],
+            // A bulk update gives many issues the same timestamp. Break ties
+            // consistently so successive offsets don't repeat or skip rows.
+            orderBy: [asc(priorityRank), sql`${tickets.dueDate} asc nulls last`, desc(tickets.updatedAt), asc(tickets.id)],
             limit: pageSize + 1,
             offset,
           },

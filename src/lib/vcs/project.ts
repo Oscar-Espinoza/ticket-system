@@ -9,6 +9,8 @@ export interface VcsProject {
   ticketKey: string;
   prOpenStateId: string | null;
   prMergeStateId: string | null;
+  /** A stored delivery keeps the same row id across retries. */
+  delivery?: { id: string; retry: boolean };
 }
 
 /** Select these from `projects` to get a `VcsProject`. */

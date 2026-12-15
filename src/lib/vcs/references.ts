@@ -21,14 +21,17 @@ function escapeRegExp(text: string) {
 }
 
 function keyToken(ticketKey: string) {
-  return String.raw`${escapeRegExp(ticketKey)}-\d+`;
+  return String.raw`${escapeRegExp(ticketKey)}-\d+(?![A-Za-z0-9])`;
 }
 
 /** Every `<KEY>-<n>` in `text`, case-insensitive (branch names are lowercase). */
 export function findIssueNumbers(text: string | null | undefined, ticketKey: string): number[] {
   if (!text) return [];
   const re = new RegExp(String.raw`(?<![A-Za-z0-9])${escapeRegExp(ticketKey)}-(\d+)(?![A-Za-z0-9])`, 'gi');
-  return [...new Set([...text.matchAll(re)].map((m) => Number(m[1])))];
+  // ticket_number is a Postgres integer. A stray oversized reference must
+  // not make the entire lookup fail, losing the valid references beside it.
+  const numbers = [...text.matchAll(re)].map((m) => Number(m[1]));
+  return [...new Set(numbers.filter((n) => n > 0 && n <= 2_147_483_647))];
 }
 
 function numbersAfter(words: string, text: string, ticketKey: string): Set<number> {

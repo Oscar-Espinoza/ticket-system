@@ -61,7 +61,11 @@ assistant or the view picks): a retry with the same one returns the issue or
 comment already created instead of a second copy, and only the call that
 created it is audited (also when two calls with the same id race: the service
 reports which one replayed). An id used by another user, or for another
-issue, is refused ("already in use"). The comment view sends one per draft, so
+issue, is refused ("already in use"). For new issues the server compares the
+normalized create fields with a digest stored at creation, so editing the
+issue doesn't invalidate a retry. Issues created before migration 0017 have
+no digest and retain the previous creator-and-project replay check.
+The comment view sends one per draft, so
 resending a draft after a timeout is safe. If the audit row can't be written after a successful change, the change
 stands and the failure is logged (an error would make the assistant retry and
 duplicate it).

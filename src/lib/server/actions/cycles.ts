@@ -3,13 +3,14 @@
 // so ids from another project match nothing.
 
 import { m } from '@/lib/i18n';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
+import { hasPgCode } from '@/lib/db-errors';
 import { cycles, projects } from '@/db/schema';
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { isDateString } from '@/lib/dates';
-import { completeCycle, findOverlappingCycle, getCycle, insertCycles } from '@/lib/cycles';
+import { assertCycleDates, completeCycle, findOverlappingCycle, getCycle, insertCycles, lockCycleSchedule } from '@/lib/cycles';
 import { DAY_MS, cycleName, fromDateInput } from '@/lib/cycle-utils';
 import {
   fail,
@@ -125,14 +126,32 @@ export async function updateCycle(
     if (overlap) return overlap;
   }
 
-  await db
+  const write = db
     .update(cycles)
     .set({
       name: valid.name,
       description: valid.description,
       ...(datesChanged ? { startsAt: valid.startsAt, endsAt: valid.endsAt } : {}),
     })
-    .where(and(eq(cycles.id, cycle.id), eq(cycles.projectId, input.projectId)));
+    .where(and(
+      eq(cycles.id, cycle.id), eq(cycles.projectId, input.projectId),
+      datesChanged ? isNull(cycles.completedAt) : undefined,
+    ))
+    .returning({ id: cycles.id });
+  if (datesChanged) {
+    try {
+      const [, updated] = await db.batch([
+        lockCycleSchedule(input.projectId), write, assertCycleDates(input.projectId, [cycle.id]),
+      ]);
+      if (!updated.length) return fail(m.projects_err_cycle_completed_dates(), 'startDate');
+    } catch (err) {
+      if (!hasPgCode(err, '22012')) throw err;
+      return (await overlapError(input.projectId, valid.startsAt, valid.endsAt, cycle.id))
+        ?? fail(m.projects_schedule_conflict(), 'startDate');
+    }
+  } else if (!(await write).length) {
+    return fail(m.projects_err_cycle_not_found());
+  }
   refreshesData();
   return { ok: true, cycleId: cycle.id };
 }
