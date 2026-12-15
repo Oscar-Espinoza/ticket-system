@@ -77,7 +77,8 @@
   <div class="flex flex-col gap-3">
     {#if unavailable}
       <p role="status" class="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-        {m.auth_docs_unavailable()}
+        {m.common_doc_retry()}
+        <button class="ml-1 underline" onclick={() => location.reload()}>{m.common_retry()}</button>
       </p>
     {/if}
     {#if doc.content}

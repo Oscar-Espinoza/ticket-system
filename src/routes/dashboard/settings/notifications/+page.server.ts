@@ -2,6 +2,7 @@
 
 import { getNotificationSettings } from '@/lib/account-settings-read';
 import { isDigestFrequency } from '@/lib/notifications/types';
+import { emailConfigured } from '@/lib/email';
 import { pushConfigured, vapidPublicKey } from '@/lib/push';
 import { requireUser } from '@/lib/session';
 import type { PageServerLoad } from './$types';
@@ -15,6 +16,7 @@ export const load: PageServerLoad = async () => {
   const digest = profile?.digest;
 
   return {
+    mailAvailable: emailConfigured(),
     email: user.email,
     emailEnabled: profile?.emailNotifications ?? true,
     digest: isDigestFrequency(digest) ? digest : ('off' as const),

@@ -24,10 +24,12 @@
     hook,
     onClose,
     onWebhookChange,
+    onTest,
   }: {
     projectId: string;
     hook: WebhookView;
     onClose: () => void;
+    onTest: (hook: WebhookView) => Promise<void>;
     onWebhookChange: (hook: WebhookView) => void;
   } = $props();
 
@@ -35,7 +37,7 @@
   let open = $state<string | null>(null);
   let sending = $state<string | null>(null);
 
-    const DATE_TIME_FULL: Intl.DateTimeFormatOptions = {
+  const DATE_TIME_FULL: Intl.DateTimeFormatOptions = {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -59,20 +61,37 @@
   }
 
   // Loaded on open (a read action called from an effect).
+  let testing = $state(false);
+  async function test() {
+    if (testing) return;
+    testing = true;
+    try {
+      await onTest(hook);
+      refresh++;
+    } finally {
+      testing = false;
+    }
+  }
+
+  let failure = $state<string>();
+  let refresh = $state(0);
   const hookId = $derived(hook.id);
   $effect(() => {
+    void refresh;
     let live = true;
+    failure = undefined;
+    deliveries = null;
     listWebhookDeliveries({ projectId, webhookId: hookId }).then(
       (result) => {
-        if (!live || !result) return;
+        if (!live) return;
+        if (!result) { failure = m.common_error_generic(); return; }
         if (result.ok) deliveries = result.deliveries;
         else {
-          toast.error(result.error);
-          deliveries = [];
+          failure = result.error;
         }
       },
       () => {
-        if (live) deliveries = [];
+        if (live) failure = m.common_error_generic();
       },
     );
     return () => {
@@ -82,9 +101,9 @@
 
   async function resend(delivery: WebhookDeliveryView) {
     sending = delivery.id;
-    const result = await redeliverWebhookDelivery({ projectId, webhookId: hook.id, deliveryId: delivery.id });
+    const result = await redeliverWebhookDelivery({ projectId, webhookId: hook.id, deliveryId: delivery.id }).catch(() => null);
     sending = null;
-    if (!result) return;
+    if (!result) { toast.error(m.common_error_generic()); return; }
     if (!result.ok) {
       toast.error(result.error);
       return;
@@ -107,7 +126,10 @@
       <DialogDescription class="truncate font-mono text-xs" title={hook.url}>{hook.url}</DialogDescription>
     </DialogHeader>
 
-    {#if deliveries === null}
+    {#if failure}
+      <p role="alert" class="text-sm text-destructive">{failure}</p>
+      <Button variant="outline" onclick={() => refresh++}>{m.common_retry()}</Button>
+    {:else if deliveries === null}
       <div class="flex flex-col gap-2 py-2" aria-busy="true">
         {#each { length: 4 }, i (i)}
           <Skeleton />
@@ -120,6 +142,12 @@
         description={m.settings_wh_no_deliveries_hint()}
       >
         {#snippet icon()}<HistoryIcon />{/snippet}
+        {#snippet action()}
+          <Button variant="outline" disabled={testing} onclick={test}>
+            {#if testing}<LoaderCircleIcon class="animate-spin" />{/if}
+            {m.settings_wh_send_test()}
+          </Button>
+        {/snippet}
       </EmptyState>
     {:else}
       <ul class="-mx-1 max-h-[60vh] divide-y divide-border overflow-y-auto">

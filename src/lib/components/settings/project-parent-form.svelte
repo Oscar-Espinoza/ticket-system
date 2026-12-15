@@ -68,6 +68,10 @@
   </Field>
   {#if !disabled}
     <div>
+      {#if value === (parentId ?? NO_PARENT)}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
+      {#if form.networkError || form.state.errors?.server}
+        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
+      {/if}
       <Button
         type="submit"
         variant="outline"

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -53,6 +54,9 @@
       aria-describedby={error ? 'project-key-error' : undefined}
     />
   </Field>
+  {#if !isOwner}
+    <Next href="/dashboard/projects/{projectId}/settings/members#roster" label={m.common_find_owner()} />
+  {/if}
   {#if isOwner && changed}
     <p class="flex items-start gap-2 text-sm text-muted-foreground">
       <TriangleAlertIcon aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-amber-500" />
@@ -63,6 +67,10 @@
   {/if}
   {#if isOwner}
     <div>
+      {#if !changed}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
+      {#if form.networkError || form.state.errors?.server}
+        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
+      {/if}
       <Button type="submit" variant="outline" disabled={form.pending || !changed}>
         {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
         {m.settings_project_change_key()}

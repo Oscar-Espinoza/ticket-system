@@ -6,6 +6,7 @@
   state (`compact`, no dismiss).
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
   import XIcon from '@lucide/svelte/icons/x';
 
@@ -74,6 +75,7 @@
         </ul>
       </div>
       <p class="text-muted-foreground">{m.auth_claim_also_emailed()}</p>
+      <Next href="/dashboard/settings/security" label={m.settings_page_security()} />
     </div>
     {#if dismissible}
       <Button

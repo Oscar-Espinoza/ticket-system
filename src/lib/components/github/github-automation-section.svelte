@@ -50,13 +50,17 @@
         merge = previous.merge;
         toast.error(result.error);
       }
+    } catch {
+      open = previous.open;
+      merge = previous.merge;
+      toast.error(m.common_error_generic());
     } finally {
       pending = false;
     }
   }
 </script>
 
-<section class="flex flex-col gap-5" aria-labelledby="github-automation">
+<section class="flex flex-col gap-5" aria-label={m.settings_github_automation_title()}>
   <SectionHeading
     title={m.settings_github_automation_title()}
     description={m.settings_github_automation_desc({ example })}

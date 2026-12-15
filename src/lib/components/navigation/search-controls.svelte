@@ -55,6 +55,13 @@
     ...projects.map((project) => ({ value: project.id, label: project.name })),
   ]);
 
+  export function searchAgain(includeArchive: boolean) {
+    debounce.cancel();
+    if (!includeArchive) text = '';
+    inputRef?.focus();
+    void navigate({ archived: includeArchive });
+  }
+
   async function navigate(next: { q?: string; project?: string | null; archived?: boolean }) {
     const params = new URLSearchParams();
     const q = (next.q ?? text).trim();

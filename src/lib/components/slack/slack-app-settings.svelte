@@ -33,20 +33,28 @@
     notice: { tone: 'success' | 'error'; text: string } | null;
   } = $props();
 
+  function showSetup() {
+    const guide = document.querySelector<HTMLDetailsElement>('#slack-setup');
+    if (!guide) return;
+    guide.open = true;
+    guide.querySelector('summary')?.focus();
+    guide.scrollIntoView({ block: 'start' });
+  }
+
   const linked = $derived(workspaces.filter((w) => w.link));
 </script>
 
-<!-- Full-page navigation (the OAuth routes redirect to Slack); disabled until configured. -->
+<!-- Full-page navigation (the OAuth routes redirect to Slack); show the setup guide until configured. -->
 {#snippet linkButton(href: string, enabled: boolean, variant: 'outline' | undefined, children: Snippet)}
   {#if !enabled}
-    <Button size="sm" {variant} disabled>{@render children()}</Button>
+    <Button size="sm" {variant} onclick={showSetup}>{m.common_open_setup()}</Button>
   {:else}
     <Button {href} size="sm" {variant} data-sveltekit-reload>{@render children()}</Button>
   {/if}
 {/snippet}
 
 {#snippet sectionHeader(title: string, description: string, action?: Snippet)}
-  <div class="flex items-end justify-between gap-4">
+  <div class="flex flex-wrap items-end justify-between gap-4 sm:flex-nowrap">
     <div>
       <h2 class="text-base font-medium">{title}</h2>
       <p class="mt-1 text-sm text-muted-foreground">{description}</p>
@@ -88,7 +96,10 @@
   {/if}
 
   {#if !configured}
-    <SlackSetupGuide {urls} {manifest} open />
+    <div>
+      <p class="mb-2 text-sm text-muted-foreground">{m.common_setup_slack()}</p>
+      <SlackSetupGuide {urls} {manifest} open />
+    </div>
   {/if}
 
   <section class="flex flex-col gap-3">

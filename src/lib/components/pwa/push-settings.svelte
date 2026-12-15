@@ -97,6 +97,8 @@
 </script>
 
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
+  import Setup from '@/lib/components/settings/server-setup.svelte';
   import BellOffIcon from '@lucide/svelte/icons/bell-off';
   import BellRingIcon from '@lucide/svelte/icons/bell-ring';
   import LaptopIcon from '@lucide/svelte/icons/laptop';
@@ -232,14 +234,7 @@
 {#if !configured || !publicKey}
   <div class="rounded-lg border border-dashed border-border p-4 text-sm">
     <p class="font-medium">{m.auth_push_not_configured()}</p>
-    <p class="mt-1 text-muted-foreground">
-      {m.auth_push_cfg_generate()}
-      <code class="rounded bg-muted px-1 py-0.5 font-mono text-xs">npx web-push generate-vapid-keys</code> <!-- i18n-ignore -->
-      {m.auth_push_cfg_set()} <code class="font-mono text-xs">PUBLIC_VAPID_PUBLIC_KEY</code>, <!-- i18n-ignore -->
-      <code class="font-mono text-xs">VAPID_PRIVATE_KEY</code> {m.auth_push_cfg_and()} <!-- i18n-ignore -->
-      <code class="font-mono text-xs">VAPID_SUBJECT</code> {m.auth_push_cfg_eg()} <!-- i18n-ignore -->
-      <code class="font-mono text-xs">mailto:you@example.com</code>{m.auth_push_cfg_redeploy()} <!-- i18n-ignore -->
-    </p>
+    <Setup topic="push" />
   </div>
 {:else}
   {@const key = publicKey}
@@ -257,11 +252,12 @@
         <!-- nothing until the browser state is known -->
       {:else if device.status === 'unsupported'}
         <p class="text-muted-foreground">
-          {m.auth_push_unsupported()}{#if device.ios}{m.auth_push_ios_hint()}{/if}
+          {m.auth_push_unsupported()}{#if device.ios}{m.auth_push_ios_hint()}{/if} <Next href="#email-delivery" label={m.common_email_settings()} />
         </p>
       {:else if device.status === 'denied'}
         <p class="text-muted-foreground">
           {m.auth_push_denied()}
+          <Button size="sm" variant="outline" onclick={async () => device = await currentSubscription()}>{m.common_retry()}</Button>
         </p>
       {:else if localSaved && localEndpoint}
         {@const endpoint = localEndpoint}

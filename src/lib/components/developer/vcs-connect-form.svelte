@@ -38,6 +38,8 @@
       if (result.webhook === 'registered') toast.success(m.settings_dev_connected_repo_toast({ repo: result.repo }));
       else toast.warning(result.warning ?? m.settings_dev_webhook_not_registered());
       token = '';
+    } catch {
+      error = m.common_error_generic();
     } finally {
       pending = false;
     }
@@ -97,6 +99,7 @@
     <Callout tone="error">{error}</Callout>
   {/if}
   <div>
+    {#if !repo.trim() || !token.trim()}<p class="text-xs text-muted-foreground">{m.common_vcs_required()}</p>{/if}
     <Button type="submit" disabled={pending || !repo.trim() || !token.trim()}>
       {#if pending}<Loader2Icon class="animate-spin" />{/if}
       {m.settings_dev_connect_host({ name: copy.name })}

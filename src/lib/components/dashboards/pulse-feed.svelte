@@ -3,6 +3,7 @@
   (newest first) across the viewer's projects.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import ActivityIcon from '@lucide/svelte/icons/activity';
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
@@ -23,7 +24,7 @@
   <section aria-labelledby="pulse-week" class="flex flex-col gap-2">
     <h2 id="pulse-week" class="px-2 text-xs font-medium text-muted-foreground">{m.editor_pulse_last_days()}</h2>
     {#if active.length === 0}
-      <p class="px-2 text-sm text-muted-foreground">{m.editor_pulse_empty()}</p>
+      <p class="px-2 text-sm text-muted-foreground">{m.editor_pulse_empty()} <Next href="/dashboard#projects" label={m.common_open_project()} /></p>
     {:else}
       <ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {#each active as project (project.projectId)}
@@ -65,6 +66,7 @@
         description={m.editor_pulse_no_updates_body()}
       >
         {#snippet icon()}<ActivityIcon />{/snippet}
+        {#snippet action()}<Next href="/dashboard" label={m.common_open_project()} />{/snippet}
       </EmptyState>
     {:else}
       <ol class="flex flex-col">

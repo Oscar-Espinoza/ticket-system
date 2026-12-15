@@ -5,6 +5,7 @@
   issue in its own project, where it's edited.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { Avatar, EmptyState, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
   import { issuePath } from '@/lib/issue-links';
@@ -26,7 +27,9 @@
 </script>
 
 {#if issues.length === 0}
-  <EmptyState title={m.projects_no_issues()} description={m.projects_foreign_no_active({ name: project.name })} />
+  <EmptyState title={m.projects_no_issues()} description={m.projects_foreign_no_active({ name: project.name })}>
+    {#snippet action()}<Next href="/dashboard/projects/{project.id}" label={m.common_open_issues()} />{/snippet}
+  </EmptyState>
 {:else}
   <div class="flex flex-col">
     <p class="mb-2 text-xs text-muted-foreground">

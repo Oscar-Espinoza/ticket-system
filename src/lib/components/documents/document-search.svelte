@@ -16,6 +16,12 @@
 
   $effect(() => debounce.cancel);
 
+  export function clear() {
+    debounce.cancel();
+    value = '';
+    push('');
+  }
+
   function push(next: string) {
     const q = next.trim();
     const pathname = page.url.pathname;
@@ -39,8 +45,7 @@
     onkeydown={(e) => {
       if (e.key === 'Escape' && value) {
         e.preventDefault();
-        value = '';
-        push('');
+        clear();
       }
     }}
     class="h-7 w-48 rounded-md border border-input bg-transparent pr-2 pl-7 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 dark:bg-input/30"

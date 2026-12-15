@@ -38,6 +38,8 @@ export function useWebhookHealth(projectId: () => string, enabled: () => boolean
       } else {
         toast.error(result.error);
       }
+    } catch {
+      toast.error(m.common_error_generic());
     } finally {
       updating = false;
     }

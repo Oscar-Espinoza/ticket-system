@@ -3,6 +3,7 @@
   Posting also sets the epic's health (server-side, in the same batch).
 -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { m } from '@/lib/i18n';
   import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
   import { toast } from 'svelte-sonner';
@@ -54,7 +55,8 @@
   {#if feed.length === 0}
     <EmptyState
       title={m.projects_no_updates_yet()}
-      description={m.projects_no_updates_desc()}
+      description={canWrite ? m.projects_no_updates_desc() : undefined}
+      action={canWrite ? undefined : guestAction}
     >
       {#snippet icon()}<MessageSquareTextIcon />{/snippet}
     </EmptyState>

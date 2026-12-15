@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import { toast } from 'svelte-sonner';
 
@@ -107,6 +108,6 @@
       onCancel={sentry ? () => (editing = false) : undefined}
     />
   {:else}
-    <p class="text-sm text-muted-foreground">{m.settings_dev_not_connected()}</p>
+    <p class="text-sm text-muted-foreground">{m.settings_dev_not_connected()} <Access /></p>
   {/if}
 </section>

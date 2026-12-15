@@ -3,6 +3,7 @@
   Keyboard: j/k (↑/↓) move, 1 accept, 2 duplicate, 3 decline, a apply suggestions.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import Copy from '@lucide/svelte/icons/copy';
@@ -21,7 +22,7 @@
   import LabelChips from '@/lib/components/issues/label-chips.svelte';
   import { relativeTime } from '@/lib/relative-time';
   import { useIssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
-  import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { useProjectPermission, useProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Avatar, EmptyState, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
   import { afterFrame } from '@/lib/svelte/focus';
@@ -48,6 +49,7 @@
     candidates: IssueRow[];
   } = $props();
 
+  const project = useProjectData();
   const canWrite = useProjectPermission('write');
   const isDesktop = useIsDesktop();
   const desktop = $derived(isDesktop.current);
@@ -179,7 +181,9 @@
     icon={inboxIcon}
     title={m.issues_triage_empty()}
     description={m.issues_triage_empty_description()}
-  />
+  >
+    {#snippet action()}<Next href="/dashboard/projects/{project.project.id}" label={m.common_open_issues()} />{/snippet}
+  </EmptyState>
 {:else}
   <div class="flex min-h-0 flex-1 flex-col">
     <div class="mb-3 flex flex-wrap items-center gap-2">

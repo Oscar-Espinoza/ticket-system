@@ -37,19 +37,23 @@
 
   // svelte-ignore state_referenced_locally
   let url = $state(initialUrl);
+  let failure = $state<string>();
   let pending = $state(false);
 
   async function run(task: () => ReturnType<typeof rotateIntakeToken>, success: string) {
+    failure = undefined;
     pending = true;
     try {
       const result = await task();
-      if (!result) return;
+      if (!result) throw new Error();
       if (!result.ok) {
-        toast.error(result.error);
+        failure = result.error;
         return;
       }
       url = result.url;
       toast.success(success);
+    } catch {
+      failure = m.common_save_offline();
     } finally {
       pending = false;
     }
@@ -65,6 +69,7 @@
 </script>
 
 <section class="flex flex-col gap-6">
+  {#if failure}<p role="alert" class="text-sm text-destructive">{failure}</p>{/if}
   <div class="flex items-start gap-3">
     <!-- Strictly controlled: the switch follows `url`, not the click. -->
     <Switch

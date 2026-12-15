@@ -1,5 +1,6 @@
 <!-- Slack + outgoing webhooks (B11). Admin only. -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import SlackSettings from '@/lib/components/integrations/slack-settings.svelte';
   import WebhookSettings from '@/lib/components/integrations/webhook-settings.svelte';
@@ -22,7 +23,7 @@
   <p
     class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
   >
-    {m.settings_page_integrations_admin()}
+    {m.settings_page_integrations_admin()} <Access />
   </p>
 {:else}
   <SlackSettings

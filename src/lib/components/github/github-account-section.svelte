@@ -1,9 +1,10 @@
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
+  import Setup from '@/lib/components/settings/server-setup.svelte';
   import { m } from '@/lib/i18n';
   import { page } from '$app/state';
   import CheckIcon from '@lucide/svelte/icons/check';
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
-  import { toast } from 'svelte-sonner';
 
   import { Avatar } from '@/lib/components/ui-icons';
   import { Button } from '@/lib/components/ui/button';
@@ -20,22 +21,26 @@
     oauthConfigured,
   }: { account: GithubAccountProp; linkError: string | null; oauthConfigured: boolean } = $props();
 
+  let failed = $state(false);
   let pending = $state(false);
 
   const link = async () => {
+    failed = false;
     pending = true;
     const pathname = page.url.pathname;
     // Redirects to GitHub; the callback updates this user's GitHub account row
     // (or creates it) with the extra scopes, then returns here.
-    const { error } = await authClient.linkSocial({
-      provider: 'github',
-      scopes: [...REQUIRED_SCOPES],
-      callbackURL: pathname,
-      errorCallbackURL: pathname,
-    });
-    if (error) {
+    try {
+      const { error } = await authClient.linkSocial({
+        provider: 'github',
+        scopes: [...REQUIRED_SCOPES],
+        callbackURL: pathname,
+        errorCallbackURL: pathname,
+      });
+      if (error) throw new Error(error.message);
+    } catch {
       pending = false;
-      toast.error(error.message ?? m.settings_github_connect_failed());
+      failed = true;
     }
   };
 </script>
@@ -47,18 +52,26 @@
   </Button>
 {/snippet}
 
-<section class="flex flex-col gap-4" aria-labelledby="github-account">
+<section id="github-account" class="flex scroll-mt-5 flex-col gap-4">
   <SectionHeading
     title={m.settings_github_account_title()}
     description={m.settings_github_account_desc({ scopes: REQUIRED_SCOPES.join(', ') })}
   />
-  {#if linkError}
-    <Callout tone="error">{linkError}</Callout>
+  {#if failed}
+    <Callout tone="error">{m.settings_github_connect_failed()}</Callout>
+  {:else if linkError}
+    <Callout tone="error">
+      {linkError}
+      {#if page.url.searchParams.get('error') === 'unable_to_link_account'}
+        <Next href="https://github.com/settings/emails" label={m.common_gh_emails()} />
+      {/if}
+    </Callout>
   {/if}
-  {#if !oauthConfigured && account.status !== 'connected'}
+  {#if !oauthConfigured && (account.status !== 'connected' || !account.hasRequiredScopes)}
     <Callout tone="warning">
       {m.settings_github_not_set_up()}
     </Callout>
+    <Setup topic="github" />
   {:else if account.status === 'none'}
     <div>{@render linkButton(m.settings_github_connect())}</div>
   {/if}
@@ -67,11 +80,11 @@
     {#if oauthConfigured}<div>{@render linkButton(m.settings_github_reconnect())}</div>{/if}
   {/if}
   {#if account.status === 'error'}
-    <Callout tone="warning">{m.settings_github_unreachable()}</Callout>
+    <Callout tone="warning">{m.settings_github_unreachable()} <Button size="sm" variant="outline" onclick={() => location.reload()}>{m.common_retry()}</Button></Callout>
   {/if}
   {#if account.status === 'connected'}
     <div class="flex flex-col gap-3">
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <Avatar name={account.login} src={account.avatarUrl} />
         <a
           href="https://github.com/{account.login}"
@@ -100,7 +113,7 @@
         <p class="text-sm text-muted-foreground">
           {m.settings_github_grant_hint()}
         </p>
-        <div>{@render linkButton(m.settings_github_grant())}</div>
+        {#if oauthConfigured}<div>{@render linkButton(m.settings_github_grant())}</div>{/if}
       {/if}
     </div>
   {/if}

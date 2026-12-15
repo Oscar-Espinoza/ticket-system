@@ -17,6 +17,7 @@
 </p>
 <NotificationPrefsForm
   email={data.email}
+  mailAvailable={data.mailAvailable}
   emailEnabled={data.emailEnabled}
   digest={data.digest}
   prefs={data.prefs}

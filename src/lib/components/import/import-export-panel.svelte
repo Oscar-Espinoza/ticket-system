@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import DownloadIcon from '@lucide/svelte/icons/download';
 
@@ -70,7 +71,7 @@
       <p
         class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
       >
-        {m.auth_import_guests()}
+        {m.auth_import_guests()} <Access />
       </p>
     {/if}
   </section>

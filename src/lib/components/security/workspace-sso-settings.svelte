@@ -5,6 +5,8 @@
   anything is saved (IdP setup needs them). The form is workspace-sso-form.svelte.
 -->
 <script lang="ts">
+  import { page } from '$app/state';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { untrack } from 'svelte';
   import { m } from '@/lib/i18n';
   import KeyRoundIcon from '@lucide/svelte/icons/key-round';
@@ -155,6 +157,7 @@
           {m.settings_sec_unverified({ count: unverifiedDomainMemberCount, domain: provider.domain })}
         </span>
         {m.settings_sec_unverified_note()}
+        <Next href="/dashboard/workspaces/{page.params.slug}#workspace-members" label={m.common_members()} />
       </p>
     {/if}
   {/if}
@@ -166,6 +169,7 @@
       description={m.settings_sec_sso_off_desc()}
     >
       {#snippet icon()}<KeyRoundIcon />{/snippet}
+      {#snippet action()}<Next href="#sso-domain" label={m.settings_sec_sso_connect_idp()} />{/snippet}
     </EmptyState>
   {/if}
 

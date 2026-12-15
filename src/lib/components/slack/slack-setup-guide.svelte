@@ -18,7 +18,7 @@
   const step1 = $derived(m.settings_slack_step1({ link: '\u0000' }).split('\u0000'));
 </script>
 
-<details {open} class="group rounded-lg border px-4 py-3">
+<details id="slack-setup" {open} class="group scroll-mt-5 rounded-lg border px-4 py-3">
   <summary class="cursor-pointer text-sm font-medium select-none">
     {open ? m.settings_slack_setup_title() : m.settings_slack_app_config()}
   </summary>

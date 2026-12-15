@@ -8,12 +8,14 @@
   import Highlight from '@/lib/components/navigation/highlight.svelte';
   import NavList from '@/lib/components/navigation/list-navigation.svelte';
   import NavIssueRow from '@/lib/components/navigation/nav-issue-row.svelte';
+  import { Button } from '@/lib/components/ui/button';
   import SearchControls from '@/lib/components/navigation/search-controls.svelte';
   import { EmptyState } from '@/lib/components/ui-icons';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
+  let controls: SearchControls;
   const title = $derived(data.q ? m.issues_search_page_title_q({ q: data.q.slice(0, 60) }) : m.issues_search_page_title());
 </script>
 
@@ -23,7 +25,7 @@
 
 <div class="mx-auto flex w-full max-w-4xl flex-col gap-4">
   <h1 class="text-xl font-medium">{m.issues_search()}</h1>
-  <SearchControls
+  <SearchControls bind:this={controls}
     query={data.q}
     projectId={data.projectId}
     includeArchived={data.includeArchived}
@@ -45,6 +47,9 @@
         : m.issues_search_nothing_matches_archived({ q: data.q })}
     >
       {#snippet icon()}<SearchXIcon />{/snippet}
+      {#snippet action()}<Button variant="outline" onclick={() => controls.searchAgain(!data.includeArchived)}>
+          {data.includeArchived ? m.common_reset_search() : m.common_search_archived()}
+        </Button>{/snippet}
     </EmptyState>
   {:else}
     {#if data.docs.length > 0}

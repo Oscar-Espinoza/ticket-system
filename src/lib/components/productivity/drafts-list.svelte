@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import FilePen from '@lucide/svelte/icons/file-pen';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { toast } from 'svelte-sonner';
@@ -115,7 +116,9 @@
       icon={filePenIcon}
       title={m.issues_drafts_empty()}
       description={m.issues_drafts_empty_description()}
-    />
+    >
+      {#snippet action()}<Next href="/dashboard" label={m.common_open_project()} />{/snippet}
+    </EmptyState>
   {:else}
     <ul class="flex flex-col gap-px">
       {#each list as draft (draft.id)}

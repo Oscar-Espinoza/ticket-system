@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import ArchiveIcon from '@lucide/svelte/icons/archive';
   import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
   import SearchXIcon from '@lucide/svelte/icons/search-x';
@@ -26,7 +27,7 @@
   import { actionErrorText } from '@/lib/action-errors';
   import { purgeIssue } from '@/lib/actions/tickets';
   import { useIssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
-  import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { useProjectPermission, useProjectData } from '@/lib/components/project/project-data.svelte';
   import {
     AlertDialog,
     AlertDialogAction,
@@ -46,6 +47,7 @@
 
   let { mode, issues: serverIssues }: { mode: Mode; issues: IssueRow[] } = $props();
 
+  const project = useProjectData();
   const canWrite = useProjectPermission('write');
   const isAdmin = useProjectPermission('admin');
   const mutations = useIssueMutations(
@@ -93,10 +95,12 @@
       description={m.editor_bin_no_archived_body()}
     >
       {#snippet icon()}<ArchiveIcon />{/snippet}
+      {#snippet action()}<Next href="/dashboard/projects/{project.project.id}" label={m.common_open_issues()} />{/snippet}
     </EmptyState>
   {:else}
     <EmptyState title={m.editor_bin_empty()} description={m.editor_bin_empty_body()}>
       {#snippet icon()}<Trash2Icon />{/snippet}
+      {#snippet action()}<Next href="/dashboard/projects/{project.project.id}" label={m.common_open_issues()} />{/snippet}
     </EmptyState>
   {/if}
 {:else}
@@ -117,6 +121,7 @@
     {#if listed.length === 0}
       <EmptyState title={m.editor_bin_no_match()} description={m.editor_bin_no_match_body({ query: query.trim() })}>
         {#snippet icon()}<SearchXIcon />{/snippet}
+        {#snippet action()}<Button variant="outline" onclick={() => query = ''}>{m.common_reset_search()}</Button>{/snippet}
       </EmptyState>
     {:else}
       <NavList class="flex flex-col gap-px">

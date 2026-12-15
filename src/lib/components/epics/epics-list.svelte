@@ -4,6 +4,7 @@
   follows the focused link), a create dialog and the epic-labels dialog.
 -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { m } from '@/lib/i18n';
   import BoxesIcon from '@lucide/svelte/icons/boxes';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -206,7 +207,7 @@
     <EmptyState
       title={m.projects_epics_empty_title()}
       description={m.projects_epics_empty_desc()}
-      action={canWrite ? newEpicAction : undefined}
+      action={canWrite ? newEpicAction : guestAction}
     >
       {#snippet icon()}<BoxesIcon />{/snippet}
     </EmptyState>

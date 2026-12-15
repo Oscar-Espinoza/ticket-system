@@ -4,6 +4,7 @@
   security events. Owners and admins only.
 -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 
@@ -30,5 +31,6 @@
     description={m.settings_page_audit_admins_hint()}
   >
     {#snippet icon()}<ShieldCheckIcon />{/snippet}
+    {#snippet action()}<Access />{/snippet}
   </EmptyState>
 {/if}

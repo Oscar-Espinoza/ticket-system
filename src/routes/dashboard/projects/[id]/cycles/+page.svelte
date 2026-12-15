@@ -15,6 +15,7 @@
 
 {#if data.featureOff}
   <FeatureOffState
+    feature="cycles"
     projectId={data.projectId}
     {icon}
     title={m.projects_cycles_off_title()}

@@ -7,6 +7,7 @@
   starts fresh.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import CopyIcon from '@lucide/svelte/icons/copy';
   import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
   import MoreHorizontalIcon from '@lucide/svelte/icons/ellipsis';
@@ -271,19 +272,29 @@
     </div>
   </header>
 
+  {#if isOwner && dashboard.projectId && !canShare && !shared}
+    <p class="text-sm text-muted-foreground">
+      {m.common_ask_to_share()}
+      <Next href="/dashboard/projects/{dashboard.projectId}/settings/members#roster" label={m.common_find_admin()} />
+    </p>
+  {/if}
+
   {#if dataset.truncated}
     <p class="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
       {m.editor_dash_truncated()}
     </p>
   {/if}
 
+  {#snippet openDashboards()}
+    <Next href="/dashboard/dashboards" label={m.editor_nav_dashboards()} />
+  {/snippet}
   {#if widgets.length === 0}
     <EmptyState
       title={m.editor_dash_no_widgets()}
       description={isOwner
         ? m.editor_dash_no_widgets_owner()
         : m.editor_dash_no_widgets_viewer()}
-      action={isOwner ? addMenu : undefined}
+      action={isOwner ? addMenu : openDashboards}
     >
       {#snippet icon()}<LayoutDashboardIcon />{/snippet}
     </EmptyState>

@@ -24,6 +24,7 @@
   import { useGithubViewer } from '@/lib/components/github/use-github-viewer.svelte';
   import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/lib/components/ui/dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -34,7 +35,10 @@
     DropdownMenuShortcut,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/lib/components/ui/tooltip';
+  import { issuePath } from '@/lib/issue-links';
+  import { goto } from '$app/navigation';
+  import { branchSetup } from '@/lib/components/github/branch-setup';
+  import { projectHref } from '@/lib/components/app-shell/routes';
   import { branchNameFor, branchPrefix } from '@/lib/github/branch';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import type { IssueRow } from '@/lib/issue-model';
@@ -45,9 +49,11 @@
 
   const data = useProjectData();
   const canWritePermission = useProjectPermission('write');
+  const admin = useProjectPermission('admin');
   const canWrite = $derived(canWritePermission.current);
   const githubViewer = useGithubViewer(() => data.project.id);
   const vcsConnections = useVcsConnections(() => data.project.id);
+  let manualCopy = $state<string>();
   let creating = $state(false);
 
   const github = $derived(githubViewer.current);
@@ -64,46 +70,57 @@
     issue.githubBranch ?? branchNameFor(branchPrefix(github?.login, data.viewer.name), issue.key, issue.title),
   );
 
-  const createDisabledReason = $derived(
-    !repo
-      ? m.issues_github_connect_repo()
-      : !canWrite
-        ? m.issues_github_no_permission()
-        : github && !github.connected
-          ? m.issues_github_connect_account()
-          : null,
-  );
+  const recovery = $derived(branchSetup({
+    projectId: data.project.id,
+    canWrite,
+    admin: admin.current,
+    hasRepository: !!repo,
+    connected: github?.connected,
+  }));
 
-  function copy() {
-    // Synchronous with the click / keypress: clipboard writes need the gesture.
+  async function copy() {
     const name = branch;
-    navigator.clipboard.writeText(name).then(
-      () => toast.success(m.issues_github_branch_copied(), { description: name }),
-      () => toast.error(m.issues_github_copy_failed()),
-    );
-    if (!issue.githubBranch && canWrite) {
-      void saveBranchName({ projectId: data.project.id, ticketId: issue.id, name }).then((result) => {
-        if (!result.ok) console.error('[github] saveBranchName failed', result.error);
+    const id = issue.id;
+    const href = issuePath(issue.projectId, issue.key);
+    const projectId = data.project.id;
+    const save = !issue.githubBranch && canWrite;
+    try {
+      await navigator.clipboard.writeText(name);
+    } catch {
+      manualCopy = name;
+      return;
+    }
+    manualCopy = undefined;
+    toast.success(m.issues_github_branch_copied(), { description: name });
+    if (save) {
+      const result = await saveBranchName({ projectId, ticketId: id, name }).catch(() => null);
+      if (!result?.ok) toast.error(result?.error ?? m.common_gh_branch_saved_failed(), {
+        action: { label: m.common_issue_review(), onClick: () => void goto(href) },
       });
     }
   }
 
   async function create() {
-    if (createDisabledReason) {
-      toast.error(createDisabledReason);
+    if (recovery) {
+      await goto(recovery.href);
       return;
     }
+    if (creating) return;
     creating = true;
+    const href = projectHref(data.project.id, 'settings/github');
+    const action = { label: m.common_gh_settings(), onClick: () => void goto(href) };
     try {
       const result = await createBranch({ projectId: data.project.id, ticketId: issue.id });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(result.error, { action });
         return;
       }
       toast.success(result.existed ? m.issues_github_branch_exists() : m.issues_github_branch_created(), {
         description: result.branch,
         action: { label: m.common_open(), onClick: () => window.open(result.url, '_blank', 'noopener') },
       });
+    } catch {
+      toast.error(m.issues_mut_save_failed(), { action });
     } finally {
       creating = false;
     }
@@ -118,6 +135,7 @@
   $effect(() => {
     void issue.id;
     const withCreate = offersCreate;
+    const label = recovery?.label ?? m.issues_github_create_branch();
     return untrack(() => {
       // Shift hotkeys also match the physical key, so ⌘⇧. works where Shift turns "." into ">".
       const unregisterKeys = registerHotkeys([
@@ -126,7 +144,7 @@
       const unregisterCommands = registerPaletteCommands([
         { id: 'github.copy-branch', label: m.issues_github_copy_branch(), section: m.common_issue(), keywords: ['git', 'branch'], run: () => copy() },
         ...(withCreate
-          ? [{ id: 'github.create-branch', label: m.issues_github_create_branch(), section: m.common_issue(), keywords: ['git', 'branch', 'github'], run: () => void create() }]
+          ? [{ id: 'github.create-branch', label, section: m.common_issue(), keywords: ['git', 'branch', 'github'], run: () => void create() }]
           : []),
       ]);
       return () => {
@@ -139,7 +157,7 @@
 
 {#snippet createItem()}
   <DropdownMenuItem
-    disabled={!!createDisabledReason || creating}
+    disabled={creating}
     onSelect={keepOpenAndCreate}
   >
     {#if creating}<Loader2Icon class="animate-spin" />{:else}<GitBranchPlusIcon />{/if}
@@ -169,18 +187,14 @@
       <DropdownMenuShortcut>{isMac() ? '⌘⇧.' : 'Ctrl+Shift+.'}</DropdownMenuShortcut>
     </DropdownMenuItem>
     {#if offersCreate}
-      {#if createDisabledReason}
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger>
-              {#snippet child({ props })}
-                <!-- Disabled items ignore the pointer; the wrapper carries the tooltip. -->
-                <div {...props}>{@render createItem()}</div>
-              {/snippet}
-            </TooltipTrigger>
-            <TooltipContent side="left">{createDisabledReason}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+      {#if recovery}
+        {@const step = recovery}
+        {#if step.reason}<DropdownMenuLabel class="whitespace-normal text-xs font-normal text-muted-foreground">{step.reason}</DropdownMenuLabel>{/if}
+        <DropdownMenuItem>
+          {#snippet child({ props })}
+            <a {...props} href={step.href}><GitBranchPlusIcon /> {step.label}</a>
+          {/snippet}
+        </DropdownMenuItem>
       {:else}
         {@render createItem()}
       {/if}
@@ -197,3 +211,20 @@
     {/if}
   </DropdownMenuContent>
 </DropdownMenu>
+
+<Dialog open={!!manualCopy} onOpenChange={(open) => { if (!open) manualCopy = undefined; }}>
+  <DialogContent>
+    <DialogHeader>
+      <DialogTitle>{m.issues_github_copy_branch()}</DialogTitle>
+      <DialogDescription>{m.issues_github_copy_failed()}</DialogDescription>
+    </DialogHeader>
+    <input
+      class="w-full rounded-md border bg-muted p-2 font-mono text-xs"
+      aria-label={m.issues_github_git_branch()}
+      readonly
+      value={manualCopy ?? ''}
+      onfocus={(event) => event.currentTarget.select()}
+      onclick={(event) => event.currentTarget.select()}
+    />
+  </DialogContent>
+</Dialog>

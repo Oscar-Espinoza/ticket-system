@@ -1,5 +1,7 @@
 <!-- Intake form settings + received customer requests (B11). -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import InboxIcon from '@lucide/svelte/icons/inbox';
 
@@ -20,12 +22,19 @@
   {m.settings_page_intake_desc()}
 </p>
 
+{#if !data.canEdit}
+  <p class="mb-3 text-sm text-muted-foreground">{m.common_admin_intake()} <Access /></p>
+{/if}
 <IntakeSettings
   projectId={data.projectId}
   url={data.url}
   canEdit={data.canEdit}
   triageEnabled={data.triageEnabled}
 />
+
+{#if data.canEdit && !data.triageEnabled}
+  <Next href="/dashboard/projects/{data.projectId}/settings/planning#triage-enabled" label={m.common_manage_triage()} />
+{/if}
 
 <Separator class="my-10" />
 
@@ -42,6 +51,7 @@
       : m.settings_page_no_requests_off()}
   >
     {#snippet icon()}<InboxIcon />{/snippet}
+    {#snippet action()}{#if data.canEdit}<Next href="#intake-enabled" label={m.common_show_form()} />{:else}<Access />{/if}{/snippet}
   </EmptyState>
 {:else}
   <ul class="divide-y divide-border rounded-lg border border-border">

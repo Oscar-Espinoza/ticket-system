@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { copyToClipboard } from '@/lib/components/clipboard';
   import { DATE_TIME_MEDIUM_FORMAT } from '@/lib/format';
   import ArchiveIcon from '@lucide/svelte/icons/archive';
@@ -324,6 +325,9 @@
 {/snippet}
 
 {#snippet properties()}
+  {#if !canWrite}
+    <p class="mb-3 text-sm text-muted-foreground">{m.common_guest_access()} <Access /></p>
+  {/if}
   <div class="flex flex-col gap-1">
     <PropertyRow label={m.common_status()}>
       {@render picker(statusTrigger, statusWrap)}
@@ -410,7 +414,7 @@
   <div class="flex flex-col gap-5">
     {@render header()}
     {@render banner()}
-    <div class="grid gap-y-5 lg:grid-cols-[minmax(0,1fr)_334px] lg:grid-rows-[auto_1fr] lg:gap-x-14">
+    <div class="grid grid-cols-1 gap-y-5 lg:grid-cols-[minmax(0,1fr)_334px] lg:grid-rows-[auto_1fr] lg:gap-x-14">
       <div class="flex min-w-0 flex-col gap-5">
         {@render titleField()}
         {@render sections()}

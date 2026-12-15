@@ -38,6 +38,8 @@
       secret = '';
       token = '';
       onDone();
+    } catch {
+      error = m.common_error_generic();
     } finally {
       pending = false;
     }
@@ -76,6 +78,7 @@
     <Callout tone="error">{error}</Callout>
   {/if}
   <div class="flex gap-2">
+    {#if !secret.trim()}<p class="text-xs text-muted-foreground">{m.common_sentry_required()}</p>{/if}
     <Button type="submit" disabled={pending || !secret.trim()}>
       {#if pending}<Loader2Icon class="animate-spin" />{/if}
       {m.settings_dev_sentry_connect()}

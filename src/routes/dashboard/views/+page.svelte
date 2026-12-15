@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import LayersIcon from '@lucide/svelte/icons/layers';
 
@@ -21,6 +22,7 @@
       description={m.issues_views_empty_description()}
     >
       {#snippet icon()}<LayersIcon />{/snippet}
+      {#snippet action()}<Next href="/dashboard" label={m.common_open_project()} />{/snippet}
     </EmptyState>
   {:else}
     {#if data.mine.length > 0}

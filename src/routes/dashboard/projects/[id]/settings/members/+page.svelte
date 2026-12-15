@@ -26,7 +26,7 @@
   <Separator class="my-8" />
 {/if}
 
-<section>
+<section id="roster" class="scroll-mt-6">
   <h2 class="mb-3 text-base font-medium">
     {m.settings_page_team_members()} <span class="text-muted-foreground">· {data.roster.length}</span>
   </h2>

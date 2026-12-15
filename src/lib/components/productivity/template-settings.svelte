@@ -1,5 +1,6 @@
 <!-- Settings → Templates: the project's issue templates with create / edit / delete. -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { m } from '@/lib/i18n';
   import FileText from '@lucide/svelte/icons/file-text';
   import Plus from '@lucide/svelte/icons/plus';
@@ -67,7 +68,7 @@
       icon={fileTextIcon}
       title={m.issues_tpl_none()}
       description={m.issues_tpl_empty_description()}
-      action={canEdit ? newButton : undefined}
+      action={canEdit ? newButton : guestAction}
     />
   {:else}
     <ul class="flex flex-col divide-y divide-border rounded-lg border border-border">

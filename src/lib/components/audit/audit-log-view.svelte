@@ -4,6 +4,8 @@
   filters and the page cursor live in the URL.
 -->
 <script lang="ts">
+  import { page } from '$app/state';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import BotIcon from '@lucide/svelte/icons/bot';
   import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
@@ -48,6 +50,13 @@
         : m.settings_audit_no_events_hint()}
     >
       {#snippet icon()}<ScrollTextIcon />{/snippet}
+      {#snippet action()}{#if data.filtered}
+          <Next href={page.url.pathname} label={m.issues_clear_filters()} />
+        {:else if page.params.id}
+          <Next href="/dashboard/projects/{page.params.id}/settings/members#roster" label={m.common_members()} />
+        {:else}
+          <Next href="/dashboard/workspaces/{page.params.slug}#workspace-members" label={m.common_members()} />
+        {/if}{/snippet}
     </EmptyState>
   {:else}
     <div class="rounded-lg border border-border">

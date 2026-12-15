@@ -84,7 +84,7 @@
   {#if labels.length === 0 && !adding}
     <EmptyState
       title={m.settings_labels_none()}
-      description={m.settings_labels_none_hint()}
+      description={canEdit ? m.settings_labels_none_hint() : m.common_ask_access()}
       action={canEdit ? newLabelAction : undefined}
     >
       {#snippet icon()}<TagIcon />{/snippet}
@@ -113,6 +113,7 @@
       {#if visible.length === 0 && labels.length > 0}
         <li class="px-3 py-6 text-center text-sm text-muted-foreground">
           {m.settings_labels_no_match({ query: query.trim() })}
+          <Button variant="link" onclick={() => query = ''}>{m.common_reset_search()}</Button>
         </li>
       {/if}
     </ul>

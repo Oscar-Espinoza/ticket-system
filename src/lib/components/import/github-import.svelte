@@ -61,6 +61,10 @@
         repos = { status: 'ready', repos: [] };
         toast.error(res.error);
       }
+    }).catch(() => {
+      if (!alive) return;
+      repos = { status: 'ready', repos: [] };
+      toast.error(m.settings_github_unreachable());
     });
     return () => {
       alive = false;
@@ -76,6 +80,8 @@
         return;
       }
       fetched = { repo: repo.trim(), ...res };
+    } catch {
+      toast.error(m.common_error_generic());
     } finally {
       fetching = false;
     }
@@ -102,7 +108,7 @@
   >
     {#snippet icon()}<GitBranchIcon />{/snippet}
     {#snippet action()}
-      <Button size="sm" variant="outline" href={projectHref(projectId, 'settings/github')}>
+      <Button size="sm" variant="outline" href={projectHref(projectId, 'settings/github#github-account')}>
         {m.auth_import_open_github_settings()}
       </Button>
     {/snippet}
@@ -155,7 +161,15 @@
           description={includeClosed
             ? m.auth_import_empty_all_issues({ repo: fetched.repo })
             : m.auth_import_empty_open_issues({ repo: fetched.repo })}
-        />
+        >
+          {#snippet action()}
+            {#if includeClosed}
+              <Button variant="outline" onclick={() => document.getElementById(repoId)?.focus()}>{m.common_edit_repository()}</Button>
+            {:else}
+              <Button variant="outline" disabled={fetching} onclick={() => { includeClosed = true; void fetchIssues(); }}>{m.auth_import_include_closed()}</Button>
+            {/if}
+          {/snippet}
+        </EmptyState>
       {:else}
         <section class="flex flex-col gap-2">
           <h3 class="text-sm font-medium">

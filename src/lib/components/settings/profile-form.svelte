@@ -38,7 +38,6 @@
   $effect(() => {
     const state = form.state;
     if (state.success) toast.success(m.settings_profile_saved_toast());
-    else if (state.errors?.server) toast.error(state.errors.server);
   });
 </script>
 
@@ -118,6 +117,9 @@
   </Field>
 
   <div>
+    {#if form.networkError || form.state.errors?.server}
+      <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
+    {/if}
     <Button type="submit" disabled={form.pending}>
       {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
       {m.common_save_changes()}

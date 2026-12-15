@@ -3,6 +3,7 @@
   to re-apply the saved policy to issues that are already open.
 -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { untrack } from 'svelte';
@@ -91,22 +92,30 @@
     rows = { ...rows, [priority]: { ...rows[priority], ...patch } };
   };
 
+  let failure = $state<string>();
+  let forbidden = $state(false);
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    failure = undefined;
+    forbidden = false;
     const current = parsed;
     if ('error' in current) {
-      toast.error(current.error);
+      failure = current.error;
       return;
     }
     pending = true;
     try {
       const result = await updateSlaPolicy({ projectId, policy: current.policy });
       if (!result.ok) {
-        toast.error(actionErrorText(result.error, m.projects_sla_admins_only()));
+        forbidden = result.error === 'Forbidden';
+        failure = actionErrorText(result.error, m.projects_sla_admins_only());
         return;
       }
       saved = result.policy;
       toast.success(m.projects_sla_saved());
+    } catch {
+      failure = m.common_save_offline();
     } finally {
       pending = false;
     }
@@ -121,6 +130,8 @@
         return;
       }
       toast.success(m.projects_sla_updated({ count: result.updated }));
+    } catch {
+      toast.error(m.common_error_generic());
     } finally {
       pending = false;
     }
@@ -130,7 +141,7 @@
 <div class="flex flex-col gap-6">
   {#if !canEdit}
     <p class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-      {m.projects_sla_owners_admins_only()}
+      {m.projects_sla_owners_admins_only()} <Access />
     </p>
   {/if}
 
@@ -179,7 +190,12 @@
     </fieldset>
     {#if canEdit}
       <div>
-        <Button type="submit" disabled={pending || !dirty}>
+        {#if failure}
+        <p class="mb-2 text-sm text-destructive" role="alert">{failure} {#if forbidden}<Access />{/if}</p>
+      {:else if !dirty}
+        <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
+      {/if}
+      <Button type="submit" disabled={pending || !dirty}>
           {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
           {m.common_save_changes()}
         </Button>
@@ -189,11 +205,12 @@
 
   {#if canEdit}
     <Separator />
-    <section class="flex items-start justify-between gap-6">
+    <section class="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
       <div class="flex flex-col gap-0.5">
         <h2 class="text-sm font-medium">{m.projects_sla_apply_heading()}</h2>
         <p class="text-xs text-muted-foreground">
           {m.projects_sla_apply_desc()}
+          {#if dirty}<strong class="block">{m.projects_sla_save_first()}</strong>{/if}
         </p>
       </div>
       <Button

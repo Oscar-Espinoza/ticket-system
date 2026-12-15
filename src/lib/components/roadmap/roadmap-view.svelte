@@ -4,6 +4,8 @@
   a side list of epics that have no dates yet.
 -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -118,14 +120,18 @@
 {#if epics.length === 0}
   <EmptyState
     title={m.projects_roadmap_empty_title()}
-    description={m.projects_roadmap_empty_desc()}
+    description={canWrite ? m.projects_roadmap_empty_desc() : undefined}
   >
     {#snippet icon()}<CalendarRangeIcon />{/snippet}
     {#snippet action()}
+      {#if canWrite}
       <Button size="sm" href={`/dashboard/projects/${project.id}/epics`}>
         <PlusIcon />
         {m.projects_go_to_epics()}
       </Button>
+      {:else}
+        {@render guestAction()}
+      {/if}
     {/snippet}
   </EmptyState>
 {:else}
@@ -179,10 +185,17 @@
         {:else}
           <EmptyState
             title={m.projects_roadmap_no_dated_title()}
-            description={m.projects_roadmap_no_dated_desc()}
+            description={canWrite ? m.projects_roadmap_no_dated_desc() : undefined}
             class="rounded-md border border-border"
           >
             {#snippet icon()}<CalendarRangeIcon />{/snippet}
+            {#snippet action()}
+              {#if canWrite}
+                <Next href="/dashboard/projects/{project.id}/epics" label={m.projects_go_to_epics()} />
+              {:else}
+                {@render guestAction()}
+              {/if}
+            {/snippet}
           </EmptyState>
         {/if}
       </div>

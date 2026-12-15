@@ -31,7 +31,7 @@
   }: {
     projectId: string;
     value: string | null;
-    onChange: (repo: string) => void;
+    onChange: (repo: string, admin: boolean) => void;
     disabled?: boolean;
   } = $props();
 
@@ -41,14 +41,14 @@
   let error = $state<string | null>(null);
 
   $effect(() => {
-    if (!open || repos) return;
+    if (!open || repos || error) return;
     const id = projectId;
     let cancelled = false;
     void listGithubRepos(id).then((result) => {
       if (cancelled) return;
       if (result.ok) repos = result.repos;
       else error = result.error;
-    });
+    }).catch(() => { if (!cancelled) error = m.settings_github_unreachable(); });
     return () => {
       cancelled = true;
     };
@@ -61,7 +61,7 @@
   );
 
   const pick = (repo: string) => {
-    onChange(repo);
+    onChange(repo, repos?.find((option) => option.fullName === repo)?.admin ?? true);
     open = false;
   };
 </script>
@@ -104,10 +104,13 @@
           </div>
         {/if}
         {#if error}
-          <p class="px-3 py-6 text-sm text-destructive">{error}</p>
+          <p class="px-3 py-6 text-sm text-destructive">{error} <Button size="sm" variant="outline" onclick={() => error = null}>{m.common_retry()}</Button></p>
         {/if}
         {#if repos}
-          <CommandEmpty>{m.settings_github_no_repo_match()}</CommandEmpty>
+          <CommandEmpty>
+            {m.settings_github_no_repo_match()}
+            {#if !search}<a class="underline" href="https://github.com/new" target="_blank" rel="noreferrer">{m.common_repository_new()}</a>{/if}
+          </CommandEmpty>
         {/if}
         {#if offerLiteral}
           <CommandGroup>

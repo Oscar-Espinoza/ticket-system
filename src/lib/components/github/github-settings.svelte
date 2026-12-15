@@ -4,6 +4,7 @@
   re-check the role server-side.
 -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import { Separator } from '@/lib/components/ui/separator';
   import GithubAccountSection from './github-account-section.svelte';
@@ -21,7 +22,7 @@
     <p
       class="mb-6 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
     >
-      {m.settings_github_owners_only()}
+      {m.settings_github_owners_only()} <Access />
     </p>
   {/if}
   <GithubAccountSection

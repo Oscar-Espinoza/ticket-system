@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import type { Component } from 'svelte';
   import BellIcon from '@lucide/svelte/icons/bell';
@@ -56,6 +57,7 @@
   {#if isEmpty}
     <EmptyState title={empty.title} description={empty.description}>
       {#snippet icon()}<empty.icon />{/snippet}
+      {#snippet action()}<Next href="/dashboard" label={m.common_open_project()} />{/snippet}
     </EmptyState>
   {:else if data.content.kind === 'activity'}
     <NavList class="flex flex-col gap-px">

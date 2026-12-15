@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m, dateFormat } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -77,18 +78,26 @@
     label: weeks === 0 ? m.projects_planning_no_cooldown() : m.projects_planning_weeks({ count: weeks }),
   }));
 
+  let failure = $state<string>();
+  let forbidden = $state(false);
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    failure = undefined;
+    forbidden = false;
     pending = true;
     try {
       const snapshot = { ...values };
       const result = await updatePlanningSettings({ projectId, ...snapshot });
       if (!result.ok) {
-        toast.error(actionErrorText(result.error, m.projects_automations_admins_only()));
+        forbidden = result.error === 'Forbidden';
+        failure = actionErrorText(result.error, m.projects_automations_admins_only());
         return;
       }
       saved = snapshot;
       toast.success(m.projects_planning_saved());
+    } catch {
+      failure = m.common_save_offline();
     } finally {
       pending = false;
     }
@@ -143,7 +152,7 @@
 <form onsubmit={save} class="flex flex-col gap-6">
   {#if !canEdit}
     <p class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-      {m.projects_settings_owners_admins_only()}
+      {m.projects_settings_owners_admins_only()} <Access />
     </p>
   {/if}
 
@@ -219,6 +228,11 @@
 
   {#if canEdit}
     <div>
+      {#if failure}
+        <p class="mb-2 text-sm text-destructive" role="alert">{failure} {#if forbidden}<Access />{/if}</p>
+      {:else if !dirty}
+        <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
+      {/if}
       <Button type="submit" disabled={pending || !dirty}>
         {#if pending}<LoaderCircle class="animate-spin" />{/if}
         {m.common_save_changes()}

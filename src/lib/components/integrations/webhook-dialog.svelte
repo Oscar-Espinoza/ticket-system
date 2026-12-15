@@ -52,7 +52,7 @@
         | undefined = hook
         ? await updateWebhook({ projectId, id: hook.id, url, events, enabled })
         : await createWebhook({ projectId, url, events, enabled });
-      if (!result) return;
+      if (!result) throw new Error();
       if (!result.ok) {
         if (result.field === 'url') error = result.error;
         else toast.error(result.error);
@@ -60,6 +60,8 @@
       }
       toast.success(hook ? m.settings_wh_updated_toast() : m.settings_wh_created_toast());
       onSaved(result.webhook, result.secret);
+    } catch {
+      error = m.common_error_generic();
     } finally {
       pending = false;
     }
@@ -126,6 +128,7 @@
         <Label for="webhook-enabled" class="font-normal">{m.settings_wh_active()}</Label>
       </div>
 
+      {#if !url.trim()}<p class="text-xs text-muted-foreground">{m.common_required_url()}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
         <Button type="submit" disabled={pending || !url.trim()}>

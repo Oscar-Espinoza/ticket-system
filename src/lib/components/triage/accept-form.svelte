@@ -1,10 +1,12 @@
 <!-- Accept form inside AcceptDialog. -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 
-  import { useProjectData } from '@/lib/components/project/project-data.svelte';
+  import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/lib/components/ui/dialog';
   import { Label } from '@/lib/components/ui/label';
@@ -30,6 +32,7 @@
   } = $props();
 
   const data = useProjectData();
+  const admin = useProjectPermission('admin');
   const options = $derived(acceptStates(data.states));
   // useState(...): seeded once per open (the dialog remounts the form).
   let stateId = $state(
@@ -130,6 +133,11 @@
   {#if options.length === 0}
     <p class="text-sm text-destructive">
       {m.issues_triage_no_states()}
+      {#if admin.current}
+        <Next href="/dashboard/projects/{data.project.id}/settings/workflow" label={m.common_go_workflow()} />
+      {:else}
+        {m.common_ask_admin()} <Access />
+      {/if}
     </p>
   {/if}
   <DialogFooter>

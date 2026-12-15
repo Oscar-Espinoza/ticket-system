@@ -1,5 +1,6 @@
 <!-- Create / edit form inside CycleFormDialog. -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
   import { untrack } from 'svelte';
@@ -46,6 +47,8 @@
       endDate: toDateInput(lastDay(base)),
     };
   });
+  let failure = $state<string>();
+  let denied = $state(false);
   let pending = $state(false);
   let name = $state(initial.name);
   let description = $state(initial.description);
@@ -57,6 +60,8 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     errors = {};
+    failure = undefined;
+    denied = false;
     pending = true;
     try {
       const input = { projectId, name, description, startDate, endDate };
@@ -65,12 +70,17 @@
         : await createCycle(input);
       if (!result.ok) {
         if (result.field) errors = { [result.field]: result.error };
-        else toast.error(actionErrorText(result.error, m.projects_no_permission()));
+        else {
+          denied = result.error === 'Forbidden';
+          failure = actionErrorText(result.error, m.projects_no_permission());
+        }
         return;
       }
       toast.success(cycle ? m.projects_cycle_updated() : m.projects_cycle_created());
       onDone();
       if (!cycle) void goto(projectHref(projectId, `cycles/${result.cycleId}`));
+    } catch {
+      failure = m.common_save_offline();
     } finally {
       pending = false;
     }
@@ -128,6 +138,9 @@
       aria-invalid={!!errors.description}
     />
   </Field>
+  {#if failure}
+    <p role="alert" class="text-sm text-destructive">{failure} {#if denied}<Access />{/if}</p>
+  {/if}
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onDone}>{m.common_cancel()}</Button>
     <Button type="submit" disabled={pending}>

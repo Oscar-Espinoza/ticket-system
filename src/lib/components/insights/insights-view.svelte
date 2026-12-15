@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import BarChart3Icon from '@lucide/svelte/icons/chart-column';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
 
-  import { useProjectData } from '@/lib/components/project/project-data.svelte';
+  import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { EmptyState } from '@/lib/components/ui-icons';
   // Types only: @/lib/insights is server code (db).
@@ -32,6 +34,7 @@
   } = $props();
 
   const project = useProjectData();
+  const canWrite = useProjectPermission('write');
   const labels = $derived(project.labels);
 
   // In-flight counter: `pending` stays true until the last navigation has loaded.
@@ -119,9 +122,16 @@
         title={m.editor_ins_nothing()}
         description={labelId
           ? m.editor_ins_nothing_label()
-          : m.editor_ins_nothing_body()}
+          : canWrite.current ? m.editor_ins_nothing_body() : undefined}
       >
         {#snippet icon()}<BarChart3Icon />{/snippet}
+        {#snippet action()}{#if labelId}
+          <Next href={page.url.pathname} label={m.issues_clear_filters()} />
+        {:else if !canWrite.current}
+          {@render guestAction()}
+        {:else}
+          <Next href="/dashboard/projects/{project.project.id}" label={m.common_open_issues()} />
+        {/if}{/snippet}
       </EmptyState>
     {:else}
       <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">

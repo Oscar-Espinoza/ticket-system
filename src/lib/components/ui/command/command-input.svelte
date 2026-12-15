@@ -1,5 +1,7 @@
 <script lang="ts">
   import { Command as CommandPrimitive } from "bits-ui"
+  import { m } from "@/lib/i18n"
+  import X from "@lucide/svelte/icons/x"
   import SearchIcon from "@lucide/svelte/icons/search"
   import { cn } from "@/lib/utils"
   import { focusOnMount } from "@/lib/svelte/focus"
@@ -40,5 +42,21 @@
     <InputGroupAddon>
       <SearchIcon class="size-4 shrink-0 opacity-50" />
     </InputGroupAddon>
+    {#if value}
+      <InputGroupAddon align="inline-end">
+        <button
+          type="button"
+          class="grid size-7 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          aria-label={m.common_reset_search()}
+          title={m.common_reset_search()}
+          onclick={() => {
+            setValue("")
+            ref?.focus()
+          }}
+        >
+          <X class="size-4" />
+        </button>
+      </InputGroupAddon>
+    {/if}
   </InputGroup>
 </div>

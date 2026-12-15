@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
+  import Next from '@/lib/components/settings/next-step.svelte';
+  import Setup from '@/lib/components/settings/server-setup.svelte';
   import { m } from '@/lib/i18n';
   import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
@@ -44,6 +47,7 @@
 
   type Action = 'connect' | 'webhook' | 'disconnect';
 
+  let selectedAdmin = $state(true);
   let selected = $state<string | null>(null);
   let pending = $state(false);
   let action = $state<Action | null>(null);
@@ -52,9 +56,11 @@
     () => !!repo && webhookRegistered && canEdit && accountReady,
   );
 
+  let failure = $state<string>();
+
   function toastConnect(result: ConnectResult, success: string) {
     if (!result.ok) {
-      toast.error(result.error);
+      failure = result.error;
       return;
     }
     if (result.webhook === 'registered') toast.success(success);
@@ -62,10 +68,13 @@
   }
 
   async function run(kind: Action, fn: () => Promise<void>) {
+    failure = undefined;
     action = kind;
     pending = true;
     try {
       await fn();
+    } catch {
+      failure = m.common_error_generic();
     } finally {
       action = null;
       pending = false;
@@ -90,13 +99,13 @@
   const disconnect = () =>
     run('disconnect', async () => {
       const result = await disconnectRepository(projectId);
-      if (!result.ok) toast.error(result.error);
+      if (!result.ok) failure = result.error;
       else if (result.warning) toast.warning(result.warning);
       else toast.success(m.settings_github_repo_disconnected_toast());
     });
 </script>
 
-<section class="flex flex-col gap-4" aria-labelledby="github-repo">
+<section id="github-repo" class="flex scroll-mt-5 flex-col gap-4">
   <SectionHeading
     title={m.settings_github_repo_title()}
     description={m.settings_github_repo_desc()}
@@ -106,6 +115,7 @@
     <Callout tone="warning">
       {m.settings_github_webhook_unreachable({ url: webhookUrl })}
     </Callout>
+    <Setup topic="hooks" />
   {/if}
 
   {#if repo}
@@ -141,6 +151,9 @@
           </span>
         {/if}
       </div>
+      {#if !webhookRegistered && !canEdit}
+        <p class="text-sm text-muted-foreground">{m.common_ask_admin()} <Access /></p>
+      {/if}
       {#if health.status === 'outdated'}
         <Callout tone="warning">
           <span class="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -161,16 +174,19 @@
       {/if}
       {#if canEdit}
         <div class="flex flex-wrap gap-2">
+          {#if !accountReady}
+            <Next href="#github-account" label={m.issues_github_connect_account()} />
+          {:else}
           <Button
             variant="outline"
             size="sm"
             onclick={reRegister}
-            disabled={pending || !accountReady}
-            title={accountReady ? undefined : m.settings_github_connect_account_first()}
+            disabled={pending}
           >
             {#if pending && action === 'webhook'}<Loader2Icon class="animate-spin" />{/if}
             {webhookRegistered ? m.settings_dev_reregister_webhook() : m.settings_dev_register_webhook()}
           </Button>
+          {/if}
           <AlertDialog>
             <AlertDialogTrigger>
               {#snippet child({ props })}
@@ -204,11 +220,19 @@
     </div>
   {:else if canEdit}
     {#if accountReady}
+      {#if !selected}
+        <p class="text-sm text-muted-foreground">{m.common_gh_choose()}</p>
+      {:else if !selectedAdmin}
+        <p class="text-sm text-muted-foreground">
+          {m.common_github_missing_permission()}
+          <Next href="https://github.com/{selected}" label={m.common_github_open()} />
+        </p>
+      {/if}
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
         <RepoPicker
           {projectId}
           value={selected}
-          onChange={(next) => (selected = next)}
+          onChange={(next, admin) => { selected = next; selectedAdmin = admin; }}
           disabled={pending}
         />
         <Button onclick={connect} disabled={!selected || pending}>
@@ -217,11 +241,12 @@
         </Button>
       </div>
     {:else}
-      <p class="text-sm text-muted-foreground">
-        {m.settings_github_connect_account_hint()}
-      </p>
+      <Next href="#github-account" label={m.issues_github_connect_account()} />
     {/if}
   {:else}
-    <p class="text-sm text-muted-foreground">{m.settings_github_no_repo()}</p>
+    <p class="text-sm text-muted-foreground">{m.common_gh_project()} <Access /></p>
+  {/if}
+  {#if failure}
+    <Callout tone="error">{failure} <Next href="#github-account" label={m.settings_github_account_title()} /></Callout>
   {/if}
 </section>

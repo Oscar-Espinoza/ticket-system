@@ -44,9 +44,21 @@
         labelIds: issue.labels.map((l) => l.id),
         estimate: issue.estimate,
       },
-    });
+    }).catch(() => null);
+    if (!result) {
+      toast.error(m.common_save_offline(), {
+        action: { label: m.settings_page_templates(), onClick: () => void goto(projectHref(projectId, 'settings/templates')) },
+      });
+      return;
+    }
     if (!result.ok) {
-      toast.error(actionErrorText(result.error, m.issues_no_permission()));
+      const denied = result.error === 'Forbidden';
+      toast.error(actionErrorText(result.error, m.issues_no_permission()), {
+        action: {
+          label: denied ? m.common_find_admin() : m.settings_page_templates(),
+          onClick: () => void goto(projectHref(projectId, denied ? 'settings/members#roster' : 'settings/templates')),
+        },
+      });
       return;
     }
     if (cached) setCachedTemplates(projectId, [...cached, result.template]);

@@ -37,16 +37,17 @@
     saving = true;
     try {
       const result = await saveSlackSettings({ projectId, url: nextUrl, events });
-      if (!result) return;
+      if (!result) throw new Error();
       if (!result.ok) {
-        if (result.field === 'url') error = result.error;
-        else toast.error(result.error);
+        error = result.error;
         return;
       }
       error = undefined;
       connected = result.connected;
       if (!result.connected) url = '';
       toast.success(result.connected ? m.settings_int_slack_saved_toast() : m.settings_int_slack_disconnected_toast());
+    } catch {
+      error = m.common_error_generic();
     } finally {
       saving = false;
     }
@@ -56,9 +57,11 @@
     testing = true;
     try {
       const result = await sendSlackTest({ projectId });
-      if (!result) return;
+      if (!result) throw new Error();
       if (result.ok) toast.success(m.settings_int_slack_test_sent_toast());
       else toast.error(result.error);
+    } catch {
+      error = m.common_error_generic();
     } finally {
       testing = false;
     }
@@ -122,6 +125,7 @@
     </fieldset>
 
     <div class="flex flex-wrap items-center gap-2">
+      {#if !url.trim()}<p class="text-xs text-muted-foreground">{m.common_enter_webhook()}</p>{/if}
       <Button type="submit" disabled={saving || !url.trim()}>
         {#if saving}<LoaderCircleIcon class="animate-spin" />{/if}
         {connected ? m.common_save_changes() : m.settings_int_connect_slack()}

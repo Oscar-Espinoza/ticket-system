@@ -28,6 +28,7 @@
 
   // useState(initialValue): the first value only.
   let draft = $state(untrack(() => initialValue));
+  let failed = $state(false);
   let pending = $state(false);
   const empty = $derived(!draft.trim());
 
@@ -35,10 +36,16 @@
     const body = draft.trim();
     if (!body || pending) return;
     pending = true;
-    draft = '';
-    const ok = await onSubmit(body);
-    pending = false;
-    if (!ok) draft = body;
+    failed = false;
+    const submitted = draft;
+    try {
+      failed = !(await onSubmit(body));
+      if (!failed && draft === submitted) draft = '';
+    } catch {
+      failed = true;
+    } finally {
+      pending = false;
+    }
   }
 </script>
 
@@ -58,7 +65,10 @@
       <Button type="button" size="xs" variant="ghost" onclick={onCancel}>{m.common_cancel()}</Button>
     {/if}
     <Button type="button" size="xs" disabled={empty || pending} title={m.editor_comment_submit_hint()} onclick={submit}>
-      {submitLabel}
+      {failed ? m.common_retry() : submitLabel}
     </Button>
   {/snippet}
 </MarkdownEditor>
+{#if failed}
+  <p role="alert" class="mt-1 text-xs text-destructive">{m.common_failed_comment()}</p>
+{/if}

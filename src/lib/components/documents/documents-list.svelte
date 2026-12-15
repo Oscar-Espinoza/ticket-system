@@ -22,6 +22,7 @@
 </script>
 
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { formatDate } from '@/lib/i18n';
 
   const FULL_DATE = {
@@ -73,6 +74,7 @@
   } = $props();
 
   const canWrite = useProjectPermission('write');
+  let search: DocumentSearch;
   let filter = $state<Filter>('active');
   let deleting = $state.raw<DocumentSummary | null>(null);
 
@@ -105,7 +107,7 @@
         {m.auth_docs_archived()} <span class="text-muted-foreground tabular-nums">{archived.length}</span>
       </ToggleGroupItem>
     </ToggleGroup>
-    <DocumentSearch initial={query} />
+    <DocumentSearch bind:this={search} initial={query} />
     {#if canWrite.current}
       <NewDocumentMenu {projectId} class="ml-auto" />
     {/if}
@@ -115,16 +117,18 @@
     {#if query}
       <EmptyState title={m.auth_docs_no_match_title()} description={m.auth_docs_no_match_description({ query })}>
         {#snippet icon()}<SearchX />{/snippet}
+        {#snippet action()}<Button variant="outline" onclick={() => search.clear()}>{m.common_reset_search()}</Button>{/snippet}
       </EmptyState>
     {:else if filter === 'archived'}
       <EmptyState title={m.auth_docs_no_archived()}>
         {#snippet icon()}<Archive />{/snippet}
+        {#snippet action()}<Button variant="outline" onclick={() => filter = 'active'}>{m.common_show_active()}</Button>{/snippet}
       </EmptyState>
     {:else}
       <EmptyState
         title={m.auth_docs_empty_title()}
         description={m.auth_docs_empty_description()}
-        action={canWrite.current ? newDocAction : undefined}
+        action={canWrite.current ? newDocAction : guestAction}
       >
         {#snippet icon()}<FileText />{/snippet}
       </EmptyState>

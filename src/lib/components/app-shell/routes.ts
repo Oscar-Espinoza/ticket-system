@@ -41,6 +41,7 @@ export const ACCOUNT_SETTINGS_NAV = [
   { segment: 'security', get label() { return m.editor_nav_security(); } },
   { segment: 'api-keys', get label() { return m.editor_nav_api_keys(); } },
   { segment: 'oauth-apps', get label() { return m.editor_nav_oauth_apps(); } },
+  { segment: 'github', get label() { return 'GitHub'; } },
   { segment: 'slack', get label() { return 'Slack'; } },
 ] as const;
 

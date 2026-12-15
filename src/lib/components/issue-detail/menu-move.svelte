@@ -20,10 +20,15 @@
       projectId: issue.projectId,
       id: issue.id,
       toProjectId: target.id,
-    });
-    if (!result.ok) {
-      toast.error(actionErrorText(result.error, m.issues_no_permission()), {
+    }).catch(() => null);
+    if (!result?.ok) {
+      const denied = result?.error === 'Forbidden';
+      toast.error(result ? actionErrorText(result.error, m.issues_no_permission()) : m.common_save_offline(), {
         id: pending,
+        action: {
+          label: denied ? m.common_find_admin() : m.common_issue_review(),
+          onClick: () => navigate(denied ? `/dashboard/projects/${issue.projectId}/settings/members#roster` : issuePath(issue.projectId, issue.key)),
+        },
       });
       return;
     }
@@ -64,8 +69,8 @@
     // Load once; retry after an error.
     if (targets === 'loading' || Array.isArray(targets)) return;
     targets = 'loading';
-    const result = await listMoveTargets(issue.projectId);
-    targets = result.ok ? result.projects : { error: result.error };
+    const result = await listMoveTargets(issue.projectId).catch(() => null);
+    targets = result?.ok ? result.projects : { error: result?.error ?? m.common_error_generic() };
   }
 </script>
 
@@ -75,23 +80,26 @@
       <ArrowRightLeftIcon />
       {m.issues_move_to_project()}
     </DropdownMenuSubTrigger>
-    <DropdownMenuSubContent class="max-h-72 w-56 overflow-y-auto">
+    <DropdownMenuSubContent class="max-h-72 w-32 overflow-y-auto sm:w-56">
       {#if targets === null || targets === 'loading'}
         <DropdownMenuItem disabled>
           <Loader2Icon class="animate-spin" />
           {m.issues_move_loading()}
         </DropdownMenuItem>
       {:else if !Array.isArray(targets)}
-        <DropdownMenuItem disabled>{m.issues_move_load_failed()}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={(event) => { event.preventDefault(); void load(); }} class="whitespace-normal">
+          {m.issues_move_load_failed()} {m.common_retry()}
+        </DropdownMenuItem>
       {:else if targets.length === 0}
-        <DropdownMenuItem disabled>{m.issues_move_no_targets()}</DropdownMenuItem>
+        <p class="px-2 py-1 text-xs text-muted-foreground">{m.issues_move_no_targets()}</p>
+        <DropdownMenuItem class="whitespace-normal" onSelect={() => void goto('/dashboard#projects')}>{m.common_open_project()}</DropdownMenuItem>
       {:else}
         {#each targets as target (target.id)}
-          <DropdownMenuItem onSelect={() => void move(issue, target, (href) => void goto(href))}>
+          <DropdownMenuItem class="max-sm:flex-col max-sm:items-start" onSelect={() => void move(issue, target, (href) => void goto(href))}>
             <span class="w-12 shrink-0 font-mono text-xs text-muted-foreground">
               {target.ticketKey}
             </span>
-            <span class="truncate">{target.name}</span>
+            <span class="max-w-full truncate">{target.name}</span>
           </DropdownMenuItem>
         {/each}
       {/if}

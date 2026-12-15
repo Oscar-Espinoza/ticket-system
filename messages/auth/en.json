@@ -576,7 +576,7 @@
       }
     }
   ],
-  "auth_push_not_configured": "Push notifications aren’t configured on this server",
+  "auth_push_not_configured": "A server admin needs to enable push notifications.",
   "auth_push_cfg_generate": "Generate a key pair with",
   "auth_push_cfg_set": "and set",
   "auth_push_cfg_and": "and",
@@ -586,7 +586,7 @@
   "auth_push_description": "Show a system notification on your subscribed devices for everything that reaches your inbox.",
   "auth_push_unsupported": "This browser doesn’t support push notifications.",
   "auth_push_ios_hint": " On iPhone and iPad, add this app to your Home Screen first, then open it from there.",
-  "auth_push_denied": "Notifications are blocked for this site. Allow them in your browser’s site settings, then reload.",
+  "auth_push_denied": "Allow notifications in your browser’s site settings, then try again.",
   "auth_push_device_receives": "This device receives notifications.",
   "auth_push_disable": "Disable on this device",
   "auth_push_enabling": "Enabling…",

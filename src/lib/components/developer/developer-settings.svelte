@@ -5,6 +5,8 @@
   re-check the role server-side.
 -->
 <script lang="ts">
+  import Setup from '@/lib/components/settings/server-setup.svelte';
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import Callout from '@/lib/components/settings/callout.svelte';
   import { Separator } from '@/lib/components/ui/separator';
@@ -20,7 +22,7 @@
     <p
       class="mb-6 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
     >
-      {m.settings_dev_owners_only()}
+      {m.settings_dev_owners_only()} <Access />
     </p>
   {/if}
   {#if props.webhookUnreachable}
@@ -28,6 +30,7 @@
       <Callout tone="warning">
         {m.settings_dev_webhook_unreachable({ url: props.webhookBase })}
       </Callout>
+      <Setup topic="hooks" />
     </div>
   {/if}
   <VcsSection

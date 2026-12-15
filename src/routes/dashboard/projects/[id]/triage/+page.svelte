@@ -15,6 +15,7 @@
 
 {#if data.featureOff}
   <FeatureOffState
+    feature="triage"
     projectId={data.projectId}
     {icon}
     title={m.issues_triage_off()}

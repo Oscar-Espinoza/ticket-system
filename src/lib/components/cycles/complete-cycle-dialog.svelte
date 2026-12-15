@@ -1,5 +1,7 @@
 <!-- Complete a cycle, with optional rollover of its unfinished issues. -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -45,11 +47,15 @@
   };
 
 
+  let failure = $state<string>();
+  let denied = $state(false);
   let pending = $state(false);
   // Seeded once; the caller remounts this dialog per open ({#key}) to reset it.
   let choice = $state<'next' | 'keep'>(untrack(() => (nextCycleName ? 'next' : 'keep')));
 
   async function complete() {
+    failure = undefined;
+    denied = false;
     pending = true;
     try {
       const result = await completeCycleAction({
@@ -58,11 +64,14 @@
         rollover: choice === 'next' && !!nextCycleName,
       });
       if (!result.ok) {
-        toast.error(actionErrorText(result.error, m.projects_no_permission()));
+        denied = result.error === 'Forbidden';
+        failure = actionErrorText(result.error, m.projects_no_permission());
         return;
       }
       toast.success(result.message ?? m.projects_complete_cycle_done({ name: cycleName(cycle) }));
       setOpen(false);
+    } catch {
+      failure = m.common_save_offline();
     } finally {
       pending = false;
     }
@@ -98,6 +107,12 @@
           <Label for="rollover-keep" class="font-normal">{m.projects_complete_cycle_leave()}</Label>
         </div>
       </RadioGroup>
+    {/if}
+    {#if unfinished > 0 && !nextCycleName}
+      <Next href="/dashboard/projects/{projectId}/cycles" label={m.common_go_cycles()} />
+    {/if}
+    {#if failure}
+      <p role="alert" class="text-sm text-destructive">{failure} {#if denied}<Access />{/if}</p>
     {/if}
     <DialogFooter>
       <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>

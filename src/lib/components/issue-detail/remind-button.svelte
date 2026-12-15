@@ -16,9 +16,11 @@
 
   let remindAt = $state<Date | null>(null);
   let open = $state(false);
+  let failure = $state<string>();
   let pending = $state(false);
 
   $effect(() => {
+    failure = undefined;
     let active = true;
     getIssueReminder({ projectId, ticketId })
       .then((result) => {
@@ -31,6 +33,7 @@
   });
 
   async function set(date: Date) {
+    failure = undefined;
     open = false;
     const previous = remindAt;
     remindAt = date;
@@ -39,7 +42,8 @@
       const result = await setIssueReminder({ projectId, ticketId, remindAt: date.toISOString() }).catch(() => null);
       if (!result?.ok) {
         remindAt = previous;
-        toast.error(result?.error ?? m.issues_remind_set_failed());
+        failure = result?.error ?? m.issues_remind_set_failed();
+        open = true;
         return;
       }
       toast(m.issues_remind_set_for({ when: formatWhen(date) }), {
@@ -51,6 +55,7 @@
   }
 
   async function cancel() {
+    failure = undefined;
     open = false;
     const previous = remindAt;
     remindAt = null;
@@ -59,7 +64,8 @@
       const result = await cancelIssueReminder({ projectId, ticketId }).catch(() => null);
       if (!result?.ok) {
         remindAt = previous;
-        toast.error(result?.error ?? m.issues_remind_cancel_failed());
+        failure = result?.error ?? m.issues_remind_cancel_failed();
+        open = true;
       }
     } finally {
       pending = false;
@@ -72,6 +78,7 @@
 <PickerPopover bind:open align="end" class="w-auto min-w-64">
   {#snippet content()}
     <div class="flex flex-col">
+      {#if failure}<p role="alert" class="max-w-64 p-2 text-sm text-destructive">{failure}</p>{/if}
       {#if remindAt}
         <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-sm">
           <AlarmClockIcon class="size-4 shrink-0 text-primary" />

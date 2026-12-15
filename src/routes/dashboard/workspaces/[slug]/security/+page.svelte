@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
@@ -55,6 +56,7 @@
       description={m.settings_page_ws_security_admins_hint()}
     >
       {#snippet icon()}<ShieldCheckIcon />{/snippet}
+      {#snippet action()}<Next href="/dashboard/workspaces/{workspace.slug}#workspace-members" label={m.common_find_ws_admin()} />{/snippet}
     </EmptyState>
   </div>
 {:else}

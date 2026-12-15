@@ -1,5 +1,6 @@
 <!-- Everything below the filter / display providers. -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { issueOrigin, measureIssues, switchLayout } from '@/lib/svelte/workbench-motion';
   import { tick } from 'svelte';
   import { m } from '@/lib/i18n';
@@ -237,9 +238,9 @@
       {#await import('@/lib/components/ui-icons/empty-state.svelte') then { default: EmptyState }}
         <EmptyState
           title={m.issues_empty_title()}
-          description={m.issues_empty_description()}
+          description={canWrite.current ? m.issues_empty_description() : undefined}
           icon={listTodoIcon}
-          action={canWrite.current ? newIssueAction : undefined}
+          action={canWrite.current ? newIssueAction : guestAction}
         />
       {/await}
     {/if}

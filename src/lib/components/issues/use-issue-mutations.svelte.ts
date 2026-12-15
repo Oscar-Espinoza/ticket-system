@@ -13,6 +13,9 @@
 import { untrack } from 'svelte';
 import { toast } from 'svelte-sonner';
 
+import { goto } from '$app/navigation';
+import { issuePath } from '@/lib/issue-links';
+import { projectHref } from '@/lib/components/app-shell/routes';
 import { actionErrorText } from '@/lib/action-errors';
 import { useProjectData } from '@/lib/components/project/project-data.svelte';
 import type { CreateIssueInput, IssueField, IssuePatch, IssueRow, OrderShift } from '@/lib/issue-model';
@@ -356,13 +359,29 @@ export function useIssueMutations(
   }
 
   function run<N extends OutboxActionName>(op: Op, call: Call<N>, onSuccess?: () => void) {
+    const projectId = data.project.id;
+    const item = op.type === 'patch' && op.ids.length === 1
+      ? base.find((row) => row.id === op.ids[0])
+      : undefined;
+    function report(error: string) {
+      const denied = error === 'Forbidden';
+      const href = denied ? projectHref(projectId, 'settings/members#roster')
+        : item ? issuePath(item.projectId, item.key) : projectHref(projectId);
+      toast.error(denied ? m.common_ask_admin() : actionErrorText(error), {
+        action: {
+          label: denied ? m.common_find_admin() : item ? m.common_issue_review() : m.common_open_issues(),
+          onClick: () => void goto(href),
+        },
+      });
+    }
+
     void optimistically(op, async () => {
       try {
         const result = (await perform({ ...call, userId: data.viewer.id } as OutboxCall<N>)) as Result;
-        if (!result.ok) toast.error(actionErrorText(result.error));
+        if (!result.ok) report(result.error);
         else onSuccess?.();
       } catch {
-        toast.error(m.issues_mut_save_failed());
+        report(m.issues_mut_save_failed());
       }
     });
   }

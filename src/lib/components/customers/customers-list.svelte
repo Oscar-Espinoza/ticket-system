@@ -4,6 +4,7 @@
   link), a right-click menu per row, and the create / edit / delete dialogs.
 -->
 <script lang="ts">
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
   import Building2Icon from '@lucide/svelte/icons/building-2';
@@ -272,7 +273,7 @@
     <EmptyState
       title={m.auth_customers_empty_title()}
       description={m.auth_customers_empty_description()}
-      action={canWrite.current ? newCustomerAction : undefined}
+      action={canWrite.current ? newCustomerAction : guestAction}
     >
       {#snippet icon()}<Building2Icon />{/snippet}
     </EmptyState>

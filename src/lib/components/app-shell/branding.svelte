@@ -19,6 +19,7 @@
   let { workspace }: { workspace: SidebarWorkspace } = $props();
   const theme = useTheme();
   let draft = $state<Brand>(untrack(() => ({ ...(parseBrand(workspace.branding) ?? defaults) })));
+  let failure = $state<string>();
   let busy = $state(false);
   let dark = $derived(theme.resolvedTheme !== 'light');
   let picker: HTMLInputElement;
@@ -43,15 +44,16 @@
 
   async function save() {
     if (!valid || busy) return;
+    failure = undefined;
     busy = true;
     try {
       const reset = !valid.name && !valid.image && valid.brand === defaults.brand && valid.neutral === defaults.neutral
         && valid.font === defaults.font && valid.radius === defaults.radius;
       const result = await saveBranding({ workspaceId: workspace.id, branding: reset ? null : valid });
       if (result.ok) toast.success(m.common_saved());
-      else toast.error(result.error);
+      else failure = result.error;
     } catch {
-      toast.error(m.settings_brand_error());
+      failure = m.settings_brand_error();
     } finally {
       busy = false;
     }
@@ -101,9 +103,23 @@
           {/each}
         </div>
       </div>
-      {#if !valid}<p role="alert" class="text-destructive">{m.settings_brand_invalid()}</p>{/if}
+      {#if !valid}
+        {#if ![draft.brand, draft.neutral].every(value => /^#[0-9a-f]{6}$/i.test(value))}
+          <div role="alert">
+            <p class="text-sm text-destructive">{m.common_fix_color()}</p>
+            <Button variant="link" type="button" class="px-0" onclick={() => {
+              draft.brand = lastValid.brand;
+              draft.neutral = lastValid.neutral;
+            }}>{m.common_restore_color()}</Button>
+          </div>
+        {:else}
+          <p role="alert" class="text-sm text-destructive">{m.common_invalid_wordmark()}</p>
+        {/if}
+      {:else if failure}
+        <p role="alert" class="text-sm text-destructive">{failure}</p>
+      {/if}
       <div class="mt-2 flex flex-wrap gap-2">
-        <Button class="h-9 px-4" type="submit" disabled={!valid}>{m.common_save_changes()}</Button>
+        <Button class="h-9 px-4" type="submit" disabled={!valid}>{failure ? m.common_retry() : m.common_save_changes()}</Button>
         <Button type="button" variant="ghost" onclick={() => draft = { ...defaults }}>{m.settings_brand_restore()}</Button>
       </div>
     </fieldset>

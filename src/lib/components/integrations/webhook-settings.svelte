@@ -83,40 +83,42 @@
 
   async function toggle(hook: WebhookView, enabled: boolean) {
     replace({ ...hook, enabled });
-    const result = await updateWebhook({ projectId, id: hook.id, enabled });
-    if (!result) return;
-    if (result.ok) replace(result.webhook);
+    const result = await updateWebhook({ projectId, id: hook.id, enabled }).catch(() => null);
+    if (result?.ok) replace(result.webhook);
     else {
       replace(hook);
-      toast.error(result.error);
+      toast.error(result?.error ?? m.common_save_offline());
     }
   }
 
   async function test(hook: WebhookView) {
     const id = toast.loading(m.settings_wh_sending_test());
-    const result = await sendWebhookTest({ projectId, id: hook.id });
+    const result = await sendWebhookTest({ projectId, id: hook.id }).catch(() => null);
     if (!result) {
-      toast.dismiss(id);
+      toast.error(m.common_error_generic(), { id });
       return;
     }
     if (result.ok) {
       replace(result.webhook);
       toast.success(m.settings_wh_delivered_toast({ status: result.webhook.lastStatus ?? '' }), { id });
     } else {
-      toast.error(result.error, { id });
+      toast.error(result.error, {
+        id,
+        action: { label: m.common_edit(), onClick: () => editing = { mode: 'edit', hook } },
+      });
     }
   }
 
   async function reveal(hook: WebhookView) {
-    const result = await revealWebhookSecret({ projectId, id: hook.id });
-    if (!result) return;
+    const result = await revealWebhookSecret({ projectId, id: hook.id }).catch(() => null);
+    if (!result) { toast.error(m.common_error_generic()); return; }
     if (result.ok) secret = { value: result.secret, isNew: false };
     else toast.error(result.error);
   }
 
   async function remove(hook: WebhookView) {
-    const result = await deleteWebhook({ projectId, id: hook.id });
-    if (!result) return;
+    const result = await deleteWebhook({ projectId, id: hook.id }).catch(() => null);
+    if (!result) { toast.error(m.common_error_generic()); return; }
     if (result.ok) {
       hooks = hooks.filter((h) => h.id !== hook.id);
       toast.success(m.settings_wh_deleted_toast());
@@ -258,7 +260,7 @@
   {/if}
 
   {#if viewing}
-    <WebhookDeliveries {projectId} hook={viewing} onClose={() => (viewing = null)} onWebhookChange={replace} />
+    <WebhookDeliveries {projectId} hook={viewing} onTest={test} onClose={() => (viewing = null)} onWebhookChange={replace} />
   {/if}
 
   <Dialog

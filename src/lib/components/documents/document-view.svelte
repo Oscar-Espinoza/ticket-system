@@ -8,6 +8,7 @@
   previous doc's editor.
 -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -125,6 +126,9 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
+  {#if !canManage}
+    <p class="mb-2 text-sm text-muted-foreground">{m.common_read_only()} <Access /></p>
+  {/if}
   <div class="mb-4 flex min-h-8 items-center gap-2 text-sm">
     <nav aria-label={m.auth_docs_breadcrumb()} class="flex min-w-0 items-center gap-1 text-muted-foreground">
       <a href={documentsPath(doc.projectId)} class="rounded px-1 hover:text-foreground">{m.auth_docs_docs()}</a>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from '$app/state';
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import ProjectParentForm from './project-parent-form.svelte';
   import ProjectVisibilityForm from './project-visibility-form.svelte';
@@ -18,9 +20,18 @@
         {parts[0]}<span class="text-foreground">{props.workspaceName}</span>{parts[1]}
       {:else}
         {m.settings_project_team_structure_none()}
+        {#each page.data.shellIdentity?.workspaces ?? [] as workspace (workspace.id)}
+          <Next href="/dashboard/workspaces/{workspace.slug}#workspace-projects" label={workspace.name} />
+        {:else}
+          <Next href="/dashboard#projects" label={m.common_open_project()} />
+        {/each}
       {/if}
     </p>
   </div>
-  <ProjectParentForm {...props} />
-  <ProjectVisibilityForm {...props} />
+  {#if props.workspaceId}
+    {#if props.parentOptions.length || props.parentId}
+      <ProjectParentForm {...props} />
+    {/if}
+    <ProjectVisibilityForm {...props} />
+  {/if}
 </section>

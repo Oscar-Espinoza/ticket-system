@@ -137,6 +137,10 @@
                 >{' · '}{m.settings_oauth_redirect_count({ count: app.redirectUris.length })}</span
               >
             </p>
+            {#if app.disabled}
+              <p class="mt-1 text-xs text-muted-foreground">{m.settings_oauth_disabled_hint()}</p>
+              {@render registerButton()}
+            {/if}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger>

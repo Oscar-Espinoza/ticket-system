@@ -5,6 +5,7 @@
   action wrappers refresh (refreshesData).
 -->
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import PlusIcon from '@lucide/svelte/icons/plus';
 
@@ -102,7 +103,14 @@
           {/if}
           {#if ofType.length === 0 && adding !== type}
             <li class="px-3 py-2.5 text-sm text-muted-foreground">
-              {m.settings_workflow_no_triage()}
+              {type === 'triage' ? m.settings_workflow_no_triage() : m.common_no_states()}
+              {#if canAdd}
+                <Button size="sm" variant="link" onclick={() => { editing = null; adding = type; }}>
+                  {m.settings_workflow_add_type({ type: STATE_TYPE_LABEL[type].toLowerCase() })}
+                </Button>
+              {:else}
+                <Access />
+              {/if}
             </li>
           {/if}
         </ul>

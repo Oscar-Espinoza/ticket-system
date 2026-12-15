@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Setup from '@/lib/components/settings/server-setup.svelte';
   import { m } from '@/lib/i18n';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
   import ResendVerificationButton from '@/lib/components/auth/resend-verification-button.svelte';
@@ -34,7 +35,7 @@
 
 <Separator class="my-10" />
 
-<h2 class="text-base font-medium">{m.settings_page_email_verification()}</h2>
+<h2 id="verify-email" class="scroll-mt-5 text-base font-medium">{m.settings_page_email_verification()}</h2>
 {#if data.emailVerified}
   <p class="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground" data-email-verified>
     <CircleCheckIcon class="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
@@ -49,6 +50,7 @@
   <p class="mt-2 text-sm text-muted-foreground">
     {m.settings_page_email_unverified_no_mail({ email: data.profile.email })}
   </p>
+  <Setup topic="email" />
 {/if}
 
 <Separator class="my-10" />

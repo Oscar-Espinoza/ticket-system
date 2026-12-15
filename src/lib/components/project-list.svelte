@@ -31,7 +31,7 @@
   } = $props();
 </script>
 
-<div class="mt-8">
+<div class="mt-8 scroll-mt-5" id="projects">
   <!-- Section header — always visible regardless of empty state -->
   <div class="flex items-center justify-between mb-4">
     <h3 class="text-base font-medium">{m.projects_list_title()}</h3>

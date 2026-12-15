@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
@@ -142,6 +143,6 @@
   {:else if canEdit}
     <VcsConnectForm {provider} {projectId} />
   {:else}
-    <p class="text-sm text-muted-foreground">{m.settings_dev_not_connected()}</p>
+    <p class="text-sm text-muted-foreground">{m.settings_dev_not_connected()} <Access /></p>
   {/if}
 </section>

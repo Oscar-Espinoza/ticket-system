@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequestLink from '@/lib/components/auth/request-link.svelte';
   import { m } from '@/lib/i18n';
   import IntakeForm from '@/lib/components/integrations/intake-form.svelte';
   import type { PageProps } from './$types';
@@ -26,6 +27,7 @@
         <p class="mt-2 text-sm text-muted-foreground">
           {m.auth_request_unavailable_body()}
         </p>
+        <div class="flex justify-center"><RequestLink /></div>
       </div>
     {/if}
   </div>

@@ -4,6 +4,8 @@
   of the next runs.
 -->
 <script lang="ts">
+  import Setup from '@/lib/components/settings/server-setup.svelte';
+  import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
   import Plus from '@lucide/svelte/icons/plus';
@@ -80,15 +82,10 @@
 
 <div class="flex flex-col gap-4">
   {#if !cronConfigured}
-    <p class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-      {#each m
-        .projects_recurring_cron({ secret: '\uE000', path: '\uE001' })
-        .split(/([\uE000\uE001])/) as part, i (i)}
-        {#if part === '\uE000'}<code class="font-mono">{'CRON_SECRET'}</code>{:else if part === '\uE001'}<code
-            class="font-mono">{'/api/cron/daily'}</code
-          >{:else}{part}{/if}
-      {/each}
-    </p>
+    <div class="mb-4 rounded-lg border bg-muted/30 p-3 text-sm">
+      <p>{m.common_cron_off()}</p>
+      <Setup topic="cron" />
+    </div>
   {/if}
   {#if canEdit && items.length > 0}
     <div>{@render newButton()}</div>
@@ -99,7 +96,7 @@
       icon={repeatIcon}
       title={m.projects_recurring_empty_title()}
       description={m.projects_recurring_empty_desc()}
-      action={canEdit ? newButton : undefined}
+      action={canEdit ? newButton : guestAction}
     />
   {:else}
     <ul class="flex flex-col divide-y divide-border rounded-lg border border-border">

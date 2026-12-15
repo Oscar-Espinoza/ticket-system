@@ -3,6 +3,7 @@
   background); a refresh — or any fresh server load — re-seeds it.
 -->
 <script lang="ts">
+  import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
   import Archive from '@lucide/svelte/icons/archive';
@@ -68,11 +69,17 @@
     group.ticketId ? (issueById.get(group.ticketId) ?? null) : null;
   const unreadCount = $derived(groups.filter((g) => g.unread).length);
 
+  function reportFailure(message: string) {
+    toast.error(message, {
+      action: { label: m.common_inbox_reload(), onClick: () => void refreshAfterWrite() },
+    });
+    void refreshAfterWrite();
+  }
+
   async function run(action: () => Promise<ActionResult>) {
     const result = await action().catch(() => ({ ok: false as const, error: m.editor_inbox_something_wrong() }));
     if (!result.ok) {
-      toast.error(result.error);
-      void refreshAfterWrite();
+      reportFailure(result.error);
     }
     window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
   }
@@ -162,8 +169,7 @@
     void (async () => {
       const result = await archiveReadNotifications().catch(() => null);
       if (!result?.ok) {
-        toast.error(result?.error ?? m.editor_inbox_something_wrong());
-        void refreshAfterWrite();
+        reportFailure(result?.error ?? m.editor_inbox_something_wrong());
       } else {
         toast(m.editor_inbox_archived_read({ count: result.count }));
       }
@@ -268,9 +274,11 @@
 <div class="mb-6 flex items-center gap-3">
   <h1>{m.common_inbox()}</h1>
   <span class="rounded-md bg-accent px-2 py-1 text-primary">{unreadCount}</span>
-  <Button variant="outline" class="ml-auto" onclick={markAllRead} disabled={unreadCount === 0}>
-    <CheckCheck />{m.editor_inbox_mark_all_read()}
-  </Button>
+  {#if unreadCount > 0}
+    <Button variant="outline" class="ml-auto" onclick={markAllRead}>
+      <CheckCheck />{m.editor_inbox_mark_all_read()}
+    </Button>
+  {/if}
 </div>
 <div class="flex h-[calc(100dvh-174px)] min-h-80 overflow-hidden rounded-xl border md:h-[calc(100dvh-218px)]">
   <section
@@ -295,25 +303,31 @@
           {m.editor_inbox_unread()}{#if unreadCount > 0}<span class="tabular-nums text-muted-foreground">{unreadCount}</span>{/if}
         </ToggleGroupItem>
       </ToggleGroup>
-      <DropdownMenu>
-        <DropdownMenuTrigger>
-          {#snippet child({ props })}
-            <Button {...props} variant="ghost" size="icon-sm" class="ml-auto" aria-label={m.editor_inbox_actions()}>
-              <Ellipsis />
-            </Button>
-          {/snippet}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-52">
-          <DropdownMenuItem onSelect={markAllRead} disabled={unreadCount === 0}>
-            <CheckCheck />
-            {m.editor_inbox_mark_all_read()}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={archiveAllRead}>
-            <Archive />
-            {m.editor_inbox_archive_all_read()}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {#if groups.length}
+        <DropdownMenu>
+          <DropdownMenuTrigger>
+            {#snippet child({ props })}
+              <Button {...props} variant="ghost" size="icon-sm" class="ml-auto" aria-label={m.editor_inbox_actions()}>
+                <Ellipsis />
+              </Button>
+            {/snippet}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" class="w-52">
+            {#if unreadCount > 0}
+            <DropdownMenuItem onSelect={markAllRead}>
+              <CheckCheck />
+              {m.editor_inbox_mark_all_read()}
+            </DropdownMenuItem>
+            {/if}
+            {#if items.some((item) => item.readAt)}
+            <DropdownMenuItem onSelect={archiveAllRead}>
+              <Archive />
+              {m.editor_inbox_archive_all_read()}
+            </DropdownMenuItem>
+            {/if}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      {/if}
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto">
@@ -325,7 +339,15 @@
             ? m.editor_inbox_caught_up()
             : m.editor_inbox_empty_body()}
           class="py-24"
-        />
+        >
+          {#snippet action()}
+            {#if filter === 'unread' && groups.length}
+              <Button variant="outline" onclick={() => filter = 'all'}>{m.common_view_all()}</Button>
+            {:else}
+              <Next href="/dashboard/settings/notifications" label={m.common_notifications_settings()} />
+            {/if}
+          {/snippet}
+        </EmptyState>
       {:else}
         <ul class="flex flex-col gap-1 p-2">
           {#each visible as group (group.key)}
@@ -357,7 +379,11 @@
         title={m.editor_inbox_none_selected()}
         description={m.editor_inbox_none_selected_body()}
         class="h-full"
-      />
+      >
+        {#snippet action()}
+          <Button variant="outline" onclick={() => select(visible[0], true)}>{m.common_open_first()}</Button>
+        {/snippet}
+      </EmptyState>
     {/if}
   </section>
 </div>

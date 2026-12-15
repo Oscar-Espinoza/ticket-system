@@ -34,10 +34,12 @@
     pending = true;
     try {
       const result = await createApiKey({ name });
-      if (!result) return;
+      if (!result) throw new Error();
       if (result.ok) onCreated(result.apiKey, result.key);
       else if (result.field) error = result.error;
       else toast.error(result.error);
+    } catch {
+      error = m.common_error_generic();
     } finally {
       pending = false;
     }
@@ -69,6 +71,7 @@
           aria-describedby={error ? 'api-key-name-error' : undefined}
         />
       </Field>
+      {#if !name.trim()}<p class="text-xs text-muted-foreground">{m.common_required_name()}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
         <Button type="submit" disabled={pending || !name.trim()}>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RequestLink from '@/lib/components/auth/request-link.svelte';
   import { m } from '@/lib/i18n';
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/lib/components/ui/card';
   import { Button } from '@/lib/components/ui/button';
@@ -41,6 +42,7 @@
         <CardDescription class="mt-2 text-sm text-muted-foreground">
           {m.auth_invite_invalid_project()}
         </CardDescription>
+        <RequestLink />
       </CardHeader>
       <CardContent>
         {#if user}

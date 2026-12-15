@@ -63,6 +63,9 @@
         </Field>
         <AlertDialogFooter>
           <AlertDialogCancel type="button">{m.common_cancel()}</AlertDialogCancel>
+          {#if form.networkError || form.state.errors?.server}
+            <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
+          {/if}
           <Button
             type="submit"
             variant="destructive"

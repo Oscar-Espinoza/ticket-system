@@ -1,5 +1,6 @@
 <!-- Switches save as they flip (optimistic; reverted with a toast on failure). -->
 <script lang="ts">
+  import Setup from '@/lib/components/settings/server-setup.svelte';
   import { untrack, type Snippet } from 'svelte';
   import Send from '@lucide/svelte/icons/send';
   import { toast } from 'svelte-sonner';
@@ -33,12 +34,14 @@
 
   let {
     email,
+    mailAvailable,
     emailEnabled: initialEmail,
     digest: initialDigest,
     prefs: initialPrefs,
     pushSection,
   }: {
     email: string;
+    mailAvailable: boolean;
     emailEnabled: boolean;
     digest: DigestFrequency;
     prefs: Record<string, boolean>;
@@ -100,44 +103,52 @@
 </script>
 
 <div class="flex flex-col gap-10">
-  <section>
+  <section id="email-delivery" class="scroll-mt-5">
     <h2 class="mb-1 text-base font-medium">{m.editor_prefs_email()}</h2>
-    <p class="mb-4 text-sm text-muted-foreground">
-      {m.editor_prefs_email_intro({ email })}
-    </p>
-    <SwitchRow
-      id="notify-email"
-      label={m.editor_prefs_email_me()}
-      description={m.editor_prefs_email_me_body()}
-      checked={emailEnabled}
-      onChange={toggleEmail}
-    />
-    <div class="mt-4 flex items-center gap-4">
-      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <Label for="notify-digest">{m.editor_prefs_digest()}</Label>
-        <p class="text-xs text-muted-foreground">
-          {m.editor_prefs_digest_body()}
-        </p>
+    {#if !mailAvailable}
+      <p class="text-sm text-muted-foreground">{m.common_email_off()}</p>
+      <Setup topic="email" />
+    {:else}
+      <p class="mb-4 text-sm text-muted-foreground">
+        {m.editor_prefs_email_intro({ email })}
+      </p>
+      <SwitchRow
+        id="notify-email"
+        label={m.editor_prefs_email_me()}
+        description={m.editor_prefs_email_me_body()}
+        checked={emailEnabled}
+        onChange={toggleEmail}
+      />
+      <div class="mt-4 flex items-center gap-4">
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <Label for="notify-digest">{m.editor_prefs_digest()}</Label>
+          <p class="text-xs text-muted-foreground">
+            {m.editor_prefs_digest_body()}
+          </p>
+        </div>
+        <Select
+          items={digestItems}
+          bind:value={() => digest, changeDigest}
+          disabled={!emailEnabled}
+        >
+          <SelectTrigger id="notify-digest" size="sm" class="w-40">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {#each digestItems as item (item.value)}
+              <SelectItem value={item.value}>{item.label}</SelectItem>
+            {/each}
+          </SelectContent>
+        </Select>
       </div>
-      <Select
-        items={digestItems}
-        bind:value={() => digest, changeDigest}
-        disabled={!emailEnabled}
-      >
-        <SelectTrigger id="notify-digest" size="sm" class="w-40">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {#each digestItems as item (item.value)}
-            <SelectItem value={item.value}>{item.label}</SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
-    </div>
-    <Button variant="outline" size="sm" class="mt-4" onclick={test} disabled={testing}>
-      <Send />
-      {testing ? m.editor_prefs_sending() : m.editor_prefs_send_test()}
-    </Button>
+      {#if !emailEnabled}
+        <Button variant="link" type="button" class="px-0" onclick={() => toggleEmail(true)}>{m.common_enable_digest()}</Button>
+      {/if}
+      <Button variant="outline" size="sm" class="mt-4" onclick={test} disabled={testing}>
+        <Send />
+        {testing ? m.editor_prefs_sending() : m.editor_prefs_send_test()}
+      </Button>
+    {/if}
   </section>
 
   <Separator />
