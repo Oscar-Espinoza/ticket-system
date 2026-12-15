@@ -6,9 +6,11 @@
 // (getGitHubToken via userOctokit) — the token never leaves the server.
 
 import { m } from '@/lib/i18n';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
+import { hasPgCode } from '@/lib/db-errors';
+import { MINUTE_MS } from '@/lib/time';
 import { projects, tickets, users, workflowStates } from '@/db/schema';
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { PR_EVENT } from '@/lib/event-names';
@@ -80,22 +82,31 @@ export async function saveBranchName(input: {
   if (!isValidBranchName(input.name)) return fail(m.settings_err_branch_name());
   if (typeof input.ticketId !== 'string' || !input.ticketId) return fail(m.settings_err_issue_not_found());
 
-  const branch = await reserveBranch(input.projectId, input.ticketId, input.name);
-  if (!branch) return fail(m.settings_err_issue_not_found());
+  const choice = await chooseBranch(input.projectId, input.ticketId, input.name, 'copy');
+  if (!choice.ok) return choice;
   refreshesData();
-  return { ok: true, branch };
+  return { ok: true, branch: choice.branch };
 }
 
-// Both copying and creating use the same first-writer choice. Reserve it
-// before asking GitHub to create a ref so racing users create the same name.
-async function reserveBranch(projectId: string, ticketId: string, name: string) {
+// Copy saves the name immediately. Creation holds an expiring lease, never a
+// database transaction across an HTTP call. A failed or abandoned request
+// must not publish a name that GitHub may have rejected.
+async function chooseBranch(
+  projectId: string, ticketId: string, name: string, action: 'copy' | 'create',
+): Promise<{ ok: true; branch: string; lease: Date | null } | Fail> {
   const live = and(eq(tickets.id, ticketId), eq(tickets.projectId, projectId), isNull(tickets.deletedAt));
-  const [saved] = await db.update(tickets).set({ githubBranch: name })
-    .where(and(live, isNull(tickets.githubBranch)))
-    .returning({ branch: tickets.githubBranch });
-  if (saved) return saved.branch;
+  const now = new Date();
+  const lease = action === 'create' ? new Date(+now + 5 * MINUTE_MS) : null;
+  const [claimed] = await db.update(tickets)
+    .set({ githubBranch: lease ? null : name, githubBranchLeaseUntil: lease })
+    .where(and(live, isNull(tickets.githubBranch),
+      or(isNull(tickets.githubBranchLeaseUntil), lte(tickets.githubBranchLeaseUntil, now))))
+    .returning({ id: tickets.id });
+  if (claimed) return { ok: true, branch: name, lease };
   const [winner] = await db.select({ branch: tickets.githubBranch }).from(tickets).where(live);
-  return winner?.branch ?? null;
+  if (!winner) return fail(m.settings_err_issue_not_found());
+  if (!winner.branch) return fail(m.settings_err_branch_busy());
+  return { ok: true, branch: winner.branch, lease: null };
 }
 
 export type CreateBranchResult =
@@ -121,6 +132,7 @@ export async function createBranch(input: {
   }
   if (!octokit) return fail(m.settings_err_connect_account_settings());
 
+  let lease: Date | null = null;
   try {
     let branch = issue.githubBranch;
     if (!branch) {
@@ -146,8 +158,10 @@ export async function createBranch(input: {
       throw err;
     }
 
-    branch = await reserveBranch(input.projectId, issue.id, branch);
-    if (!branch) return fail(m.settings_err_issue_not_found());
+    const choice = await chooseBranch(input.projectId, issue.id, branch, 'create');
+    if (!choice.ok) return choice;
+    branch = choice.branch;
+    lease = choice.lease;
     let existed = false;
     try {
       await octokit.rest.git.createRef({ ...target, ref: `refs/heads/${branch}`, sha });
@@ -158,8 +172,17 @@ export async function createBranch(input: {
 
     // A move while the GitHub request was in flight must not record
     // an activity in the old project against a now-unrelated issue.
+    const confirm = lease ? db.execute(sql`
+      with saved as (
+        update ${tickets} set github_branch = ${branch}, github_branch_lease_until = null
+        where id = ${issue.id} and project_id = ${input.projectId} and deleted_at is null
+          and github_branch is null and github_branch_lease_until = ${lease.toISOString()}::timestamp
+        returning id
+      )
+      select 1 / case when count(*) = 1 then 1 else 0 end from saved
+    `) : lockLiveIssue(input.projectId, issue.id);
     await commitWithEvents(
-      [lockLiveIssue(input.projectId, issue.id)],
+      [confirm],
       existed
         ? []
         : [
@@ -178,6 +201,7 @@ export async function createBranch(input: {
             },
           ],
     );
+    lease = null;
     refreshesData();
     return {
       ok: true,
@@ -186,8 +210,17 @@ export async function createBranch(input: {
       url: branchUrl('github', `https://github.com/${project.repo}`, branch),
     };
   } catch (err) {
+    if (hasPgCode(err, '22012')) return fail(m.settings_err_issue_not_found());
     console.error('[github] createBranch failed', githubMessage(err));
     return fail(describeGithubError(err, project.repo));
+  } finally {
+    if (lease) {
+      // Only release our own lease, including when the ticket moved or was
+      // trashed during createRef. A later writer might already hold a new one.
+      await db.update(tickets).set({ githubBranchLeaseUntil: null })
+        .where(and(eq(tickets.id, issue.id), eq(tickets.githubBranchLeaseUntil, lease)))
+        .catch((err) => console.error('[github] branch lease release failed', err));
+    }
   }
 }
 

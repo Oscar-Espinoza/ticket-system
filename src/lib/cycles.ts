@@ -326,15 +326,15 @@ export async function completeCycle(
     const statements: BatchItem<'pg'>[] = [];
     const stored: StoredIssueEvent[] = [];
     if (next) {
-      const unfinished = await db
+      const eligible = db
         .select({ id: tickets.id, version: ticketVersion })
         .from(tickets)
         .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
         .where(and(
           eq(tickets.projectId, projectId), eq(tickets.cycleId, cycle.id),
           isNull(tickets.archivedAt), isNull(tickets.deletedAt), openStateType(),
-        ))
-        .orderBy(asc(tickets.id));
+        ));
+      const unfinished = await eligible.orderBy(asc(tickets.id));
       for (let i = 0; i < unfinished.length; i += BULK_MAX) {
         const batch = unfinished.slice(i, i + BULK_MAX);
         const plan = await planBulkUpdate(actor, projectId, batch.map((row) => row.id), { cycleId: next.id }, {
@@ -347,6 +347,12 @@ export async function completeCycle(
         statements.push(...plan.statements);
         stored.push(...plan.stored);
       }
+      // The version guards only cover the original candidates. A new issue,
+      // move-in or reopen committed during planning must also roll over.
+      // Run after all moves, even when the initial scan found nothing.
+      statements.push(db.execute(sql`
+        select 1 / case when exists (${eligible}) then 0 else 1 end
+      `));
     }
 
     // Check the successor after taking the schedule lock. Abort the batch if

@@ -509,6 +509,8 @@ export const tickets = pgTable(
       onDelete: 'set null',
     }),
     githubBranch: text('github_branch'),
+    /** Short lease while creating a ref. Only a confirmed name is shown on the issue. */
+    githubBranchLeaseUntil: timestamp('github_branch_lease_until'),
     startedAt: timestamp('started_at'),
     completedAt: timestamp('completed_at'),
     canceledAt: timestamp('canceled_at'),
@@ -730,6 +732,8 @@ export const githubPullRequests = pgTable(
     checksState: text('checks_state'),
     /** GitHub checks for a previous head must not update the current commit. */
     headSha: text('head_sha'),
+    /** The webhook that may finish a state move after a newer metadata-only PR update. */
+    moveDeliveryId: text('move_delivery_id'),
     mergedAt: timestamp('merged_at'),
     /**
      * The provider's own "last updated" time of the snapshot stored here

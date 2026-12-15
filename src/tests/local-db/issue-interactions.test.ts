@@ -5,7 +5,7 @@ import * as database from '@/lib/db';
 import { createIssue, moveIssue, softDelete, updateIssueFields } from '@/lib/issue-service';
 import { createCommentAs, deleteCommentAs, loadIssueTimeline, updateCommentAs } from '@/lib/comments';
 import { buildTimeline } from '@/lib/timeline';
-import { createBranch } from '@/lib/server/actions/github';
+import { createBranch, saveBranchName } from '@/lib/server/actions/github';
 import * as github from '@/lib/github/client';
 import { run as runSla } from '@/lib/cron/jobs/sla';
 import { searchIssues } from '@/lib/search';
@@ -188,6 +188,74 @@ describe.skipIf(!localDb)('issue interactions', () => {
     const result = await createBranch({ projectId: project, ticketId: id });
     expect(createRef).toHaveBeenCalledWith(expect.objectContaining({ ref: 'refs/heads/bob/already-picked' }));
     expect(result).toMatchObject({ ok: true, branch: 'bob/already-picked' });
+  });
+
+  it.each(['denied', 'saved', 'moved', 'trashed'])('handles branch creation interrupted by %s', async (kind) => {
+    const { project, actor, id } = await fixture();
+    await db.update(projects).set({ githubRepo: 'test/repo' }).where(eq(projects.id, project));
+    if (kind === 'saved') await db.update(tickets).set({ githubBranch: 'copied/name' }).where(eq(tickets.id, id));
+    const client = {
+      rest: {
+        users: { getAuthenticated: async () => ({ data: { login: 'alice' } }) },
+        repos: { get: async () => ({ data: { default_branch: 'main' } }) },
+        git: {
+          getRef: async () => ({ data: { object: { sha: 'abc' } } }),
+          createRef: async () => {
+            if (kind === 'moved') {
+              const dest = await makeProject(userId, 'DEST');
+              expect((await moveIssue(actor, project, id, dest)).ok).toBe(true);
+            } else if (kind === 'trashed') {
+              expect((await softDelete(actor, project, id)).ok).toBe(true);
+            } else {
+              throw Object.assign(new Error('Resource not accessible by integration'), { status: 403 });
+            }
+          },
+        },
+      },
+    };
+    vi.spyOn(github, 'userOctokit').mockResolvedValue(client as unknown as Awaited<ReturnType<typeof github.userOctokit>>);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const result = await createBranch({ projectId: project, ticketId: id });
+    expect(result.ok).toBe(false);
+    if (!result.ok && (kind === 'moved' || kind === 'trashed')) expect(result.error).toBe('Issue not found.');
+    const [row] = await db.select().from(tickets).where(eq(tickets.id, id));
+    expect(row.githubBranch).toBe(kind === 'saved' ? 'copied/name' : null);
+    expect(row.githubBranchLeaseUntil).toBeNull();
+    expect(await db.select().from(activities).where(and(
+      eq(activities.ticketId, id), eq(activities.type, 'github.branch_created'),
+    ))).toHaveLength(0);
+  });
+
+  it('reclaims an expired branch lease and only publishes the name after GitHub accepts it', async () => {
+    const { project, id } = await fixture();
+    const input = { projectId: project, ticketId: id };
+    await db.update(projects).set({ githubRepo: 'test/repo' }).where(eq(projects.id, project));
+    await db.update(tickets).set({ githubBranchLeaseUntil: new Date(0) }).where(eq(tickets.id, id));
+    const read = async () => (await db.select().from(tickets).where(eq(tickets.id, id)))[0];
+    let created = '';
+    const client = {
+      rest: {
+        users: { getAuthenticated: async () => ({ data: { login: 'alice' } }) },
+        repos: { get: async () => ({ data: { default_branch: 'main' } }) },
+        git: {
+          getRef: async () => ({ data: { object: { sha: 'abc' } } }),
+          createRef: async ({ ref }: { ref: string }) => {
+            created = ref.slice('refs/heads/'.length);
+            expect((await read()).githubBranch).toBeNull();
+            expect((await saveBranchName({ ...input, name: 'other/branch' })).ok).toBe(false);
+            expect((await createBranch(input)).ok).toBe(false);
+          },
+        },
+      },
+    };
+    vi.spyOn(github, 'userOctokit').mockResolvedValue(client as unknown as Awaited<ReturnType<typeof github.userOctokit>>);
+    const result = await createBranch(input);
+    expect(created).toBeTruthy();
+    expect(result).toMatchObject({ ok: true, branch: created, existed: false });
+    expect(await read()).toMatchObject({ githubBranch: created, githubBranchLeaseUntil: null });
+    expect(await db.select().from(activities).where(and(
+      eq(activities.ticketId, id), eq(activities.type, 'github.branch_created'),
+    ))).toHaveLength(1);
   });
 
   it('retries an SLA notification after its inbox transaction failed', async () => {

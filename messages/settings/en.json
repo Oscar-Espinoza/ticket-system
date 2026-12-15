@@ -96,6 +96,7 @@
   "settings_err_authorization_not_found": "Authorization not found.",
   "settings_err_bio_max": "Bio must be 1000 characters or fewer.",
   "settings_err_bitbucket_repo": "Use the workspace/repository form, e.g. acme/web.",
+  "settings_err_branch_busy": "A branch is already being created for this issue. Try again shortly.",
   "settings_err_branch_name": "Invalid branch name.",
   "settings_err_client_id": "Enter the client ID.",
   "settings_err_client_secret": "Enter the client secret.",

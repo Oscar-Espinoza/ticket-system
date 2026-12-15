@@ -96,6 +96,7 @@
   "settings_err_authorization_not_found": "Autorización no encontrada.",
   "settings_err_bio_max": "La biografía debe tener 1000 caracteres o menos.",
   "settings_err_bitbucket_repo": "Usa el formato espacio-de-trabajo/repositorio, p. ej. acme/web.",
+  "settings_err_branch_busy": "Se está creando una rama para este asunto. Vuelve a intentarlo en un momento.",
   "settings_err_branch_name": "Nombre de rama no válido.",
   "settings_err_client_id": "Escribe el ID de cliente.",
   "settings_err_client_secret": "Escribe el secreto de cliente.",

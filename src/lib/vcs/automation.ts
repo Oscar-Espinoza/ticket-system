@@ -267,6 +267,15 @@ async function applyPullRequest(project: VcsProject, pr: VcsPullRequest, trigger
       ${providerAt}::timestamp is null or ${githubPullRequests.providerUpdatedAt} is null
       or ${githubPullRequests.providerUpdatedAt} < ${providerAt}::timestamp)
     end`;
+  // Remember the delivery that owns the state transition, independently
+  // of later title edits or pushes. A draft or a different PR state cancels
+  // an unfinished open move. A first link can also trigger a move on edit.
+  const canMove = (pr.state === 'open' && !pr.draft) || (pr.state === 'merged' && trigger === 'closed');
+  const deliveryId = project.delivery?.id ?? null;
+  const moveDelivery = canMove && trigger !== 'updated'
+    ? deliveryId
+    : sql`case when ${githubPullRequests.state} = ${pr.state} and not ${pr.draft}::boolean
+        then ${githubPullRequests.moveDeliveryId} else null end`;
   const update = db
     .update(githubPullRequests)
     .set({
@@ -277,6 +286,7 @@ async function applyPullRequest(project: VcsProject, pr: VcsPullRequest, trigger
       draft: pr.draft,
       branch: pr.branch,
       headSha: pr.headSha,
+      moveDeliveryId: moveDelivery,
       checksState: pr.headSha || pr.resetChecks
         ? sql`case when ${githubPullRequests.checksState} is not null and (${newHead})
             then 'pending' else ${githubPullRequests.checksState} end`
@@ -294,10 +304,11 @@ async function applyPullRequest(project: VcsProject, pr: VcsPullRequest, trigger
   const inserts = linked.map(
     (issue) => db.execute(sql`
       insert into ${githubPullRequests}
-        (id, project_id, ticket_id, provider, repo, number, title, url, state, draft, branch, head_sha,
+        (id, project_id, ticket_id, provider, repo, number, title, url, state, draft, branch, head_sha, move_delivery_id,
          author_login, review_decision, merged_at, provider_updated_at, created_at, updated_at)
       select ${crypto.randomUUID()}, ${project.id}, ${issue.id}, ${pr.provider}, ${pr.repo}, ${pr.number}::int,
-        ${title}, ${pr.url}, ${pr.state}, ${pr.draft}::boolean, ${pr.branch}, ${pr.headSha ?? null}, ${pr.author},
+        ${title}, ${pr.url}, ${pr.state}, ${pr.draft}::boolean, ${pr.branch}, ${pr.headSha ?? null},
+        ${canMove ? deliveryId : null}, ${pr.author},
         ${pr.reviewDecision ?? null}, ${mergedAt}::timestamp, ${providerAt}::timestamp,
         ${now.toISOString()}::timestamp, ${now.toISOString()}::timestamp
       where ${fresh} and not ${linkOf(issue.id)}
@@ -356,9 +367,16 @@ async function applyPullRequest(project: VcsProject, pr: VcsPullRequest, trigger
   const wrote = (type: string) => new Set(written.filter((e) => e.type === type).map((e) => e.ticketId));
   const mergedNow = wrote(PR_EVENT.prMerged);
 
-  // Only issues whose link THIS delivery wrote: a stale snapshot (not applied
-  // above) must not move an issue, even when the link already holds the same
-  // state from a newer delivery.
+  // A stale snapshot cannot create a move. A retry may finish the one its
+  // original transaction recorded, even when metadata has advanced since.
+  // moveIssues also checks committed activity to preserve manual reopens.
+  if (project.delivery?.retry && canMove) {
+    const pending = await db.select({ id: githubPullRequests.ticketId }).from(githubPullRequests)
+      .where(and(thisPr, eq(githubPullRequests.moveDeliveryId, project.delivery.id),
+        eq(githubPullRequests.state, pr.state),
+        pr.state === 'open' ? eq(githubPullRequests.draft, false) : undefined));
+    for (const { id } of pending) wroteLink.add(id);
+  }
   autoIssues = autoIssues.filter((issue) => wroteLink.has(issue.id));
   if (!autoIssues.length) return;
   const states = await projectStatesQuery(project.id);

@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 
-import { activities, cycles, epics, notifications, tickets, users } from '@/db/schema';
+import { activities, cycles, epics, notifications, tickets, users, workflowStates } from '@/db/schema';
 import { db } from '@/lib/db';
 import { completeCycle, completeEndedCycles, getProjectCycles, insertCycles, rescheduleUpcomingCycles } from '@/lib/cycles';
 import { updateCycle } from '@/lib/server/actions/cycles';
@@ -101,6 +101,42 @@ describe.skipIf(!localDb)('cycle scheduling', () => {
     const rows = await db.select().from(tickets).where(eq(tickets.projectId, projectId));
     expect(rows.find((r) => r.id === issue.issue.id)?.cycleId).toBeNull();
     expect(rows.find((r) => r.id === other.issue.id)?.cycleId).toBe(next.id);
+  });
+
+  it.each(['move', 'create', 'reopen'])('includes a late %s in rollover before completing the cycle', async (kind) => {
+    const projectId = await project();
+    const [current, next] = await insertCycles(projectId, [
+      range('2026-03-01', '2026-03-08'), range('2026-03-08', '2026-03-15'),
+    ]);
+    const actor = { userId };
+    await createIssue(actor, projectId, { title: 'First', cycleId: current.id });
+    const [done] = await db.select().from(workflowStates)
+      .where(and(eq(workflowStates.projectId, projectId), eq(workflowStates.type, 'completed')));
+    const plan = issueService.planBulkUpdate;
+    const late = kind === 'create' ? null : await createIssue(actor, projectId, {
+      title: 'Late', ...(kind === 'reopen' ? { stateId: done.id, cycleId: current.id } : {}),
+    });
+    const spy = vi.spyOn(issueService, 'planBulkUpdate').mockImplementationOnce(async (...args) => {
+      const result = await plan(...args);
+      if (late?.ok) {
+        const [open] = await db.select().from(workflowStates)
+          .where(and(eq(workflowStates.projectId, projectId), eq(workflowStates.type, 'unstarted')));
+        expect((await updateIssueFields(actor, projectId, late.issue.id,
+          kind === 'move' ? { cycleId: current.id } : { stateId: open.id })).ok).toBe(true);
+      } else {
+        expect((await createIssue(actor, projectId, { title: 'Late', cycleId: current.id })).ok).toBe(true);
+      }
+      return result;
+    });
+    try {
+      expect(await completeCycle(actor, projectId, current.id, {
+        completedAt: current.endsAt, rollover: true,
+      })).toMatchObject({ ok: true, moved: 2 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await db.select({ cycle: tickets.cycleId }).from(tickets).where(eq(tickets.projectId, projectId)))
+      .toEqual([{ cycle: next.id }, { cycle: next.id }]);
   });
 
   it('does not auto-complete a cycle extended after the cron scan', async () => {

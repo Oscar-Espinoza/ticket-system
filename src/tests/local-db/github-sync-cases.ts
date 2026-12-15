@@ -1,8 +1,8 @@
 // Exercise real PR writes and webhook retries without GitHub or event fan-out.
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 
-import { activities, githubPullRequests, projects, tickets, vcsWebhookDeliveries } from '@/db/schema';
+import { activities, githubPullRequests, projects, tickets, vcsWebhookDeliveries, workflowStates } from '@/db/schema';
 import { db } from '@/lib/db';
 import { syncCheckRun, syncPullRequest, type PullRequestPayload } from '@/lib/github/sync';
 import * as issues from '@/lib/issue-service';
@@ -195,6 +195,66 @@ export function githubSyncCases(afterTasks: (() => unknown)[]) {
     await db.update(vcsWebhookDeliveries).set({ nextAttemptAt: new Date(0) }).where(eq(vcsWebhookDeliveries.id, row.id));
     await retryInbound();
     expect(await state(issue.id)).toBe(done);
+  });
+
+  it.each(['opened', 'closed', 'edited', 'ready_for_review'])('finishes an interrupted %s move after a newer PR snapshot', async (action) => {
+    const { project, issue, payload, enqueue, links, state, events } = await setup();
+    // Already linked PRs cannot rely on a new link for recovery.
+    if (action === 'closed' || action === 'ready_for_review') {
+      const draft = payload('opened', 0);
+      draft.pull_request.draft = true;
+      await syncPullRequest(project, draft);
+    }
+    const run = await enqueue(payload(action, 1));
+    const update = issues.updateIssueFields;
+    const spy = vi.spyOn(issues, 'updateIssueFields').mockImplementationOnce(async (...args) => {
+      await db.update(tickets).set({ title: 'Concurrent edit' }).where(eq(tickets.id, issue.id));
+      return update(...args);
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await run();
+      expect(spy).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+      log.mockRestore();
+    }
+    expect(await state(issue.id)).toBe(issue.stateId);
+    const newer = payload(action === 'closed' ? 'closed' : 'synchronize', 2, issue.key + ' newer');
+    if (action === 'closed') newer.action = 'edited';
+    await (await enqueue(newer))();
+    const where = eq(vcsWebhookDeliveries.projectId, project.id);
+    await db.update(vcsWebhookDeliveries).set({ nextAttemptAt: new Date(0) })
+      .where(and(where, isNull(vcsWebhookDeliveries.processedAt)));
+    await retryInbound();
+    const [result] = await db.select().from(workflowStates).where(eq(workflowStates.id, await state(issue.id)));
+    expect(result.type).toBe(action === 'closed' ? 'completed' : 'started');
+    expect((await links())[0].title).toBe(issue.key + ' newer');
+    expect((await events(issue.id, 'issue.updated'))).toHaveLength(1);
+    expect((await db.select().from(vcsWebhookDeliveries).where(where)).every((r) => r.processedAt)).toBe(true);
+  });
+
+  it.each(['closed', 'draft'])('cancels an interrupted open move when the PR becomes %s', async (kind) => {
+    const { project, issue, payload, enqueue, state } = await setup();
+    const run = await enqueue(payload('opened', 1));
+    const fail = vi.spyOn(issues, 'updateIssueFields').mockRejectedValueOnce(new Error('interrupted'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await run();
+      expect(fail).toHaveBeenCalledOnce();
+    } finally {
+      fail.mockRestore();
+      log.mockRestore();
+    }
+    const newer = payload(kind === 'closed' ? 'closed' : 'converted_to_draft', 2);
+    newer.pull_request.merged = false;
+    newer.pull_request.merged_at = null;
+    newer.pull_request.draft = kind === 'draft';
+    await (await enqueue(newer))();
+    await db.update(vcsWebhookDeliveries).set({ nextAttemptAt: new Date(0) })
+      .where(and(eq(vcsWebhookDeliveries.projectId, project.id), isNull(vcsWebhookDeliveries.processedAt)));
+    await retryInbound();
+    expect(await state(issue.id)).toBe(issue.stateId);
   });
 
   it('keeps an old delivery during its final active lease', async () => {
