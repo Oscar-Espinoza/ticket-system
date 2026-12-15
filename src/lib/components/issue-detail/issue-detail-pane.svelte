@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { revealIssue, type issueOrigin } from '@/lib/svelte/workbench-motion';
   import { m } from '@/lib/i18n';
   import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/lib/components/ui/sheet';
@@ -17,17 +18,25 @@
   import { useIsDesktop } from './use-is-desktop.svelte';
 
   let {
-    issue, expanded = false,
+    issue, expanded = false, origin,
     mutations,
     onClose,
   }: {
     issue: IssueRow;
     expanded?: boolean;
+    origin?: ReturnType<typeof issueOrigin>;
     mutations: IssueMutations;
     onClose: () => void;
   } = $props();
 
   const desktop = useIsDesktop();
+
+  let panel = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!expanded || !panel) return;
+    if (desktop.current) panel.focus({ preventScroll: true });
+    return revealIssue(panel, origin);
+  });
 
   // Desktop pane isn't a dialog, so Esc goes through the hotkey registry (which
   // already ignores it inside text fields and while a menu/dialog is open).
@@ -47,7 +56,9 @@
 
 {#if desktop.current}
   <aside
-    aria-label={`Issue ${issue.key}`}
+    bind:this={panel}
+    tabindex="-1"
+    aria-label={`${issue.key} · ${issue.title}`}
     data-issue-pane={issue.id}
     data-expanded={expanded || undefined}
     class={expanded ? 'fixed inset-x-0 top-[70px] bottom-0 z-20 overflow-y-auto bg-background px-[max(4vw,calc((100vw-1180px)/2))] py-7'
@@ -58,6 +69,8 @@
 {:else}
   <Sheet open onOpenChange={(open) => !open && onClose()}>
     <SheetContent
+      bind:ref={panel}
+      data-expanded={expanded || undefined}
       data-issue-pane={issue.id}
       side="right"
       showCloseButton={false}

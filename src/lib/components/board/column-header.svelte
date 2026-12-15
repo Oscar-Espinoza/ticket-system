@@ -9,12 +9,12 @@
   import type { IssueGroup } from '@/lib/issue-grouping';
 
 
-  let { group, onCreate }: { group: IssueGroup; onCreate: IssueViewProps['onCreate'] } = $props();
+  let { group, onCreate, visibleOnPhone }: { visibleOnPhone: boolean; group: IssueGroup; onCreate: IssueViewProps['onCreate'] } = $props();
 
   const canWrite = useProjectPermission('write');
 </script>
 
-<header class="flex h-[62px] shrink-0 items-center gap-2.5 px-1 text-base font-semibold" style="width:var(--column-width, 272px)">
+<header data-phone-hidden={!visibleOnPhone || undefined} class="flex h-[62px] shrink-0 items-center gap-2.5 px-1 text-base font-semibold" style="width:var(--column-width, 272px)">
   <GroupIcon {group} />
   <h2 id={`column-${group.id}`} class="truncate text-foreground">
     {group.label}

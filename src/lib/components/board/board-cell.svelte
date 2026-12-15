@@ -19,12 +19,13 @@
   }
 
   let {
-    cell, mutations, onCreate,
+    cell, mutations, onCreate, visibleOnPhone,
     items,
     selectedId,
     onSelect,
   }: {
     cell: Cell;
+    visibleOnPhone: boolean;
     mutations: IssueViewProps['mutations'];
     onCreate: IssueViewProps['onCreate'];
     items: (containerId: string) => { id: string; issue: IssueRow }[];
@@ -47,6 +48,7 @@
 <div
   {@attach droppable.attach}
   data-board-column={cell.id}
+  data-phone-hidden={!visibleOnPhone || undefined}
   class={cn(
     'flex min-h-24 shrink-0 flex-col gap-3 rounded-lg transition-colors',
     droppable.isDropTarget && 'bg-accent ring-1 ring-ring/40',

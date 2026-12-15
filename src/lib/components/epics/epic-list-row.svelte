@@ -80,6 +80,7 @@
         <span class="flex items-center gap-2">
           <EpicIcon color={epic.color} class="size-5" />
           <span class="ml-auto font-mono text-xs text-sub" title={m.projects_col_issues()}>
+            <span class="sr-only">{m.projects_col_issues()}</span>
             {epic.progress.completed} / {epic.progress.total}
           </span>
         </span>

@@ -1,8 +1,7 @@
 <!--
   Topbar right side: palette trigger, the command palette, the `?` overlay, the
   palette-owned create-project dialog and the global shortcuts (⌘K, /, ?, g…, c).
- The app-wide <Toaster> lives in the
-  root layout (src/routes/+layout.svelte), so it is not rendered here.
+  The app-wide toaster lives in the root layout.
 -->
 <script module lang="ts">
   export interface TopbarProject {
@@ -271,10 +270,6 @@
   </kbd>
 </Button>
 
-<!--
-  Spacer: the former in-flow Toaster <section> took a slot in the topbar's `gap-2` row and pushed the trigger 8px
-  in from the edge. The Toaster now lives in the root layout.
--->
 <Button variant="ghost" size="icon" aria-label={dark ? m.editor_shell_light_mode() : m.editor_shell_dark_mode()}
   onclick={() => theme.setTheme(dark ? 'light' : 'dark')}>
   {#if dark}<SunIcon />{:else}<MoonIcon />{/if}

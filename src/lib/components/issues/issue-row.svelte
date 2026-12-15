@@ -309,7 +309,7 @@
     <time
       datetime={createdDate.toISOString()}
       title={`Created ${formatDate(createdDate, ROW_TIME_TITLE_OPTS, locale)}`}
-      class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
+      class="hidden w-20 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(createdDate, renderNow, locale)}
     </time>
@@ -319,7 +319,7 @@
     <time
       datetime={updatedDate.toISOString()}
       title={`Updated ${formatDate(updatedDate, ROW_TIME_TITLE_OPTS, locale)}`}
-      class="hidden w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
+      class="hidden w-20 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground sm:block"
     >
       {relativeTime(updatedDate, renderNow, locale)}
     </time>

@@ -1,6 +1,6 @@
 <!-- Everything below the filter / display providers. -->
 <script lang="ts">
-  import { expandIssue, measureIssues, switchLayout } from '@/lib/svelte/workbench-motion';
+  import { issueOrigin, measureIssues, switchLayout } from '@/lib/svelte/workbench-motion';
   import { tick } from 'svelte';
   import { m } from '@/lib/i18n';
   import type { Component } from 'svelte';
@@ -195,13 +195,16 @@
   });
   let openerId: string | null = null;
 
+  let origin = $state.raw<ReturnType<typeof issueOrigin>>();
   const selectIssue = (issue: IssueRow) => {
     if (isPendingIssue(issue)) return;
     openerId = issue.id;
-    expandIssue(issue.id, () => setSearchParams({ issue: issue.key }));
+    origin = issueOrigin(issue.id);
+    setSearchParams({ issue: issue.key });
   };
 
   const closeIssue = () => {
+    origin = undefined;
     setSearchParams({ issue: null });
     const id = openerId ?? selected?.id;
     afterFrame(() => focusIssueElement(id));
@@ -326,7 +329,7 @@
         {/if}
         {#if selected}
           {#await import('@/lib/components/issue-detail/issue-detail-pane.svelte') then { default: IssueDetailPane }}
-            <IssueDetailPane expanded issue={selected} {mutations} onClose={closeIssue} />
+            <IssueDetailPane expanded {origin} issue={selected} {mutations} onClose={closeIssue} />
           {/await}
         {/if}
       </div>

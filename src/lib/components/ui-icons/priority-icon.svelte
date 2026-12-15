@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import { m } from '@/lib/i18n';
   import { cn } from '@/lib/utils';
   import { PRIORITY_LABEL } from '@/lib/issue-model';
 
@@ -32,7 +33,7 @@
 
 <svg data-slot="priority-icon" data-priority={priority} width={size} height={size}
   viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"
-  stroke-linejoin="round" role="img" aria-label={PRIORITY_LABEL[priority]}
+  stroke-linejoin="round" role="img" aria-label={m.issues_chip_priority_aria({ value: PRIORITY_LABEL[priority] })}
   class={cn('shrink-0', PRIORITY_CLASS[priority], className)} {...rest}>
   {#if priority === 'high'}<path d="M3.5 8 8 3.5 12.5 8M3.5 12.5 8 8l4.5 4.5" />
   {:else if priority === 'medium'}<path d="M4 6h8M4 10h8" />
