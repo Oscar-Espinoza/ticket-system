@@ -8,10 +8,11 @@
 // projects. neon-http: multi-row changes go through db.batch.
 
 import { m } from '@/lib/i18n';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projectMembers, projects, users } from '@/db/schema';
+import { hasPgCode } from '@/lib/db-errors';
 import { authorizeProjectAction } from '@/lib/action-auth';
 import { commitWithEvents, prepareIssueEvents, publishIssueEvents } from '@/lib/events';
 import {
@@ -48,6 +49,35 @@ async function loadTarget(projectId: string, memberId: string) {
   return row ?? null;
 }
 
+/**
+ * First statement of every batch here: locks the caller's and the target's rows
+ * and aborts the batch (division by zero, 22012) if either role changed since
+ * it was read. Without it a removal crossing a transfer leaves no owner, and
+ * two transfers leave two.
+ */
+function lockRoles(projectId: string, ...rows: { userId: string; role: ProjectRole }[]) {
+  const expected = sql.join(rows.map(({ userId, role }) => sql`(${userId}, ${role})`), sql`, `);
+  return db.execute(sql`
+    select 1 / (case when (select count(*) from (
+      select pm.id from ${projectMembers} pm
+      join (values ${expected}) as expected(user_id, role) on expected.user_id = pm.user_id and expected.role = pm.role::text
+      where pm.project_id = ${projectId}
+      order by pm.id for update of pm
+    ) held) = ${rows.length} then 1 else 0 end) as ok
+  `);
+}
+
+/** Runs the batch; false when a role changed meanwhile and nothing was written. */
+async function rolesHeld(write: () => Promise<unknown>) {
+  try {
+    await write();
+    return true;
+  } catch (err) {
+    if (hasPgCode(err, '22012') || hasPgCode(err, '40P01')) return false;
+    throw err;
+  }
+}
+
 export async function removeMember(
   _prevState: RemoveMemberState,
   formData: FormData,
@@ -73,8 +103,11 @@ export async function removeMember(
     return { errors: { server: 'Forbidden' } };
   }
 
-  await commitWithEvents(
-    [db.delete(projectMembers).where(and(eq(projectMembers.id, memberId), eq(projectMembers.projectId, projectId)))],
+  const removed = await rolesHeld(() => commitWithEvents(
+    [
+      lockRoles(projectId, authz, target),
+      db.delete(projectMembers).where(and(eq(projectMembers.id, memberId), eq(projectMembers.projectId, projectId))),
+    ],
     [
       {
         projectId,
@@ -84,7 +117,8 @@ export async function removeMember(
         data: { userId: target.userId, name: target.name, summary: `removed ${target.name}` },
       },
     ],
-  );
+  ));
+  if (!removed) return { errors: { server: m.projects_err_member_changed() } };
 
   refreshesData();
   return { success: true };
@@ -108,8 +142,9 @@ export async function updateMemberRole(input: {
     return FORBIDDEN;
   }
 
-  await commitWithEvents(
+  const changed = await rolesHeld(() => commitWithEvents(
     [
+      lockRoles(input.projectId, authz, target),
       db
         .update(projectMembers)
         .set({ role: input.role })
@@ -130,7 +165,8 @@ export async function updateMemberRole(input: {
         },
       },
     ],
-  );
+  ));
+  if (!changed) return fail(m.projects_err_member_changed());
 
   refreshesData();
   return { ok: true };
@@ -164,7 +200,8 @@ export async function transferOwnership(input: {
     },
   ]);
   // One batch (one transaction) so the project never has two owners or none.
-  await db.batch([
+  const transferred = await rolesHeld(() => db.batch([
+    lockRoles(input.projectId, authz, target),
     db
       .update(projectMembers)
       .set({ role: 'admin' })
@@ -185,7 +222,8 @@ export async function transferOwnership(input: {
       .set({ ownerId: target.userId, updatedAt: now })
       .where(eq(projects.id, input.projectId)),
     insert,
-  ]);
+  ]));
+  if (!transferred) return fail(m.projects_err_member_changed());
   publishIssueEvents(stored);
 
   refreshesData();

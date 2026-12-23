@@ -1050,6 +1050,7 @@
   "projects_err_recurring_not_found": "Recurring issue not found.",
   "projects_err_template_not_found": "Template not found.",
   "projects_err_member_not_found": "Member not found.",
+  "projects_err_member_changed": "The members changed meanwhile. Reload and try again.",
   "projects_err_invalid_text": "Invalid text.",
   "projects_err_invalid_health": "Invalid health.",
   "projects_err_lead_member": "The lead must be a project member.",

@@ -1050,6 +1050,7 @@
   "projects_err_recurring_not_found": "Ticket recurrente no encontrado.",
   "projects_err_template_not_found": "Plantilla no encontrada.",
   "projects_err_member_not_found": "Miembro no encontrado.",
+  "projects_err_member_changed": "Los miembros cambiaron mientras tanto. Recarga e inténtalo de nuevo.",
   "projects_err_invalid_text": "Texto no válido.",
   "projects_err_invalid_health": "Salud no válida.",
   "projects_err_lead_member": "El responsable debe ser miembro del proyecto.",
