@@ -21,7 +21,7 @@
 // - (prevState, formData: FormData) actions take a real FormData on the client;
 //   it is sent as entries and rebuilt server-side (string fields only).
 //
-// Run: node scripts/gen-remote-actions.mjs   (re-run after editing actions)
+// Run: node scripts/gen-remote-actions.mjs   (re-run after editing actions; --check only says if a file is out of date)
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -35,6 +35,13 @@ const sources = fs
   .readdirSync(actionsDir)
   .filter((f) => f.endsWith('.ts'))
   .map((f) => path.join(actionsDir, f));
+
+const checking = process.argv.includes('--check');
+const stale = [];
+function write(file, text) {
+  if (!checking) return fs.writeFileSync(file, text);
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) stale.push(path.relative(root, file));
+}
 
 const nameFor = (file) => path.basename(file, '.ts');
 
@@ -138,8 +145,12 @@ for (const file of sources.sort()) {
   }
   // Re-export the action module's types so callers can import them from here.
   if (typeNames.length) client.push(`export type { ${[...new Set(typeNames)].join(', ')} } from '${importPath}';`);
-  fs.writeFileSync(path.join(outRemote, `${mod}.remote.ts`), remote.join('\n') + '\n');
-  fs.writeFileSync(path.join(outClient, `${mod}.ts`), client.join('\n') + '\n');
+  write(path.join(outRemote, `${mod}.remote.ts`), remote.join('\n') + '\n');
+  write(path.join(outClient, `${mod}.ts`), client.join('\n') + '\n');
 }
 console.log(`${report.length} actions wrapped from ${sources.length} files`);
 if (process.argv.includes('--list')) console.log(report.join('\n'));
+if (stale.length) {
+  console.error(`Out of date, run npm run gen:actions:\n${stale.join('\n')}`);
+  process.exit(1);
+}

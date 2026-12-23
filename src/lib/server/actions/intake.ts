@@ -16,6 +16,7 @@ import { stripMentions } from '@/lib/mentions';
 import { defaultNewIssueState, firstStateOfType } from '@/lib/workflow';
 import { appUrl } from '@/lib/integrations/app-url';
 import { checkFormStamp, generateIntakeToken } from '@/lib/integrations/intake';
+import { derivedUuid } from '@/lib/server/secrets';
 import { EMAIL_RE, refreshesData, type ActionResult } from '@/lib/server/action-kit';
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -144,11 +145,14 @@ export async function submitIntakeRequest(
     .filter(Boolean)
     .join('\n\n');
 
+  // The same form sent again (a retry after an error, a double click) gives the
+  // same id, so it finishes the first attempt instead of adding a second issue.
+  const id = derivedUuid(JSON.stringify([project.id, formData.get('stamp'), values]), 'intake form');
   const result = await createIssue(SYSTEM_ACTOR, project.id, {
     title: values.title,
     description,
     ...(state ? { stateId: state.id } : {}),
-  });
+  }, { id });
   if (!result.ok) {
     console.error('[intake] createIssue failed', result.error);
     return { values, errors: { server: m.auth_login_generic() } };
@@ -162,7 +166,7 @@ export async function submitIntakeRequest(
   });
 
   await db.insert(customerRequests).values({
-    id: crypto.randomUUID(),
+    id,
     projectId: project.id,
     ticketId: result.issue.id,
     customerId: customer?.id ?? null,
@@ -171,7 +175,7 @@ export async function submitIntakeRequest(
     email: values.email,
     body: values.description || values.title,
     createdAt: new Date(),
-  });
+  }).onConflictDoNothing();
 
   return { status: 'success' };
 }

@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { m } from '@/lib/i18n';
 import { db } from '@/lib/db';
 import { projectMembers, uploads } from '@/db/schema';
+import { fileLimitError } from '@/lib/file-limits';
 import {
   ATTACHMENT_TITLE_MAX,
   MAX_ATTACHMENT_BYTES,
@@ -53,6 +54,9 @@ export async function createUpload(
   if (!isPreviewableImage(claimed) || !sniffed) {
     return { ok: false, error: m.editor_err_upload_type() };
   }
+
+  const full = await fileLimitError(projectId, size);
+  if (full) return { ok: false, error: full };
 
   const id = crypto.randomUUID();
   await db.insert(uploads).values({

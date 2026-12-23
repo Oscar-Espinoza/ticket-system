@@ -50,6 +50,7 @@ Open `APP_URL`, sign up, create a workspace and invite people.
   address and `ADDRESS_HEADER` is unset, the server logs one warning saying so.
 - **Uploads**: the image sets `BODY_SIZE_LIMIT=6M` (attachments and uploads are
   capped at 4 MB, webhooks at 5 MB). Raise it in the environment if you need more.
+  Files are stored in Postgres; `FILE_LIMIT_TOTAL_MB` and `FILE_LIMIT_PROJECT_MB` limit them (no limit by default).
 - **Updates**: `git pull && docker compose up -d --build`. The new container
   applies any new migrations before it serves requests; if a migration fails it
   exits instead of starting (`docker compose logs app`).
@@ -351,19 +352,9 @@ cards (MCP Apps) in `MCP_VIEW_REDIRECT_URIS` (see "Text or cards" in
 
 ## Database tests
 
-The tests in `src/tests/local-db` and `src/tests/mcp` run the issue service against a throwaway
-local Postgres, never against Neon: they are skipped unless `LOCAL_DB_TESTS=1`
-and `DATABASE_URL` points at this machine.
-
-```bash
-docker run -d --rm --name ts-pg -p 5433:5432 --tmpfs /var/lib/postgresql/data \
-  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=main postgres:17-alpine
-DATABASE_URL=postgres://postgres:postgres@localhost:5433/main node scripts/migrate.mjs
-npm run test:db
-```
-
-`migrate.mjs` needs a moment after `docker run` while Postgres starts; it
-retries on its own.
+`npm run test:db` runs the tests in `src/tests/local-db` and `src/tests/mcp`, never against Neon: it makes a
+new database on the Postgres at :5433 (starting one with Docker if nothing answers), migrates it and drops it
+at the end. `TEST_DATABASE_URL` points it at another Postgres on this machine.
 
 `npm run test:db:neon` runs the same suite through the Neon driver (what
 Vercel uses). It needs the local Neon proxy in front of the same, still running
@@ -371,6 +362,9 @@ Postgres (CI runs it as the `neon-driver` job; each query is a separate HTTP
 round trip through the proxy, so `test:db:neon` uses a 120 s test timeout):
 
 ```bash
+docker run -d --rm --name ts-pg -p 5432:5432 --tmpfs /var/lib/postgresql/data \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=main postgres:17-alpine
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/main node scripts/migrate.mjs
 docker network create ts-test && docker network connect ts-test ts-pg
 docker exec -i ts-pg psql -U postgres -d main < docker/neon-proxy-test-init.sql
 docker run -d --rm --name ts-neon --network ts-test -p 4444:4444 \

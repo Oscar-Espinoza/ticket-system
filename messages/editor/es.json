@@ -528,6 +528,8 @@
   "editor_err_issue_not_found": "No se encontró el ticket.",
   "editor_err_file_empty": "El archivo está vacío.",
   "editor_err_files_max": "Los archivos pueden pesar {max} como máximo.",
+  "editor_err_project_files_full": "Los archivos de este proyecto llegaron a su límite de {max}. Elimina adjuntos que ya no necesites o agrega un enlace al archivo.",
+  "editor_err_all_files_full": "Los archivos de todos los proyectos juntos llegaron a su límite de {max}. Elimina adjuntos que ya no necesites, agrega un enlace al archivo o pide más espacio a quien administra este servidor.",
   "editor_err_url_invalid": "Escribe una URL http(s) válida.",
   "editor_err_attachment_not_found": "No se encontró el adjunto.",
   "editor_err_attachment_delete_denied": "Solo quien lo subió o un administrador del proyecto puede eliminarlo.",

@@ -223,6 +223,7 @@ export default defineConfig(async ({ mode, command }) => {
       environment: 'node',
       globals: true,
       setupFiles: ['src/tests/setup.ts'],
+      testTimeout: 15_000,
       server: {
         deps: {
           external: [/\/\.svelte-kit\/paraglide-test\//],

@@ -1,9 +1,10 @@
 // Real Better Auth email/password integration checks (AUTH-01, AUTH-03, AUTH-04, MAX_NAME_LENGTH).
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { users } from '@/db/schema';
+import { localDb } from './guard';
 
 vi.mock('$app/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('$app/server')>()),
@@ -17,10 +18,7 @@ const uniqueEmail = (tag: string) => {
   return email;
 };
 
-describe('Email/password authentication (AUTH-01, AUTH-03, AUTH-04)', () => {
-  beforeAll(() => {
-    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
-  });
+describe.skipIf(!localDb)('Email/password authentication (AUTH-01, AUTH-03, AUTH-04)', () => {
   afterAll(async () => {
     if (createdEmails.length) await db.delete(users).where(inArray(users.email, createdEmails));
   });

@@ -6,8 +6,9 @@ const caller = vi.hoisted(() => ({ id: '' }));
 vi.mock('@/lib/session', async (orig) => ({ ...(await orig<typeof import('@/lib/session')>()), getSession: async () => ({ user: { id: caller.id } }) }));
 
 import { db } from '@/lib/db';
-import { projectMembers, projects } from '@/db/schema';
+import { projectMembers, projects, workspaceMembers, workspaces } from '@/db/schema';
 import { removeMember, transferOwnership, updateMemberRole } from '@/lib/server/actions/members';
+import { revokeWorkspaceMembership } from '@/lib/workspace-access';
 import { localDb, makeProject, makeUser } from './fixtures';
 
 /** Runs `first` after `second` has read the members and just before it writes. */
@@ -70,5 +71,27 @@ describe.skipIf(!localDb)('project ownership', () => {
   it('keeps the old owner when the chosen person was just removed', async () => {
     await crossing(async () => { as(admin); await remove(ana); }, () => transferTo(ana));
     expect(await owners()).toBe(owner);
+  });
+
+  it('leaves every project with one owner when someone leaves the workspace during a transfer', async () => {
+    const boss = await makeUser('boss');
+    const now = new Date();
+    const workspace = crypto.randomUUID();
+    await db.insert(workspaces).values({ id: workspace, name: 'W', slug: workspace, ownerId: boss, createdAt: now, updatedAt: now });
+    const join = (userId: string, role: 'owner' | 'member') => ({ id: crypto.randomUUID(), workspaceId: workspace, userId, role, createdAt: now });
+    await db.insert(workspaceMembers).values([join(boss, 'owner'), join(owner, 'member'), join(ana, 'member')]);
+    await db.update(projects).set({ workspaceId: workspace }).where(eq(projects.id, project));
+
+    // Ana leaves just as the project becomes hers: it goes to the workspace owner.
+    await crossing(() => transferTo(ana), () => revokeWorkspaceMembership(workspace, ana));
+    expect(await owners()).toBe(boss);
+    expect(await rowOf(ana)).toBeUndefined();
+
+    // The owner leaves just after giving it to Ben: it stays Ben's.
+    as(boss);
+    await transferTo(owner);
+    await crossing(async () => { as(owner); await transferTo(ben); }, () => revokeWorkspaceMembership(workspace, owner));
+    expect(await owners()).toBe(ben);
+    expect(await rowOf(owner)).toBeUndefined();
   });
 });

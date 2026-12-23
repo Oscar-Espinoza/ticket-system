@@ -25,6 +25,7 @@ import {
   parseLinkUrl,
   type AttachmentView,
 } from '@/lib/attachment-utils';
+import { fileLimitError } from '@/lib/file-limits';
 import { formatIssueKey } from '@/lib/tickets';
 
 export type AttachmentResult =
@@ -135,8 +136,9 @@ export async function addFileAttachment(
   if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
     return { ok: false, error: m.editor_err_files_max({ max: MAX_ATTACHMENT_LABEL }) };
   }
-  const issue = await loadIssue(projectId, input.ticketId);
+  const [issue, full] = await Promise.all([loadIssue(projectId, input.ticketId), fileLimitError(projectId, input.bytes.byteLength)]);
   if (!issue) return { ok: false, error: m.editor_err_issue_not_found() };
+  if (full) return { ok: false, error: full };
 
   const now = new Date();
   const row = {

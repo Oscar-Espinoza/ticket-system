@@ -22,6 +22,7 @@ vi.mock('@/lib/auth', () => ({
   },
 }));
 
+import { localDb } from './guard';
 import { db } from '@/lib/db';
 import { apiKeys, invitations, notifications, projectMembers, projects, tickets, users, workflowStates, workspaceMembers, workspaces } from '@/db/schema';
 import { generateApiKey } from '@/lib/api-auth';
@@ -88,7 +89,7 @@ let project: Awaited<ReturnType<typeof insertProject>>;
 let otherProject: Awaited<ReturnType<typeof insertProject>>;
 
 beforeAll(async () => {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
+  if (!localDb) return;
   [owner, member, outsider] = await Promise.all([insertUser('owner'), insertUser('member'), insertUser('outsider')]);
   [project, otherProject] = await Promise.all([insertProject(owner, [member]), insertProject(outsider)]);
 });
@@ -103,7 +104,7 @@ beforeEach(() => {
   session.userId = owner;
 });
 
-describe('project & role access control', () => {
+describe.skipIf(!localDb)('project & role access control', () => {
   it('enforces requireProjectMember, requireProjectOwner, getMemberProject, and getProjectsForUser', async () => {
     expect((await requireProjectMember(project.id, owner)).role).toBe('owner');
     expect((await requireProjectMember(project.id, member)).role).toBe('member');
@@ -148,7 +149,7 @@ describe('project & role access control', () => {
   });
 });
 
-describe('membership invitations & removal', () => {
+describe.skipIf(!localDb)('membership invitations & removal', () => {
   it('generateInviteLink is owner-only and replaces the active token', async () => {
     const p = await insertProject(owner, [member]);
     const fd = new FormData();
@@ -215,7 +216,7 @@ describe('membership invitations & removal', () => {
   });
 });
 
-describe('tickets isolation, concurrency, trash/restore & auth', () => {
+describe.skipIf(!localDb)('tickets isolation, concurrency, trash/restore & auth', () => {
   it('assigns unique numbers under concurrent creation and rejects invalid input or foreign state', async () => {
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => createTicket({ projectId: project.id, title: `C${i}` })));
     const nums = results.map((r) => (r.ok ? r.ticket!.number : -1));
@@ -297,7 +298,7 @@ describe('tickets isolation, concurrency, trash/restore & auth', () => {
   });
 });
 
-describe('workspace removal & leave project-access revocation', () => {
+describe.skipIf(!localDb)('workspace removal & leave project-access revocation', () => {
   const ORIGIN = process.env.PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || 'http://localhost:3000';
   let rpcId = 0;
 

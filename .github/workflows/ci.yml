@@ -1,13 +1,6 @@
-# CI: static verification (type-check, lint, build, migration drift) and
-# database tests (pg + Neon HTTP/WebSocket smoke) run as two non-overlapping
-# parallel jobs with cached node_modules and incremental check/lint caches.
-#
-# Public repo trigger policy:
-# - Runs on pull requests, manual dispatch, and direct pushes to main.
-# - Cancels superseded runs on the same ref.
-# - Skips duplicate push-to-main runs for PR merge commits (already verified on
-#   the pull_request merge ref), giving at most one CI run per merged change.
-#
+# CI runs the same command as a push from your machine, `npm run check:all`,
+# plus the hosted database driver (Neon) against a local proxy. It is a second
+# opinion: what stops a bad release is `npm run deploy` (vercel.json).
 # No repository secrets are used and nothing here can reach a hosted database.
 name: CI
 
@@ -26,101 +19,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  BETTER_AUTH_SECRET: ci-only-dummy-secret-not-used-anywhere
-  BETTER_AUTH_URL: http://localhost:3000
-  PUBLIC_APP_URL: http://localhost:3000
-  DATABASE_DRIVER: pg
-  DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
-  TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/ci
-
 jobs:
-  # Type-check, lint, production build, and schema drift (no Postgres container needed).
-  static:
-    if: "github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #')"
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24
-
-      - name: Cache node_modules
-        id: nm-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node24-nm-${{ hashFiles('package-lock.json') }}
-
-      - name: Install dependencies
-        if: steps.nm-cache.outputs.cache-hit != 'true'
-        run: npm ci --no-audit --no-fund
-
-      - name: Restore check & lint caches
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            .svelte-kit/.svelte-check
-            .svelte-kit/.eslintcache
-          key: ${{ runner.os }}-ci-static-v1-${{ github.ref }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-ci-static-v1-${{ github.ref }}-
-            ${{ runner.os }}-ci-static-v1-
-            ${{ runner.os }}-ci-caches-v2-
-
-      - name: Prepare app
-        run: |
-          set -euo pipefail
-          npx svelte-kit sync &
-          sync_pid=$!
-          node scripts/i18n-compile.mjs &
-          i18n_pid=$!
-          npm run build:mcp-ui &
-          mcp_pid=$!
-          wait "$sync_pid" "$i18n_pid" "$mcp_pid"
-
-      - name: Type-check, lint, build & schema drift (parallel)
-        run: |
-          set -euo pipefail
-          fail=0
-          run_bg() {
-            local name="$1"; shift
-            (
-              t0=$(date +%s)
-              rc=0
-              "$@" >"$RUNNER_TEMP/$name.log" 2>&1 || rc=$?
-              echo $(( $(date +%s) - t0 )) >"$RUNNER_TEMP/$name.sec"
-              exit "$rc"
-            ) &
-            eval "${name}_pid=$!"
-          }
-          wait_one() {
-            local name="$1"
-            eval "local pid=\$${name}_pid"
-            if wait "$pid"; then
-              echo "✓ $name ($(cat "$RUNNER_TEMP/$name.sec" 2>/dev/null || echo ?)s)"
-            else
-              echo "::group::✗ $name failed ($(cat "$RUNNER_TEMP/$name.sec" 2>/dev/null || echo ?)s)"
-              cat "$RUNNER_TEMP/$name.log"
-              echo "::endgroup::"
-              fail=1
-            fi
-          }
-
-          run_bg check npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental
-          run_bg lint npx eslint --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache --concurrency 2
-          run_bg build npx vite build
-          run_bg schema bash -c 'npx drizzle-kit generate && [ -z "$(git status --porcelain -- src/db/migrations)" ] && node scripts/check-migrations.mjs'
-
-          for step in check lint build schema; do
-            wait_one "$step"
-          done
-          exit "$fail"
-
-  # Unit + local-db tests (pg) and Neon HTTP/WebSocket driver smoke tests.
-  tests:
+  check:
+    # A merged pull request was already checked.
     if: "github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request #')"
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -128,27 +29,12 @@ jobs:
       postgres:
         image: postgres:17-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
         env:
-          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d ci"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 15
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - name: Refuse to run against a non-local database
-        run: |
-          for var in DATABASE_URL TEST_DATABASE_URL; do
-            host="$(node -e 'console.log(new URL(process.env[process.argv[1]]).hostname)' "$var")"
-            case "$host" in
-              localhost|127.0.0.1) ;;
-              *) echo "::error::$var host is '$host', not localhost/127.0.0.1"; exit 1 ;;
-            esac
-          done
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -166,66 +52,34 @@ jobs:
         if: steps.nm-cache.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
 
-      - name: Restore test i18n cache
+      - name: Restore check caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: .svelte-kit/paraglide-test
-          key: ${{ runner.os }}-ci-test-i18n-v1-${{ hashFiles('messages/*.json') }}
+          path: |
+            .svelte-kit/.svelte-check
+            .svelte-kit/.eslintcache
+            .svelte-kit/paraglide-test
+          key: ${{ runner.os }}-ci-v3-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-ci-test-i18n-v1-
-            ${{ runner.os }}-ci-caches-v2-
+            ${{ runner.os }}-ci-v3-${{ github.ref }}-
+            ${{ runner.os }}-ci-v3-
 
-      - name: Prepare & migrate database
+      - name: Start the Neon proxy
         run: |
-          set -euo pipefail
-          npx svelte-kit sync &
-          sync_pid=$!
-          node scripts/i18n-compile.mjs &
-          i18n_pid=$!
-          npm run build:mcp-ui &
-          mcp_pid=$!
-          node scripts/migrate.mjs &
-          mig_pid=$!
-          wait "$sync_pid" "$i18n_pid" "$mcp_pid" "$mig_pid"
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
+          docker run -d --name neon-proxy --network host -e PG_CONNECTION_STRING="$TEST_DATABASE_URL" \
+            ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
 
-      - name: Run pg test suite & Neon driver smoke tests
+      - name: Every check
+        run: npm run check:all
+
+      - name: Neon driver
         env:
-          NEON_PROXY_HOST: localhost:4444
+          BETTER_AUTH_SECRET: ci-only-dummy-secret-not-used-anywhere
+          BETTER_AUTH_URL: http://localhost:3000
+          PUBLIC_APP_URL: http://localhost:3000
         run: |
-          set -euo pipefail
-          # Pull and start Neon proxy in parallel with the pg vitest run.
-          (
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docker/neon-proxy-test-init.sql
-            docker run -d --name neon-proxy --network host \
-              -e PG_CONNECTION_STRING="$DATABASE_URL" \
-              ghcr.io/timowilhelm/local-neon-http-proxy@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
-            for i in $(seq 1 60); do
-              if curl -s -o /dev/null "http://localhost:4444/"; then exit 0; fi
-              sleep 0.5
-            done
-            docker logs neon-proxy || true
-            echo "::error::the Neon proxy did not start"
-            exit 1
-          ) >"$RUNNER_TEMP/neon-proxy.log" 2>&1 &
-          proxy_pid=$!
-
-          t_pg=$(date +%s)
-          LOCAL_DB_TESTS=1 npx vitest run --testTimeout 15000 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-pg.json"
-          node scripts/assert-no-skips.mjs "$RUNNER_TEMP/vitest-pg.json"
-          echo "✓ pg vitest ($(( $(date +%s) - t_pg ))s)"
-
-          if ! wait "$proxy_pid"; then
-            cat "$RUNNER_TEMP/neon-proxy.log"
-            exit 1
-          fi
-
-          t_neon=$(date +%s)
-          npm run test:db:neon -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest-neon.json"
-          node -e '
-            const fs = require("node:fs");
-            const r = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            const passed = r.testResults.flatMap(f => f.assertionResults).filter(t => t.status === "passed").length;
-            if (passed < 3) { console.error("::error::expected >=3 Neon smoke tests passed, got " + passed); process.exit(1); }
-            console.log("neon smoke passed:", passed);
-          ' "$RUNNER_TEMP/vitest-neon.json"
-          echo "✓ neon smoke ($(( $(date +%s) - t_neon ))s)"
+          DATABASE_URL="$TEST_DATABASE_URL" DATABASE_DRIVER=pg node scripts/migrate.mjs
+          export TEST_DATABASE_URL=postgres://postgres:postgres@db.localtest.me:5432/postgres
+          npm run test:db:neon | tee neon.log
+          grep -Eq 'Tests +.*\b3 passed' neon.log # the name filter must still find its three tests

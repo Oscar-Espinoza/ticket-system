@@ -77,13 +77,11 @@ not a local host, so a hosted `.env.local` can never be written to by a test.
 Put a local one in front: `DATABASE_URL=postgres://postgres:postgres@localhost:5433/main
 DATABASE_DRIVER=pg npx vitest run <file>`.
 
-- `src/tests/*.test.ts` — unit tests. A few older ones (auth, db, membership,
-  projects, tickets, github-account) write to whatever local `DATABASE_URL` is set.
-- `src/tests/local-db/` — the issue service against a throwaway local Postgres
-  (`npm run test:db` on the standard driver, `npm run test:db:neon` through the
-  Neon driver; setup in docs/SELF_HOSTING.md). Skipped unless `LOCAL_DB_TESTS=1`;
-  with it set, a `DATABASE_URL` that is not a local host is an error, so they
-  never touch Neon and never skip silently. CI also fails if any of them skip.
+- `src/tests/*.test.ts` need no database.
+- `src/tests/local-db/` and `src/tests/mcp/` run against a local Postgres. `npm run test:db [file…]` makes a new
+  database on :5433 (starting Postgres with Docker if needed), migrates it, runs them and drops it.
+  `npm run test:db:neon` runs three of them through the Neon driver (docs/SELF_HOSTING.md).
+- No test can connect to anything but this machine (`src/tests/setup.ts`).
 
 ## Database tooling
 

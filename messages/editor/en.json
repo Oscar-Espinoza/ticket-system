@@ -528,6 +528,8 @@
   "editor_err_issue_not_found": "Issue not found.",
   "editor_err_file_empty": "The file is empty.",
   "editor_err_files_max": "Files can be at most {max}.",
+  "editor_err_project_files_full": "This project’s files have reached their limit of {max}. Delete attachments you no longer need, or add a link to the file instead.",
+  "editor_err_all_files_full": "The files of all projects together have reached their limit of {max}. Delete attachments you no longer need, add a link to the file instead, or ask whoever runs this server for more room.",
   "editor_err_url_invalid": "Enter a valid http(s) URL.",
   "editor_err_attachment_not_found": "Attachment not found.",
   "editor_err_attachment_delete_denied": "Only the uploader or a project admin can delete this.",

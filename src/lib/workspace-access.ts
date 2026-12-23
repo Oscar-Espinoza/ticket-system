@@ -5,7 +5,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { cache } from '@/lib/kit/request';
-import { and, asc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { appUrl } from '@/lib/integrations/app-url';
@@ -147,44 +147,13 @@ export async function revokeWorkspaceMembership(
     )[0]?.ownerId;
   if (!workspaceOwnerId || workspaceOwnerId === userId) return false;
 
-  const owned = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.workspaceId, workspaceId), eq(projects.ownerId, userId)));
-  const ownedIds = owned.map((p) => p.id);
-  const now = new Date();
-
-  const workspaceProjectIds = db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(eq(projects.workspaceId, workspaceId));
-
-  const ownershipTransfers: BatchQuery[] =
-    ownedIds.length > 0
-      ? [
-          db
-            .update(projects)
-            .set({ ownerId: workspaceOwnerId, updatedAt: now })
-            .where(and(eq(projects.workspaceId, workspaceId), inArray(projects.id, ownedIds))),
-          db
-            .insert(projectMembers)
-            .values(
-              ownedIds.map((projectId) => ({
-                id: crypto.randomUUID(),
-                projectId,
-                userId: workspaceOwnerId,
-                role: 'owner' as const,
-                createdAt: now,
-              })),
-            )
-            .onConflictDoUpdate({
-              target: [projectMembers.projectId, projectMembers.userId],
-              set: { role: 'owner' },
-            }),
-        ]
-      : [];
+  const inWorkspace = eq(projects.workspaceId, workspaceId);
+  const workspaceProjectIds = db.select({ id: projects.id }).from(projects).where(inWorkspace);
+  const theirMemberships = and(eq(projectMembers.userId, userId), inArray(projectMembers.projectId, workspaceProjectIds));
 
   await db.batch([
+    // An ownership transfer locks the same rows first, so what follows sees it finished or makes it stop.
+    db.select({ id: projectMembers.id }).from(projectMembers).where(theirMemberships).orderBy(projectMembers.id).for('update'),
     db
       .delete(workspaceMembers)
       .where(
@@ -194,10 +163,17 @@ export async function revokeWorkspaceMembership(
           ne(workspaceMembers.role, 'owner'),
         ),
       ),
-    ...ownershipTransfers,
+    db.execute(sql`
+      insert into ${projectMembers} (id, project_id, user_id, role, created_at)
+      select gen_random_uuid()::text, ${projects.id}, ${workspaceOwnerId}, 'owner', ${new Date().toISOString()}::timestamp
+      from ${projects} where ${and(inWorkspace, eq(projects.ownerId, userId))}
+      on conflict (project_id, user_id) do update set role = 'owner'
+    `),
     db
-      .delete(projectMembers)
-      .where(and(eq(projectMembers.userId, userId), inArray(projectMembers.projectId, workspaceProjectIds))),
+      .update(projects)
+      .set({ ownerId: workspaceOwnerId, updatedAt: new Date() })
+      .where(and(inWorkspace, eq(projects.ownerId, userId))),
+    db.delete(projectMembers).where(theirMemberships),
     ...(options.extraStatements ?? []),
   ]);
   return true;
