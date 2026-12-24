@@ -30,4 +30,4 @@
   <PlusIcon />
   {m.editor_dash_new_title()}
 </Button>
-<DashboardDetailsDialog bind:open {projects} />
+{#if open}<DashboardDetailsDialog {projects} onClose={() => (open = false)} />{/if}

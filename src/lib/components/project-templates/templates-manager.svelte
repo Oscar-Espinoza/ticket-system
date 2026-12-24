@@ -147,16 +147,13 @@
     </ul>
   {/if}
 
-  <!-- The create/update/delete wrappers refresh the page data themselves, so
-       The action wrappers refresh the page after saving / deleting. -->
-  <TemplateDialog
-    open={dialog !== null}
-    onOpenChange={(open) => {
-      if (!open) dialog = null;
-    }}
-    template={dialog?.kind === 'edit' ? dialog.template : undefined}
-    {projects}
-    {workspaces}
-  />
+  {#if dialog}
+    <TemplateDialog
+      template={dialog.kind === 'edit' ? dialog.template : undefined}
+      {projects}
+      {workspaces}
+      onClose={() => (dialog = null)}
+    />
+  {/if}
   <DeleteTemplateDialog template={deleting} onClose={() => (deleting = null)} />
 </div>

@@ -14,13 +14,13 @@
   } from '@/lib/components/ui/command';
   import { Popover, PopoverContent, PopoverTrigger } from '@/lib/components/ui/popover';
   import { cn } from '@/lib/utils';
+  import type { FieldControl } from './field.svelte';
 
   let {
-    id,
     timezones,
     value = $bindable(),
-  }: {
-    id: string;
+    ...control
+  }: FieldControl & {
     timezones: string[];
     value: string;
   } = $props();
@@ -39,7 +39,7 @@
       {#snippet child({ props })}
         <Button
           {...props}
-          {id}
+          {...control}
           type="button"
           variant="outline"
           role="combobox"

@@ -11,10 +11,10 @@
   import PropertyChips from '@/lib/components/productivity/property-chips.svelte';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
   import Field from '@/lib/components/settings/field.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Textarea } from '@/lib/components/ui/textarea';
   import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import type { IssuePatch } from '@/lib/issue-model';
   import { toDateInput } from '@/lib/cycle-utils';
@@ -31,7 +31,7 @@
     type RecurringIssue,
     type RecurringSchedule,
   } from '@/lib/recurring-schedule';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
   import { defaultsToPatch } from './recurring-defaults';
 
@@ -81,8 +81,7 @@
   let start = $state(seed?.schedule.start ?? today);
   let properties = $state<IssuePatch>(seed ? defaultsToPatch(seed.data, data) : {});
   let dueInDays = $state(seed?.data.dueInDays != null ? String(seed.data.dueInDays) : '');
-  let error = $state<{ field?: string; message: string } | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
   const schedule: RecurringSchedule = $derived({
     freq,
@@ -97,7 +96,6 @@
       ? upcomingRuns(parsed.schedule, Math.max(Date.parse(today), Date.parse(start)), PREVIEW_RUNS)
       : [],
   );
-  const fieldError = (field: string) => (error?.field === field ? error.message : undefined);
 
   async function submit() {
     const due = dueInDays.trim() === '' ? null : Number(dueInDays);
@@ -116,12 +114,8 @@
         dueInDays: due,
       },
     };
-    const done = await request.run(
-      () => (item ? updateRecurringIssue({ ...input, id: item.id }) : createRecurringIssue(input)),
-      (failure) => {
-        error = { field: failure.field, message: failure.error };
-        if (!failure.field) toast.error(failure.error);
-      },
+    const done = await form.submit(() =>
+      item ? updateRecurringIssue({ ...input, id: item.id }) : createRecurringIssue(input),
     );
     if (!done) return;
     toast.success(item ? m.projects_recurring_updated() : m.projects_recurring_created());
@@ -130,39 +124,34 @@
 </script>
 
 <FormDialog
+  {form}
   {open}
   {onClose}
   title={item ? m.projects_recurring_edit() : m.projects_recurring_new()}
   description={m.projects_recurring_editor_desc()}
   submit={item ? m.common_save() : m.projects_recurring_create()}
   onSubmit={submit}
-  pending={request.pending}
   disabled={!title.trim() || !parsed.ok}
   class="max-h-[90dvh] overflow-y-auto sm:max-w-xl"
 >
-  <Field id="{uid}-title" label={m.projects_recurring_title()} error={fieldError('title')}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Input
-      id="{uid}-title"
-      bind:value={title}
-      placeholder={m.projects_recurring_title_placeholder()}
-      maxlength={200}
-      autofocus
-      aria-invalid={fieldError('title') ? true : undefined}
-    />
-  </Field>
-  <div class="flex flex-col gap-1.5">
-    <Label for="{uid}-description">{m.common_description()}</Label>
-    <Textarea
-      id="{uid}-description"
-      bind:value={description}
-      placeholder={m.projects_recurring_description_placeholder()}
-      rows={4}
-    />
-    {#if fieldError('description')}
-      <p role="alert" class="text-xs text-destructive">{fieldError('description')}</p>
-    {/if}
-  </div>
+  <TextField
+    {form}
+    field="title"
+    label={m.projects_recurring_title()}
+    bind:value={title}
+    placeholder={m.projects_recurring_title_placeholder()}
+    maxlength={200}
+    autofocus
+  />
+  <TextField
+    {form}
+    field="description"
+    label={m.common_description()}
+    bind:value={description}
+    placeholder={m.projects_recurring_description_placeholder()}
+    multiline
+    rows={4}
+  />
 
   <fieldset class="flex flex-col gap-3">
     <legend class="mb-1.5 text-sm font-medium">{m.projects_recurring_repeat()}</legend>
@@ -236,9 +225,6 @@
         <span class="text-destructive">{parsed.error}</span>
       {/if}
     </div>
-    {#if fieldError('schedule')}
-      <p role="alert" class="text-xs text-destructive">{fieldError('schedule')}</p>
-    {/if}
   </fieldset>
 
   <div class="flex flex-col gap-1.5">
@@ -249,25 +235,22 @@
       showDueDate={false}
     />
   </div>
-  <Field
-    id="{uid}-due"
-    label={m.projects_recurring_due()}
-    hint={m.projects_recurring_due_hint()}
-    error={fieldError('dueInDays')}
-  >
-    <div class="flex items-center gap-2 text-sm">
-      <Input
-        id="{uid}-due"
-        type="number"
-        inputmode="numeric"
-        min={0}
-        max={DUE_IN_DAYS_MAX}
-        value={dueInDays}
-        oninput={(e: Event & { currentTarget: HTMLInputElement }) => (dueInDays = e.currentTarget.value)}
-        placeholder="—"
-        class="h-8 w-20 tabular-nums"
-      />
-      <span class="text-muted-foreground">{m.projects_recurring_due_after()}</span>
-    </div>
+  <Field {form} field="dueInDays" label={m.projects_recurring_due()} hint={m.projects_recurring_due_hint()}>
+    {#snippet children(control)}
+      <div class="flex items-center gap-2 text-sm">
+        <Input
+          {...control}
+          type="number"
+          inputmode="numeric"
+          min={0}
+          max={DUE_IN_DAYS_MAX}
+          value={dueInDays}
+          oninput={(e: Event & { currentTarget: HTMLInputElement }) => (dueInDays = e.currentTarget.value)}
+          placeholder="—"
+          class="h-8 w-20 tabular-nums"
+        />
+        <span class="text-muted-foreground">{m.projects_recurring_due_after()}</span>
+      </div>
+    {/snippet}
   </Field>
 </FormDialog>

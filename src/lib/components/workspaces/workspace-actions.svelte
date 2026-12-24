@@ -23,9 +23,8 @@
     DropdownMenuSeparator,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { Input } from '@/lib/components/ui/input';
-  import { Label } from '@/lib/components/ui/label';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
   type DialogKind = 'rename' | 'leave' | 'delete' | null;
@@ -34,8 +33,7 @@
 
   let dialog = $state<DialogKind>(null);
   let value = $state('');
-  let error = $state<string | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
   const isAdmin = $derived(workspaceRoleAllows(role, 'admin'));
 
   const text = $derived(
@@ -56,21 +54,19 @@
 
   function open(kind: DialogKind) {
     value = kind === 'rename' ? workspace.name : '';
-    error = null;
+    form.clear();
     dialog = kind;
   }
 
   async function run() {
     const id = workspace.id;
     // Leave and delete redirect when they work, so only a rename gets past `done`.
-    const done = await request.run(
-      () =>
-        dialog === 'rename'
-          ? renameWorkspace({ workspaceId: id, name: value })
-          : dialog === 'delete'
-            ? deleteWorkspace({ workspaceId: id, confirm: value })
-            : leaveWorkspace({ workspaceId: id }),
-      (failure) => (error = failure.error),
+    const done = await form.submit(() =>
+      dialog === 'rename'
+        ? renameWorkspace({ workspaceId: id, name: value })
+        : dialog === 'delete'
+          ? deleteWorkspace({ workspaceId: id, confirm: value })
+          : leaveWorkspace({ workspaceId: id }),
     );
     if (!done) return;
     toast.success(m.projects_ws_renamed());
@@ -109,37 +105,29 @@
   </DropdownMenuContent>
 </DropdownMenu>
 
+{#snippet confirmLabel()}
+  {#each m.projects_ws_type_to_confirm({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong>{workspace.name}</strong>{/if}{part}{/each}
+{/snippet}
+
 <FormDialog
+  {form}
   open={dialog !== null}
   onClose={() => (dialog = null)}
   title={text.title}
   description={text.description}
   submit={text.submit}
   onSubmit={run}
-  pending={request.pending}
   disabled={(dialog === 'delete' && value.trim() !== workspace.name) || (dialog === 'rename' && !value.trim())}
   destructive={dialog !== 'rename'}
-  {error}
 >
   {#if dialog !== 'leave'}
-    <div class="flex flex-col gap-1.5">
-      <Label for="workspace-dialog-input">
-        {#if dialog === 'delete'}
-          {#each m.projects_ws_type_to_confirm({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong>{workspace.name}</strong>{/if}{part}{/each}
-        {:else}
-          {m.common_name()}
-        {/if}
-      </Label>
-      <Input
-        id="workspace-dialog-input"
-        autofocus
-        bind:value={() => value, (v) => {
-          value = v;
-          error = null;
-        }}
-        maxlength={60}
-        aria-invalid={error ? true : undefined}
-      />
-    </div>
+    <TextField
+      {form}
+      field={dialog === 'delete' ? 'confirm' : 'name'}
+      label={dialog === 'delete' ? confirmLabel : m.common_name()}
+      bind:value
+      autofocus
+      maxlength={60}
+    />
   {/if}
 </FormDialog>

@@ -3,18 +3,15 @@
   import { m } from '@/lib/i18n';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 
-  import { submitIntakeRequest, type IntakeField, type IntakeRequest } from '@/lib/actions/intake';
-  import Field from '@/lib/components/settings/field.svelte';
+  import { submitIntakeRequest, type IntakeRequest } from '@/lib/actions/intake';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
-  import { Textarea } from '@/lib/components/ui/textarea';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
 
   let { token, stamp, onAgain }: { token: string; stamp: string; onAgain: () => void } = $props();
 
   const form = new FormRunner();
   let sent = $state(false);
-  const errors = $derived(form.errors);
 
   async function onsubmit(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
@@ -22,8 +19,6 @@
     const fields = Object.fromEntries(new FormData(event.currentTarget)) as Omit<IntakeRequest, 'token' | 'stamp'>;
     sent = Boolean(await form.submit(() => submitIntakeRequest({ ...fields, token, stamp })));
   }
-
-  const describedBy = (field: IntakeField) => (errors[field] ? `intake-${field}-error` : undefined);
 </script>
 
 {#if sent}
@@ -44,62 +39,44 @@
     </div>
 
     <div class="grid gap-5 sm:grid-cols-2">
-      <Field id="intake-name" label={m.common_name()} error={errors.name}>
-        <Input
-          id="intake-name"
-          name="name"
-          maxlength={100}
-          autocomplete="name"
-          aria-invalid={!!errors.name}
-          aria-describedby={describedBy('name')}
-        />
-      </Field>
-      <Field id="intake-email" label={m.settings_int_intake_email()} error={errors.email}>
-        <Input
-          id="intake-email"
-          name="email"
-          type="email"
-          maxlength={200}
-          autocomplete="email"
-          required
-          aria-invalid={!!errors.email}
-          aria-describedby={describedBy('email')}
-        />
-      </Field>
-    </div>
-    <Field id="intake-title" label={m.settings_int_intake_summary()} error={errors.title}>
-      <Input
-        id="intake-title"
-        name="title"
+      <TextField {form} field="name" name="name" label={m.common_name()} maxlength={100} autocomplete="name" />
+      <TextField
+        {form}
+        field="email"
+        name="email"
+        label={m.settings_int_intake_email()}
+        type="email"
         maxlength={200}
-        placeholder={m.settings_int_intake_summary_placeholder()}
+        autocomplete="email"
         required
-        aria-invalid={!!errors.title}
-        aria-describedby={describedBy('title')}
       />
-    </Field>
-    <Field
-      id="intake-description"
+    </div>
+    <TextField
+      {form}
+      field="title"
+      name="title"
+      label={m.settings_int_intake_summary()}
+      maxlength={200}
+      placeholder={m.settings_int_intake_summary_placeholder()}
+      required
+    />
+    <TextField
+      {form}
+      field="description"
+      name="description"
       label={m.settings_int_intake_details()}
       hint={m.settings_int_intake_details_hint()}
-      error={errors.description}
-    >
-      <Textarea
-        id="intake-description"
-        name="description"
-        maxlength={8000}
-        rows={6}
-        aria-invalid={!!errors.description}
-        aria-describedby={describedBy('description')}
-      />
-    </Field>
+      multiline
+      maxlength={8000}
+      rows={6}
+    />
 
-    {#if errors.form}
+    {#if form.error}
       <p
         role="alert"
         class="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
       >
-        {errors.form}
+        {form.error}
       </p>
     {/if}
 

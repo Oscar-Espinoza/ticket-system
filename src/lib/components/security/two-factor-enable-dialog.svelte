@@ -23,159 +23,91 @@
   import { toast } from 'svelte-sonner';
 
   import { authClient } from '@/lib/svelte/auth-client';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
   import CopyField from '@/lib/components/integrations/copy-field.svelte';
   import Field from '@/lib/components/settings/field.svelte';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
-  import { Input } from '@/lib/components/ui/input';
-  import BackupCodes from './backup-codes.svelte';
-  import PasswordField from './two-factor-password-field.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
+  import BackupCodesDialog from './backup-codes-dialog.svelte';
+  import PasswordDialog from './two-factor-password-dialog.svelte';
   import { errorMessage } from './two-factor-errors';
 
   let { onClose }: { onClose: (done: boolean) => void } = $props();
 
-  let step = $state<'password' | 'verify' | 'codes'>('password');
-  let password = $state('');
-  let code = $state('');
-  let error = $state<string>();
-  let pending = $state(false);
   let setup = $state<{ uri: string; secret: string; backupCodes: string[] } | null>(null);
+  let code = $state('');
+  let enabled = $state(false);
+  const form = new FormRunner();
 
-  async function submitPassword(e: SubmitEvent) {
-    e.preventDefault();
-    if (!password) {
-      error = m.settings_sec_enter_password();
-      return;
-    }
-    pending = true;
-    const { data, error: apiError } = await authClient.twoFactor.enable({ password });
-    pending = false;
-    if (apiError || !data) {
-      error = errorMessage(apiError);
-      return;
-    }
-    setup = {
-      uri: data.totpURI,
-      secret: secretFromUri(data.totpURI),
-      backupCodes: data.backupCodes,
-    };
-    password = '';
-    step = 'verify';
+  async function start(password: string) {
+    const { data, error } = await authClient.twoFactor.enable({ password });
+    if (error || !data) return errorMessage(error);
+    setup = { uri: data.totpURI, secret: secretFromUri(data.totpURI), backupCodes: data.backupCodes };
+    return null;
   }
 
-  async function submitCode(e: SubmitEvent) {
-    e.preventDefault();
+  async function verify() {
     const digits = code.replace(/\s/g, '');
-    if (!/^\d{6}$/.test(digits)) {
-      error = m.settings_sec_enter_code();
-      return;
-    }
-    pending = true;
-    const { error: apiError } = await authClient.twoFactor.verifyTotp({ code: digits });
-    pending = false;
-    if (apiError) {
-      error =
-        apiError.status === 429
-          ? errorMessage(apiError)
-          : m.settings_sec_code_mismatch();
-      return;
-    }
+    if (!/^\d{6}$/.test(digits)) return form.refuse(m.settings_sec_enter_code(), 'code');
+    const done = await form.submit(async () => {
+      const { error } = await authClient.twoFactor.verifyTotp({ code: digits });
+      if (!error) return { ok: true };
+      const reason = error.status === 429 ? errorMessage(error) : m.settings_sec_code_mismatch();
+      return { ok: false, error: reason, field: 'code' };
+    });
+    if (!done) return;
     toast.success(m.settings_sec_2fa_enabled_toast());
-    step = 'codes';
+    enabled = true;
   }
-
-  const done = $derived(step === 'codes');
 </script>
 
-<Dialog open onOpenChange={(open) => !open && onClose(done)}>
-  <DialogContent>
-    {#if step === 'password'}
-      <form onsubmit={submitPassword} novalidate class="flex flex-col gap-5">
-        <DialogHeader>
-          <DialogTitle>{m.settings_sec_2fa_enable_title()}</DialogTitle>
-          <DialogDescription>{m.settings_sec_confirm_password()}</DialogDescription>
-        </DialogHeader>
-        <PasswordField
-          value={password}
-          {error}
-          onChange={(v) => {
-            password = v;
-            error = undefined;
-          }}
-        />
-        <DialogFooter>
-          <Button type="button" variant="ghost" onclick={() => onClose(false)}>{m.common_cancel()}</Button>
-          <Button type="submit" {pending}>
-            {m.common_continue()}
-          </Button>
-        </DialogFooter>
-      </form>
-    {/if}
+{#snippet addToApp()}
+  {@const parts = m.settings_sec_add_authenticator_desc({ link: '\u0000' }).split('\u0000')}
+  {parts[0]}<a href={setup?.uri}>{m.settings_sec_open_authenticator()}</a>{parts[1]}
+{/snippet}
 
-    {#if step === 'verify' && setup}
-      <form onsubmit={submitCode} novalidate class="flex flex-col gap-5">
-        <DialogHeader>
-          <DialogTitle>{m.settings_sec_add_authenticator()}</DialogTitle>
-          <DialogDescription>
-            {@const parts = m.settings_sec_add_authenticator_desc({ link: '\u0000' }).split('\u0000')}
-            {parts[0]}<a href={setup.uri}>{m.settings_sec_open_authenticator()}</a>{parts[1]}
-          </DialogDescription>
-        </DialogHeader>
-        <Field id="two-factor-secret" label={m.settings_sec_setup_key()}>
-          <CopyField id="two-factor-secret" value={groupSecret(setup.secret)} label={m.settings_sec_setup_key()} />
-        </Field>
-        <Field id="two-factor-uri" label={m.settings_sec_setup_link_field()}>
-          <CopyField id="two-factor-uri" value={setup.uri} label={m.settings_sec_setup_link()} />
-        </Field>
-        <Field id="two-factor-code" label={m.settings_sec_six_digit_code()} {error}>
-          <Input
-            id="two-factor-code"
-            inputmode="numeric"
-            autocomplete="one-time-code"
-            maxlength={7}
-            autofocus
-            placeholder="123456"
-            class="font-mono tracking-widest"
-            bind:value={
-              () => code,
-              (v) => {
-                code = (v ?? '').replace(/[^\d ]/g, '');
-                error = undefined;
-              }
-            }
-            aria-invalid={!!error}
-            aria-describedby={error ? 'two-factor-code-error' : undefined}
-          />
-        </Field>
-        <DialogFooter>
-          <Button type="button" variant="ghost" onclick={() => onClose(false)}>{m.common_cancel()}</Button>
-          <Button type="submit" {pending}>
-            {m.settings_sec_verify_enable()}
-          </Button>
-        </DialogFooter>
-      </form>
-    {/if}
-
-    {#if step === 'codes' && setup}
-      <div class="flex flex-col gap-5">
-        <DialogHeader>
-          <DialogTitle>{m.settings_sec_save_codes()}</DialogTitle>
-          <DialogDescription>
-            {m.settings_sec_save_codes_desc()}
-          </DialogDescription>
-        </DialogHeader>
-        <BackupCodes codes={setup.backupCodes} />
-        <DialogFooter>
-          <Button onclick={() => onClose(true)}>{m.common_done()}</Button>
-        </DialogFooter>
-      </div>
-    {/if}
-  </DialogContent>
-</Dialog>
+{#if !setup}
+  <PasswordDialog
+    title={m.settings_sec_2fa_enable_title()}
+    description={m.settings_sec_confirm_password()}
+    confirmLabel={m.common_continue()}
+    onClose={() => onClose(false)}
+    onConfirm={start}
+  />
+{:else if !enabled}
+  <FormDialog
+    {form}
+    onClose={() => onClose(false)}
+    title={m.settings_sec_add_authenticator()}
+    description={addToApp}
+    submit={m.settings_sec_verify_enable()}
+    onSubmit={verify}
+    settings
+  >
+    <Field id="two-factor-secret" label={m.settings_sec_setup_key()}>
+      <CopyField id="two-factor-secret" value={groupSecret(setup.secret)} label={m.settings_sec_setup_key()} />
+    </Field>
+    <Field id="two-factor-uri" label={m.settings_sec_setup_link_field()}>
+      <CopyField id="two-factor-uri" value={setup.uri} label={m.settings_sec_setup_link()} />
+    </Field>
+    <TextField
+      {form}
+      field="code"
+      label={m.settings_sec_six_digit_code()}
+      inputmode="numeric"
+      autocomplete="one-time-code"
+      maxlength={7}
+      autofocus
+      placeholder="123456"
+      class="font-mono tracking-widest"
+      bind:value={() => code, (typed) => (code = typed.replace(/[^\d ]/g, ''))}
+    />
+  </FormDialog>
+{:else}
+  <BackupCodesDialog
+    title={m.settings_sec_save_codes()}
+    description={m.settings_sec_save_codes_desc()}
+    codes={setup.backupCodes}
+    onClose={() => onClose(true)}
+  />
+{/if}

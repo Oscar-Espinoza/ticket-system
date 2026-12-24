@@ -33,18 +33,15 @@
 </script>
 
 <form onsubmit={save} class="flex flex-col gap-3" novalidate>
-  <Field
-    id="project-parent"
-    label={m.settings_project_parent_label()}
-    hint={m.settings_project_parent_hint()}
-    error={form.errors.parentId}
-  >
-    <SelectMenu id="project-parent" class="w-full max-w-xs" {options} bind:value {disabled}>
-      {#snippet option({ label, project })}
-        {#if project}<span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>{/if}
-        {project?.name ?? label}
-      {/snippet}
-    </SelectMenu>
+  <Field {form} field="parentId" label={m.settings_project_parent_label()} hint={m.settings_project_parent_hint()}>
+    {#snippet children(control)}
+      <SelectMenu {...control} class="w-full max-w-xs" {options} bind:value {disabled}>
+        {#snippet option({ label, project })}
+          {#if project}<span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>{/if}
+          {project?.name ?? label}
+        {/snippet}
+      </SelectMenu>
+    {/snippet}
   </Field>
   {#if !disabled}
     <SaveBar

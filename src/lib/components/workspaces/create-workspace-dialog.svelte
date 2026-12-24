@@ -10,9 +10,10 @@
 
   import { slugify } from '@/lib/workspace-slug';
   import { createWorkspace } from '@/lib/actions/workspaces';
+  import Field from '@/lib/components/settings/field.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Input } from '@/lib/components/ui/input';
-  import { Label } from '@/lib/components/ui/label';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
@@ -23,19 +24,15 @@
     onOpenChange?: (open: boolean) => void;
   } = $props();
 
-  const uid = $props.id();
   let name = $state('');
-  let slug = $state('');
-  let slugEdited = $state(false);
-  let errors = $state<{ name?: string; slug?: string; server?: string }>({});
-  const request = new ActionRunner();
-  const effectiveSlug = $derived(slugEdited ? slug : slugify(name));
+  /** null until it is edited: it follows the name. */
+  let slug = $state<string | null>(null);
+  const form = new FormRunner();
 
   function reset() {
     name = '';
-    slug = '';
-    slugEdited = false;
-    errors = {};
+    slug = null;
+    form.clear();
   }
 
   function setOpen(next: boolean) {
@@ -44,13 +41,7 @@
   }
 
   async function submit() {
-    const result = await request.run(
-      () => createWorkspace({ name, slug: effectiveSlug }),
-      (failure) => {
-        const field = failure.field === 'name' || failure.field === 'slug' ? failure.field : 'server';
-        errors = { [field]: failure.error };
-      },
-    );
+    const result = await form.submit(() => createWorkspace({ name, slug: slug ?? slugify(name) }));
     if (!result) return;
     toast.success(m.projects_ws_created());
     setOpen(false);
@@ -60,6 +51,7 @@
 </script>
 
 <FormDialog
+  {form}
   {open}
   onClose={() => {
     setOpen(false);
@@ -69,46 +61,30 @@
   description={m.projects_ws_create_desc()}
   submit={m.projects_ws_create()}
   onSubmit={submit}
-  pending={request.pending}
   disabled={!name.trim()}
-  error={errors.server}
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for="{uid}-name">{m.common_name()}</Label>
-    <Input
-      id="{uid}-name"
-      autofocus
-      bind:value={() => name, (v) => {
-        name = v;
-        errors = {};
-      }}
-      maxlength={60}
-      placeholder={m.projects_ws_name_placeholder()}
-      aria-invalid={errors.name ? true : undefined}
-    />
-    {#if errors.name}<p class="text-sm text-destructive">{errors.name}</p>{/if}
-  </div>
-  <div class="flex flex-col gap-1.5">
-    <Label for="{uid}-slug">{m.projects_ws_url()}</Label>
-    <div class="flex items-center gap-1 text-sm text-muted-foreground">
-      <span class="shrink-0">{m.projects_ws_url_prefix()}</span>
-      <Input
-        id="{uid}-slug"
-        value={effectiveSlug}
-        oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
-          slugEdited = true;
-          slug = event.currentTarget.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
-          errors = {};
-          // Controlled: write the result back even when the
-          // state did not change (a rejected keystroke leaves slug as is).
-          event.currentTarget.value = slug;
-        }}
-        maxlength={40}
-        placeholder={m.projects_ws_slug_placeholder()}
-        aria-invalid={errors.slug ? true : undefined}
-        class="font-mono"
-      />
-    </div>
-    {#if errors.slug}<p class="text-sm text-destructive">{errors.slug}</p>{/if}
-  </div>
+  <TextField
+    {form}
+    field="name"
+    label={m.common_name()}
+    bind:value={name}
+    autofocus
+    maxlength={60}
+    placeholder={m.projects_ws_name_placeholder()}
+  />
+  <Field {form} field="slug" label={m.projects_ws_url()}>
+    {#snippet children(control)}
+      <div class="flex items-center gap-1 text-sm text-muted-foreground">
+        <span class="shrink-0">{m.projects_ws_url_prefix()}</span>
+        <Input
+          {...control}
+          bind:value={() => slug ?? slugify(name), (typed) => (slug = typed.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+          oninput={() => form.clear('slug')}
+          maxlength={40}
+          placeholder={m.projects_ws_slug_placeholder()}
+          class="font-mono"
+        />
+      </div>
+    {/snippet}
+  </Field>
 </FormDialog>

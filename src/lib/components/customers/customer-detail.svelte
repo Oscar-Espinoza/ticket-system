@@ -285,7 +285,7 @@
   </div>
 
   {#if canWrite.current}
-    <CustomerDialog open={editing} onOpenChange={(open) => (editing = open)} {customer} {tiers} />
+    {#if editing}<CustomerDialog {customer} {tiers} onClose={() => (editing = false)} />{/if}
   {/if}
   {#if isAdmin.current}
     <DeleteCustomerDialog

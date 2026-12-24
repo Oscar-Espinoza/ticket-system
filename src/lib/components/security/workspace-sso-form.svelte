@@ -5,14 +5,13 @@
   import { toast } from 'svelte-sonner';
 
   // saveWorkspaceSso refreshes the page data after it resolves.
-  import { saveWorkspaceSso, type SaveSsoInput, type SecurityField } from '@/lib/actions/security';
+  import { saveWorkspaceSso } from '@/lib/actions/security';
   import CopyField from '@/lib/components/integrations/copy-field.svelte';
   import Field from '@/lib/components/settings/field.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
-  import { Textarea } from '@/lib/components/ui/textarea';
   import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import SetupNotes from './setup-notes.svelte';
   import type { Protocol, SsoProviderView, SsoUrls } from './sso-types';
 
@@ -52,52 +51,23 @@
     oidcClientId: initial?.oidc?.clientId ?? '',
     oidcClientSecret: '',
   });
-  let error = $state<{ field?: SecurityField; message: string } | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
-  type ValueKey = keyof typeof values;
-
-  /** Controlled field: write the value and clear that field's error. */
-  function setValue(key: ValueKey, value: string | undefined) {
-    values[key] = value ?? '';
-    if (error?.field === key) error = null;
-  }
-  const fieldError = (field: SecurityField) => (error?.field === field ? error.message : undefined);
-  const invalid = (field: SecurityField) => ({
-    'aria-invalid': error?.field === field,
-    'aria-describedby': error?.field === field ? `sso-${field}-error` : undefined,
-  });
+  const pick = <Key extends keyof typeof values>(...keys: Key[]) =>
+    Object.fromEntries(keys.map((key) => [key, values[key]])) as Pick<typeof values, Key>;
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    const input: SaveSsoInput = {
-      workspaceId,
-      protocol,
-      domain,
-      ...(protocol === 'saml'
-        ? samlMode === 'metadata'
-          ? { samlMetadata: values.samlMetadata, samlIssuer: values.samlIssuer }
-          : {
-              samlEntryPoint: values.samlEntryPoint,
-              samlIssuer: values.samlIssuer,
-              samlCert: values.samlCert,
-            }
-        : {
-            oidcIssuer: values.oidcIssuer,
-            oidcClientId: values.oidcClientId,
-            oidcClientSecret: values.oidcClientSecret,
-          }),
-    };
+    const sent =
+      protocol === 'oidc'
+        ? pick('oidcIssuer', 'oidcClientId', 'oidcClientSecret')
+        : samlMode === 'metadata'
+          ? pick('samlMetadata', 'samlIssuer')
+          : pick('samlEntryPoint', 'samlIssuer', 'samlCert');
     // Read before the await: the wrapper refreshes page data before resolving,
     // so `provider` would already be the newly saved one (keep the render-time value).
     const wasConfigured = !!provider;
-    const done = await request.run(
-      () => saveWorkspaceSso(input),
-      (failure) => {
-        error = { field: failure.field, message: failure.error };
-        if (!failure.field) toast.error(failure.error);
-      },
-    );
+    const done = await form.submit(() => saveWorkspaceSso({ workspaceId, protocol, domain, ...sent }));
     if (!done) return;
     toast.success(wasConfigured ? m.settings_sec_sso_updated_toast() : m.settings_sec_sso_set_up_toast());
     onSaved();
@@ -121,21 +91,16 @@
     />
   </div>
 
-  <Field id="sso-domain" label={m.settings_sec_email_domain()} error={fieldError('domain')} hint={m.settings_sec_email_domain_hint()}>
-    <Input
-      id="sso-domain"
-      placeholder={suggestedDomain || 'acme.com'}
-      bind:value={
-        () => domain,
-        (v) => {
-          domain = v ?? '';
-          if (error?.field === 'domain') error = null;
-        }
-      }
-      autocomplete="off"
-      {...invalid('domain')}
-    />
-  </Field>
+  <TextField
+    id="sso-domain"
+    {form}
+    field="domain"
+    label={m.settings_sec_email_domain()}
+    hint={m.settings_sec_email_domain_hint()}
+    placeholder={suggestedDomain || 'acme.com'}
+    bind:value={domain}
+    autocomplete="off"
+  />
 
   <div class="flex flex-col gap-2 rounded-md bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
     <p>
@@ -179,63 +144,47 @@
         />
       </legend>
       {#if samlMode === 'metadata'}
-        <Field
-          id="sso-samlMetadata"
+        <TextField
+          {form}
+          field="samlMetadata"
           label={m.settings_sec_idp_metadata_xml()}
-          error={fieldError('samlMetadata')}
-          hint={keepingSamlMetadata
-            ? m.settings_sec_keep_metadata()
-            : m.settings_sec_metadata_hint()}
-        >
-          <Textarea
-            id="sso-samlMetadata"
-            rows={5}
-            spellcheck={false}
-            class="font-mono text-xs"
-            placeholder={'<md:EntityDescriptor entityID="…">'}
-            bind:value={() => values.samlMetadata, (v) => setValue('samlMetadata', v)}
-            {...invalid('samlMetadata')}
-          />
-        </Field>
-      {:else}
-        <Field id="sso-samlEntryPoint" label={m.settings_sec_sso_url()} error={fieldError('samlEntryPoint')}>
-          <Input
-            id="sso-samlEntryPoint"
-            placeholder={'https://acme.okta.com/app/…/sso/saml'}
-            bind:value={() => values.samlEntryPoint, (v) => setValue('samlEntryPoint', v)}
-            {...invalid('samlEntryPoint')}
-          />
-        </Field>
-        <Field
-          id="sso-samlCert"
-          label={m.settings_sec_x509()}
-          error={fieldError('samlCert')}
-          hint={provider?.saml?.hasCert ? m.settings_sec_keep_cert() : undefined}
-        >
-          <Textarea
-            id="sso-samlCert"
-            rows={4}
-            spellcheck={false}
-            class="font-mono text-xs"
-            placeholder={'-----BEGIN CERTIFICATE-----'}
-            bind:value={() => values.samlCert, (v) => setValue('samlCert', v)}
-            {...invalid('samlCert')}
-          />
-        </Field>
-      {/if}
-      <Field
-        id="sso-samlIssuer"
-        label={m.settings_sec_idp_issuer()}
-        error={fieldError('samlIssuer')}
-        hint={samlMode === 'metadata' ? m.settings_sec_issuer_optional() : undefined}
-      >
-        <Input
-          id="sso-samlIssuer"
-          placeholder={'http://www.okta.com/exk…'}
-          bind:value={() => values.samlIssuer, (v) => setValue('samlIssuer', v)}
-          {...invalid('samlIssuer')}
+          hint={keepingSamlMetadata ? m.settings_sec_keep_metadata() : m.settings_sec_metadata_hint()}
+          bind:value={values.samlMetadata}
+          multiline
+          rows={5}
+          spellcheck={false}
+          class="font-mono text-xs"
+          placeholder={'<md:EntityDescriptor entityID="…">'}
         />
-      </Field>
+      {:else}
+        <TextField
+          {form}
+          field="samlEntryPoint"
+          label={m.settings_sec_sso_url()}
+          bind:value={values.samlEntryPoint}
+          placeholder={'https://acme.okta.com/app/…/sso/saml'}
+        />
+        <TextField
+          {form}
+          field="samlCert"
+          label={m.settings_sec_x509()}
+          hint={provider?.saml?.hasCert ? m.settings_sec_keep_cert() : undefined}
+          bind:value={values.samlCert}
+          multiline
+          rows={4}
+          spellcheck={false}
+          class="font-mono text-xs"
+          placeholder={'-----BEGIN CERTIFICATE-----'}
+        />
+      {/if}
+      <TextField
+        {form}
+        field="samlIssuer"
+        label={m.settings_sec_idp_issuer()}
+        hint={samlMode === 'metadata' ? m.settings_sec_issuer_optional() : undefined}
+        bind:value={values.samlIssuer}
+        placeholder={'http://www.okta.com/exk…'}
+      />
     </fieldset>
   {:else}
     <fieldset class="flex flex-col gap-3">
@@ -246,49 +195,43 @@
     </fieldset>
     <fieldset class="flex flex-col gap-3">
       <legend class="mb-2 text-sm font-medium">{m.settings_sec_from_idp()}</legend>
-      <Field id="sso-oidcIssuer" label={m.settings_sec_issuer_url()} error={fieldError('oidcIssuer')} hint={m.settings_sec_issuer_hint()}>
-        <Input
-          id="sso-oidcIssuer"
-          placeholder={'https://acme.okta.com or https://keycloak.acme.com/realms/acme'}
-          bind:value={() => values.oidcIssuer, (v) => setValue('oidcIssuer', v)}
-          {...invalid('oidcIssuer')}
-        />
-      </Field>
-      <Field id="sso-oidcClientId" label={m.settings_sec_client_id()} error={fieldError('oidcClientId')}>
-        <Input
-          id="sso-oidcClientId"
-          autocomplete="off"
-          bind:value={() => values.oidcClientId, (v) => setValue('oidcClientId', v)}
-          {...invalid('oidcClientId')}
-        />
-      </Field>
-      <Field
-        id="sso-oidcClientSecret"
+      <TextField
+        {form}
+        field="oidcIssuer"
+        label={m.settings_sec_issuer_url()}
+        hint={m.settings_sec_issuer_hint()}
+        bind:value={values.oidcIssuer}
+        placeholder={'https://acme.okta.com or https://keycloak.acme.com/realms/acme'}
+      />
+      <TextField
+        {form}
+        field="oidcClientId"
+        label={m.settings_sec_client_id()}
+        bind:value={values.oidcClientId}
+        autocomplete="off"
+      />
+      <TextField
+        {form}
+        field="oidcClientSecret"
         label={m.settings_sec_client_secret()}
-        error={fieldError('oidcClientSecret')}
         hint={provider?.oidc?.hasSecret ? m.settings_sec_keep_secret() : undefined}
-      >
-        <Input
-          id="sso-oidcClientSecret"
-          type="password"
-          autocomplete="new-password"
-          placeholder={provider?.oidc?.hasSecret ? '••••••••' : undefined}
-          bind:value={() => values.oidcClientSecret, (v) => setValue('oidcClientSecret', v)}
-          {...invalid('oidcClientSecret')}
-        />
-      </Field>
+        bind:value={values.oidcClientSecret}
+        type="password"
+        autocomplete="new-password"
+        placeholder={provider?.oidc?.hasSecret ? '••••••••' : undefined}
+      />
     </fieldset>
   {/if}
 
   <SetupNotes {protocol} />
 
-  {#if error && !error.field}<p class="text-sm text-destructive">{error.message}</p>{/if}
+  {#if form.error}<p role="alert" class="text-sm text-destructive">{form.error}</p>{/if}
 
   <div class="flex justify-end gap-2">
     {#if onCancel}
       <Button type="button" variant="ghost" onclick={onCancel}>{m.common_cancel()}</Button>
     {/if}
-    <Button type="submit" pending={request.pending}>
+    <Button type="submit" pending={form.pending}>
       {provider ? m.common_save_changes() : m.settings_sec_save_turn_on()}
     </Button>
   </div>

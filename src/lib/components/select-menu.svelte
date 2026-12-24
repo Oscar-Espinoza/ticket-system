@@ -6,7 +6,7 @@
   Values may be strings, numbers or null. `option` draws an option, in the list and in the button.
 -->
 <script lang="ts" generics="T extends string | number | null, O extends SelectMenuOption<T>">
-  import type { Snippet } from 'svelte';
+  import type { ComponentProps, Snippet } from 'svelte';
 
   import {
     Select,
@@ -28,11 +28,8 @@
     placeholder = '',
     disabled = false,
     name,
-    id,
-    size,
     align,
-    class: className,
-    'aria-label': ariaLabel,
+    ...trigger
   }: {
     options: readonly O[];
     value: T;
@@ -44,12 +41,11 @@
     disabled?: boolean;
     /** Field name, inside a form that is sent as FormData. */
     name?: string;
-    id?: string;
-    size?: 'sm' | 'default';
     align?: 'start' | 'center' | 'end';
-    class?: string;
-    'aria-label'?: string;
-  } = $props();
+  } & Pick<
+    ComponentProps<typeof SelectTrigger>,
+    'id' | 'size' | 'class' | 'aria-label' | 'aria-invalid' | 'aria-describedby'
+  > = $props();
 
   // The drop-down underneath wants strings, and reads '' as "nothing chosen".
   const keyOf = (v: T) => String(v) || '__empty';
@@ -77,7 +73,7 @@
 {/snippet}
 
 <Select {items} {name} {disabled} bind:value={() => (current ? keyOf(current.value) : ''), pick}>
-  <SelectTrigger {id} {size} class={className} aria-label={ariaLabel}>
+  <SelectTrigger {...trigger}>
     <SelectValue {placeholder}>
       {#if current}{@render draw(current)}{:else}{placeholder}{/if}
     </SelectValue>

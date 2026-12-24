@@ -1,15 +1,13 @@
 <script lang="ts">
-  import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
 
   import { createLabel, updateLabel } from '@/lib/actions/labels';
-  import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
+  import { m } from '@/lib/i18n';
   import { LABEL_DESCRIPTION_MAX, LABEL_NAME_MAX } from '@/lib/label-model';
   import type { ProjectLabel } from '@/lib/project-data-types';
-  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
-  import ColorPicker, { PRESET_COLORS } from '../workflow/color-picker.svelte';
+  import NamedColorEditor from '../named-color-editor.svelte';
+  import { PRESET_COLORS } from '../workflow/color-picker.svelte';
 
   let {
     projectId,
@@ -22,82 +20,21 @@
     onDone: () => void;
   } = $props();
 
-  let name = $state(untrack(() => label?.name ?? ''));
-  let color = $state(
-    untrack(
-      () => label?.color ?? PRESET_COLORS[Math.floor(Math.random() * PRESET_COLORS.length)],
-    ),
-  );
-  let description = $state(untrack(() => label?.description ?? ''));
-  let error = $state<ActionFailure | null>(null);
-  const request = new ActionRunner();
-  const focusOnMount = (node: HTMLElement) => node.focus();
-
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    const done = await request.run(
-      () =>
-        label
-          ? updateLabel({ projectId, id: label.id, name, color, description })
-          : createLabel({ projectId, name, color, description }),
-      (failure) => {
-        error = failure;
-        if (!failure.field) toast.error(failure.error);
-      },
-    );
-    if (!done) return;
-    toast.success(
-      label ? m.settings_labels_updated_toast() : m.settings_labels_created_toast({ name: name.trim() }),
-    );
-    onDone();
-  }
+  const randomColor = PRESET_COLORS[Math.floor(Math.random() * PRESET_COLORS.length)];
+  const initial = untrack(() => label ?? { color: randomColor });
 </script>
 
-<li class="px-3 py-2">
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <form
-    onsubmit={save}
-    onkeydown={(e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onDone();
-      }
-    }}
-    class="flex flex-col gap-2 sm:flex-row sm:items-center"
-  >
-    <div class="flex flex-1 items-center gap-2">
-      <ColorPicker value={color} onChange={(next) => (color = next)} label={m.settings_labels_color()} />
-      <!-- Svelte's autofocus only works when nothing has focus; focus on mount instead. -->
-      <Input
-        {@attach focusOnMount}
-        bind:value={name}
-        oninput={() => {
-          if (error) error = null;
-        }}
-        placeholder={m.settings_labels_name()}
-        maxlength={LABEL_NAME_MAX}
-        aria-label={m.settings_labels_name()}
-        aria-invalid={error?.field === 'name' ? true : undefined}
-        class="h-7 w-40"
-      />
-      <Input
-        bind:value={description}
-        placeholder={m.settings_labels_description_optional()}
-        maxlength={LABEL_DESCRIPTION_MAX}
-        aria-label={m.common_description()}
-        class="h-7 min-w-0 flex-1"
-      />
-    </div>
-    <div class="flex justify-end gap-1.5">
-      <Button type="button" variant="ghost" size="sm" onclick={onDone}>{m.common_cancel()}</Button>
-      <Button type="submit" size="sm" pending={request.pending} disabled={!name.trim()}>
-        {label ? m.common_save() : m.settings_labels_create()}
-      </Button>
-    </div>
-  </form>
-  {#if error?.field}
-    <p role="alert" class="mt-1.5 text-xs text-destructive">
-      {error.error}
-    </p>
-  {/if}
-</li>
+<NamedColorEditor
+  {initial}
+  nameLabel={m.settings_labels_name()}
+  colorLabel={m.settings_labels_color()}
+  submit={label ? m.common_save() : m.settings_labels_create()}
+  maxName={LABEL_NAME_MAX}
+  maxDescription={LABEL_DESCRIPTION_MAX}
+  save={(values) =>
+    label ? updateLabel({ projectId, id: label.id, ...values }) : createLabel({ projectId, ...values })}
+  onDone={(name) => {
+    if (name) toast.success(label ? m.settings_labels_updated_toast() : m.settings_labels_created_toast({ name }));
+    onDone();
+  }}
+/>

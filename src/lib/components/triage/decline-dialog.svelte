@@ -2,8 +2,7 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
 
-  import { Label } from '@/lib/components/ui/label';
-  import { Textarea } from '@/lib/components/ui/textarea';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import type { IssueRow } from '@/lib/issue-model';
   import { TRIAGE_REASON_MAX } from '@/lib/triage';
   import FormDialog from '@/lib/components/form-dialog.svelte';
@@ -41,16 +40,13 @@
   {pending}
   destructive
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for="decline-reason">{m.issues_triage_reason()}</Label>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Textarea
-      id="decline-reason"
-      bind:value={reason}
-      maxlength={TRIAGE_REASON_MAX}
-      rows={3}
-      placeholder={m.issues_triage_reason_placeholder()}
-      autofocus
-    />
-  </div>
+  <TextField
+    label={m.issues_triage_reason()}
+    bind:value={reason}
+    multiline
+    maxlength={TRIAGE_REASON_MAX}
+    rows={3}
+    placeholder={m.issues_triage_reason_placeholder()}
+    autofocus
+  />
 </FormDialog>

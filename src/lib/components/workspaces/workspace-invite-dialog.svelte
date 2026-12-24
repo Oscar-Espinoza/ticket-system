@@ -6,10 +6,10 @@
   import { workspaceRoleAllows, type WorkspaceRole } from '@/lib/workspace-types';
   import { inviteWorkspaceMember } from '@/lib/actions/workspaces';
   import SelectMenu from '@/lib/components/select-menu.svelte';
+  import Field from '@/lib/components/settings/field.svelte';
   import { Input } from '@/lib/components/ui/input';
-  import { Label } from '@/lib/components/ui/label';
   import { announceSent } from '@/lib/components/invite-toasts';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
@@ -31,22 +31,18 @@
 
   let email = $state('');
   let role = $state<'admin' | 'member'>('member');
-  let error = $state<string | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
   function close() {
     email = '';
     role = 'member';
-    error = null;
+    form.clear();
     onClose();
   }
 
   async function submit() {
     const value = email.trim();
-    const result = await request.run(
-      () => inviteWorkspaceMember({ workspaceId, email: value, role }),
-      (failure) => (error = failure.error),
-    );
+    const result = await form.submit(() => inviteWorkspaceMember({ workspaceId, email: value, role }));
     if (!result) return;
     if (result.added) toast.success(m.projects_ws_invite_added());
     else announceSent(value, result);
@@ -55,35 +51,32 @@
 </script>
 
 <FormDialog
+  {form}
   {open}
   onClose={close}
   title={m.projects_ws_invite_title()}
   description={m.projects_ws_invite_desc()}
   submit={m.projects_ws_invite()}
   onSubmit={submit}
-  pending={request.pending}
   disabled={!email.trim()}
-  {error}
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for="ws-invite-email">{m.projects_ws_invite_email()}</Label>
-    <div class="flex gap-2">
-      <Input
-        id="ws-invite-email"
-        type="email"
-        autofocus
-        autocomplete="off"
-        bind:value={() => email, (v) => {
-          email = v;
-          error = null;
-        }}
-        placeholder={m.projects_invite_email_placeholder()}
-        aria-invalid={error ? true : undefined}
-        class="flex-1"
-      />
-      {#if workspaceRoleAllows(viewerRole, 'owner')}
-        <SelectMenu class="w-28" options={ROLE_ITEMS} bind:value={role} aria-label={m.projects_role()} />
-      {/if}
-    </div>
-  </div>
+  <Field {form} field="email" label={m.projects_ws_invite_email()}>
+    {#snippet children(control)}
+      <div class="flex gap-2">
+        <Input
+          {...control}
+          type="email"
+          autofocus
+          autocomplete="off"
+          bind:value={email}
+          oninput={() => form.clear('email')}
+          placeholder={m.projects_invite_email_placeholder()}
+          class="flex-1"
+        />
+        {#if workspaceRoleAllows(viewerRole, 'owner')}
+          <SelectMenu class="w-28" options={ROLE_ITEMS} bind:value={role} aria-label={m.projects_role()} />
+        {/if}
+      </div>
+    {/snippet}
+  </Field>
 </FormDialog>

@@ -23,10 +23,12 @@
     <LayoutTemplateIcon />
     {m.settings_project_save_template()}
   </Button>
-  <TemplateDialog
-    bind:open
-    fixedProject={{ id: projectId, name, ticketKey }}
-    workspaces={templateWorkspaces}
-    defaultWorkspaceId={workspaceId}
-  />
+  {#if open}
+    <TemplateDialog
+      fixedProject={{ id: projectId, name, ticketKey }}
+      workspaces={templateWorkspaces}
+      defaultWorkspaceId={workspaceId}
+      onClose={() => (open = false)}
+    />
+  {/if}
 </section>

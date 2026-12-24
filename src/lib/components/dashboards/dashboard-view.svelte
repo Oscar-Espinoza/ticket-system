@@ -358,7 +358,7 @@
 
   {#if isOwner}
     <!-- The updateDashboard wrapper refreshes the page data itself, so no onSaved refresh is needed. -->
-    <DashboardDetailsDialog bind:open={details} {dashboard} />
+    {#if details}<DashboardDetailsDialog {dashboard} onClose={() => (details = false)} />{/if}
   {/if}
 
   <ConfirmDialog

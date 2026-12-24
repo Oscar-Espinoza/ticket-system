@@ -5,13 +5,12 @@
   import { toast } from 'svelte-sonner';
 
   import { saveSlackSettings, sendSlackTest } from '@/lib/actions/integrations';
-  import Field from '@/lib/components/settings/field.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { SLACK_EVENTS, SLACK_URL_PREFIX, type SlackEventKind } from '@/lib/integrations/event-types';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { ActionRunner, FormRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -30,18 +29,15 @@
   let url = $state(savedUrl);
   // svelte-ignore state_referenced_locally
   let events = $state.raw<SlackEventKind[]>(savedUrl ? savedEvents : SLACK_EVENTS.map((e) => e.kind));
-  let error = $state<string>();
-  const saving = new ActionRunner();
+  const form = new FormRunner();
   const testing = new ActionRunner();
 
   async function save(nextUrl = url) {
-    const result = await saving.run(
+    const result = await form.submit(
       () => saveSlackSettings({ projectId, url: nextUrl, events }),
-      (failure) => (error = failure.error),
       m.common_error_generic(),
     );
     if (!result) return;
-    error = undefined;
     connected = result.connected;
     if (!result.connected) url = '';
     toast.success(result.connected ? m.settings_int_slack_saved_toast() : m.settings_int_slack_disconnected_toast());
@@ -79,21 +75,16 @@
       void save();
     }}
   >
-    <Field id="slack-url" label={m.settings_int_webhook_url()} {error}>
-      <Input
-        id="slack-url"
-        bind:value={() => url, (v) => {
-          url = v;
-          error = undefined;
-        }}
-        placeholder={`${SLACK_URL_PREFIX}services/…`}
-        autocomplete="off"
-        spellcheck={false}
-        class="font-mono text-xs"
-        aria-invalid={!!error}
-        aria-describedby={error ? 'slack-url-error' : undefined}
-      />
-    </Field>
+    <TextField
+      {form}
+      field="url"
+      label={m.settings_int_webhook_url()}
+      bind:value={url}
+      placeholder={`${SLACK_URL_PREFIX}services/…`}
+      autocomplete="off"
+      spellcheck={false}
+      class="font-mono text-xs"
+    />
 
     <fieldset class="flex flex-col gap-2.5">
       <legend class="mb-2 text-sm font-medium">{m.settings_int_post_when()}</legend>
@@ -109,9 +100,10 @@
       {/each}
     </fieldset>
 
+    {#if form.error}<p role="alert" class="text-sm text-destructive">{form.error}</p>{/if}
     <div class="flex flex-wrap items-center gap-2">
       {#if !url.trim()}<p class="text-xs text-muted-foreground">{m.common_enter_webhook()}</p>{/if}
-      <Button type="submit" pending={saving.pending} disabled={!url.trim()}>
+      <Button type="submit" pending={form.pending} disabled={!url.trim()}>
         {connected ? m.common_save_changes() : m.settings_int_connect_slack()}
       </Button>
       {#if connected}
@@ -124,7 +116,7 @@
           variant="ghost"
           class="text-muted-foreground"
           onclick={() => save('')}
-          disabled={saving.pending}
+          disabled={form.pending}
         >
           {m.settings_int_disconnect()}
         </Button>

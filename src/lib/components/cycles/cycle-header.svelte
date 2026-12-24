@@ -83,7 +83,7 @@
     <p class="max-w-2xl text-sm whitespace-pre-line text-muted-foreground">{cycle.description}</p>
   {/if}
 
-  <CycleFormDialog {projectId} bind:open={editing} {cycle} />
+  {#if editing}<CycleFormDialog {projectId} {cycle} onClose={() => (editing = false)} />{/if}
   {#if canWrite && !cycle.completedAt}
     <!-- Keyed on `completing` so the rollover choice resets per open. -->
     {#key completing}

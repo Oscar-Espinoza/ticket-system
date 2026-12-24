@@ -8,9 +8,8 @@
   import { createEpic } from '@/lib/actions/epics';
   import { MarkdownEditor } from '@/lib/components/editor';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
-  import { Label } from '@/lib/components/ui/label';
   import { formatDueDate } from '@/lib/dates';
   import {
     DEFAULT_EPIC_COLOR,
@@ -20,7 +19,7 @@
     epicPath,
     type EpicStatus,
   } from '@/lib/epic-model';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
   import ColorSwatches from './color-swatches.svelte';
   import DateField from './date-field.svelte';
@@ -38,17 +37,14 @@
   } = $props();
 
   const data = useProjectData();
-  const uid = $props.id();
-  const request = new ActionRunner();
+  const form = new FormRunner();
   let name = $state('');
   let description = $state('');
   let status = $state<EpicStatus>('planned');
-  // svelte-ignore state_referenced_locally
   let leadId = $state<string | null>(data.viewer.id);
   let startDate = $state<string | null>(null);
   let targetDate = $state<string | null>(null);
   let color = $state(DEFAULT_EPIC_COLOR);
-  let error = $state<string | null>(null);
   const lead = $derived(data.members.find((m) => m.id === leadId));
 
   const setOpen = (next: boolean) => {
@@ -64,15 +60,14 @@
     startDate = null;
     targetDate = null;
     color = DEFAULT_EPIC_COLOR;
-    error = null;
+    form.clear();
   };
 
   async function submit(openAfter = false) {
-    if (!name.trim() || request.pending) return;
+    if (!name.trim() || form.pending) return;
     const projectId = data.project.id;
-    const result = await request.run(
-      () => createEpic({ projectId, name, description, status, leadId, startDate, targetDate, color }),
-      (failure) => (error = failure.error),
+    const result = await form.submit(() =>
+      createEpic({ projectId, name, description, status, leadId, startDate, targetDate, color }),
     );
     if (!result) return;
     toast.success(m.projects_epic_created({ name: name.trim() }));
@@ -83,33 +78,28 @@
 </script>
 
 <FormDialog
+  {form}
   {open}
   onClose={() => {
-    error = null;
+    form.clear();
     setOpen(false);
   }}
   title={m.projects_epic_new()}
   description={m.projects_epic_new_desc({ key: data.project.ticketKey })}
   submit={m.projects_epic_create()}
   onSubmit={() => submit()}
-  pending={request.pending}
   disabled={!name.trim()}
-  {error}
   class="sm:max-w-xl"
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for={`${uid}-name`}>{m.common_name()}</Label>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Input
-      id={`${uid}-name`}
-      bind:value={name}
-      placeholder={m.projects_epic_name_placeholder()}
-      maxlength={EPIC_NAME_MAX}
-      autofocus
-      aria-invalid={error ? true : undefined}
-      aria-describedby={error ? 'form-dialog-error' : undefined}
-    />
-  </div>
+  <TextField
+    {form}
+    field="name"
+    label={m.common_name()}
+    bind:value={name}
+    placeholder={m.projects_epic_name_placeholder()}
+    maxlength={EPIC_NAME_MAX}
+    autofocus
+  />
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">{m.common_description()}</span>
     <MarkdownEditor
@@ -175,7 +165,7 @@
     <Button
       type="button"
       variant="outline"
-      disabled={!name.trim() || request.pending}
+      disabled={!name.trim() || form.pending}
       onclick={() => void submit(true)}
     >
       {m.projects_create_and_open()}

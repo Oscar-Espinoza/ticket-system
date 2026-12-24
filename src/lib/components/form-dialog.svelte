@@ -5,7 +5,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
+  import { actionErrorText } from '@/lib/action-errors';
   import { m } from '@/lib/i18n';
+  import AccessLink from '@/lib/components/settings/access-link.svelte';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -15,6 +17,7 @@
     DialogHeader,
     DialogTitle,
   } from '@/lib/components/ui/dialog';
+  import type { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import { cn } from '@/lib/utils';
 
   let {
@@ -25,11 +28,13 @@
     hideDescription = false,
     submit,
     onSubmit,
-    pending = false,
+    form,
+    pending = form?.pending ?? false,
     disabled = false,
     destructive = false,
-    error,
     settings = false,
+    novalidate = settings,
+    inProject = false,
     class: className,
     children,
     extraAction,
@@ -37,19 +42,23 @@
     open?: boolean;
     onClose: () => void;
     title: string;
-    description: string;
+    description?: string | Snippet;
     /** Only read out by screen readers. */
     hideDescription?: boolean;
     /** Label of the submit button. */
     submit: string;
     onSubmit: () => unknown;
+    /** Runs the action: says when it is busy, and why it was refused when no field does. */
+    form?: FormRunner;
     pending?: boolean;
     disabled?: boolean;
     destructive?: boolean;
-    /** A refusal that belongs to no single field. */
-    error?: string | null;
-    /** The look of the settings pages: more space, a quieter Cancel, and our own checks instead of the browser's. */
+    /** The look of the settings pages: more space, a quieter Cancel, and `novalidate`. */
     settings?: boolean;
+    /** Only our own checks, not the browser's. */
+    novalidate?: boolean;
+    /** Inside a project: whoever may not do this gets the way to an admin. */
+    inProject?: boolean;
     class?: string;
     children?: Snippet;
     /** One more button, between Cancel and Submit. */
@@ -74,15 +83,24 @@
     <form
       onsubmit={handleSubmit}
       onkeydown={handleKeydown}
-      novalidate={settings}
+      {novalidate}
       class={cn('flex flex-col', settings ? 'gap-5' : 'gap-4')}
     >
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription class={hideDescription ? 'sr-only' : undefined}>{description}</DialogDescription>
+        {#if description}
+          <DialogDescription class={hideDescription ? 'sr-only' : undefined}>
+            {#if typeof description === 'string'}{description}{:else}{@render description()}{/if}
+          </DialogDescription>
+        {/if}
       </DialogHeader>
       {@render children?.()}
-      {#if error}<p id="form-dialog-error" role="alert" class="text-sm text-destructive">{error}</p>{/if}
+      {#if form?.error}
+        <p role="alert" class="text-sm text-destructive">
+          {actionErrorText(form.error)}
+          {#if inProject && form.error === 'Forbidden'}<AccessLink />{/if}
+        </p>
+      {/if}
       <DialogFooter>
         <Button type="button" variant={settings ? 'ghost' : 'outline'} onclick={onClose}>{m.common_cancel()}</Button>
         {@render extraAction?.()}

@@ -304,15 +304,8 @@
   {/if}
 
   {#if canWrite.current}
-    <CustomerDialog open={creating} onOpenChange={(open) => (creating = open)} {tiers} openAfterCreate />
-    <CustomerDialog
-      open={editing !== null}
-      onOpenChange={(open) => {
-        if (!open) editing = null;
-      }}
-      customer={editing ?? undefined}
-      {tiers}
-    />
+    {#if creating}<CustomerDialog {tiers} openAfterCreate onClose={() => (creating = false)} />{/if}
+    {#if editing}<CustomerDialog customer={editing} {tiers} onClose={() => (editing = null)} />{/if}
   {/if}
   {#if isAdmin.current}
     <DeleteCustomerDialog

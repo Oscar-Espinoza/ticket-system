@@ -4,16 +4,7 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { authClient } from '@/lib/svelte/auth-client';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
-  import BackupCodes from './backup-codes.svelte';
+  import BackupCodesDialog from './backup-codes-dialog.svelte';
   import PasswordDialog from './two-factor-password-dialog.svelte';
   import { errorMessage } from './two-factor-errors';
 
@@ -23,20 +14,12 @@
 </script>
 
 {#if codes}
-  <Dialog open onOpenChange={(open) => !open && onClose()}>
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{m.settings_sec_new_codes()}</DialogTitle>
-        <DialogDescription>
-          {m.settings_sec_new_codes_desc()}
-        </DialogDescription>
-      </DialogHeader>
-      <BackupCodes {codes} />
-      <DialogFooter>
-        <Button onclick={onClose}>{m.common_done()}</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+  <BackupCodesDialog
+    title={m.settings_sec_new_codes()}
+    description={m.settings_sec_new_codes_desc()}
+    {codes}
+    {onClose}
+  />
 {:else}
   <PasswordDialog
     title={m.settings_sec_regen_title()}

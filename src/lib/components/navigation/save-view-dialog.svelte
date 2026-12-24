@@ -8,11 +8,10 @@
 
   import { createView } from '@/lib/actions/views';
   import { m } from '@/lib/i18n';
-  import { Input } from '@/lib/components/ui/input';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
-  import { Textarea } from '@/lib/components/ui/textarea';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
@@ -40,24 +39,15 @@
   let name = $state(defaultName);
   let description = $state('');
   let shared = $state(false);
-  let error = $state<string | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
   async function submit() {
     if (!name.trim()) {
-      error = m.editor_view_name_required();
+      form.refuse(m.editor_view_name_required(), 'name');
       return;
     }
-    const result = await request.run(
-      () => createView({
-        projectId,
-        name,
-        description,
-        shared: canShare && shared,
-        filters,
-        display,
-      }),
-      (failure) => (error = failure.error),
+    const result = await form.submit(() =>
+      createView({ projectId, name, description, shared: canShare && shared, filters, display }),
     );
     if (!result) return;
     toast.success(m.editor_view_saved({ name: name.trim() }));
@@ -66,37 +56,29 @@
   }
 </script>
 
+{#snippet descriptionLabel()}
+  {m.common_description()} <span class="font-normal text-muted-foreground">({m.common_optional().toLowerCase()})</span>
+{/snippet}
+
 <FormDialog
+  {form}
   {open}
   onClose={() => onOpenChange(false)}
   title={m.editor_view_save_title()}
   description={m.editor_view_save_desc()}
   submit={m.editor_view_save_title()}
   onSubmit={submit}
-  pending={request.pending}
-  {error}
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for={`${uid}-name`}>{m.common_name()}</Label>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Input
-      id={`${uid}-name`}
-      bind:value={() => name, (v) => {
-        name = v ?? '';
-        error = null;
-      }}
-      maxlength={80}
-      autofocus
-      placeholder={m.editor_view_name_placeholder()}
-      aria-invalid={error ? true : undefined}
-    />
-  </div>
-  <div class="flex flex-col gap-1.5">
-    <Label for={`${uid}-description`}>
-      {m.common_description()} <span class="font-normal text-muted-foreground">({m.common_optional().toLowerCase()})</span>
-    </Label>
-    <Textarea id={`${uid}-description`} bind:value={description} maxlength={500} rows={2} />
-  </div>
+  <TextField
+    {form}
+    field="name"
+    label={m.common_name()}
+    bind:value={name}
+    maxlength={80}
+    autofocus
+    placeholder={m.editor_view_name_placeholder()}
+  />
+  <TextField label={descriptionLabel} bind:value={description} multiline maxlength={500} rows={2} />
   {#if canShare}
     <div class="flex items-center justify-between gap-4">
       <Label for={`${uid}-shared`} class="flex flex-col items-start gap-0.5">

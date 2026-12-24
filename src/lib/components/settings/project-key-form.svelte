@@ -6,10 +6,10 @@
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
   import { changeProjectKey } from '@/lib/actions/project-settings';
-  import { Input } from '@/lib/components/ui/input';
+  import { cleanProjectKey } from '@/lib/project-key';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
-  import Field from './field.svelte';
   import SaveBar from './save-bar.svelte';
+  import TextField from './text-field.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
 
   let { projectId, ticketKey, isOwner }: ProjectGeneralFormProps = $props();
@@ -17,7 +17,6 @@
   const form = new FormRunner();
   // Seeded once; the refreshed prop equals the typed value after a successful change.
   let value = $state(untrack(() => ticketKey));
-  const error = $derived(form.errors.ticketKey);
   const changed = $derived(value !== ticketKey);
   const descParts = $derived(m.settings_project_key_desc({ example: '\uE000' }).split('\uE000'));
   const warnParts = $derived(
@@ -38,25 +37,17 @@
       {descParts[0]}<span class="font-mono">{ticketKey}-12</span>{descParts[1]}
     </p>
   </div>
-  <Field id="project-key" label={m.settings_project_key_label()} hint={isOwner ? m.settings_project_key_hint() : m.settings_project_key_owner_only()}
-    {error}>
-    <Input
-      id="project-key"
-      {value}
-      oninput={(e) => {
-        // Write the cleaned key back to the field even when it equals the old
-        // value (typing "1" after "WEB" must not leave "WEB1" on screen).
-        value = e.currentTarget.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
-        e.currentTarget.value = value;
-      }}
-      disabled={!isOwner}
-      autocomplete="off"
-      spellcheck={false}
-      class="max-w-32 font-mono"
-      aria-invalid={!!error}
-      aria-describedby={error ? 'project-key-error' : undefined}
-    />
-  </Field>
+  <TextField
+    {form}
+    field="ticketKey"
+    label={m.settings_project_key_label()}
+    hint={isOwner ? m.settings_project_key_hint() : m.settings_project_key_owner_only()}
+    bind:value={() => value, (typed) => (value = cleanProjectKey(typed))}
+    disabled={!isOwner}
+    autocomplete="off"
+    spellcheck={false}
+    class="max-w-32 font-mono"
+  />
   {#if !isOwner}
     <Next href="/dashboard/projects/{projectId}/settings/members#roster" label={m.common_find_owner()} />
   {/if}

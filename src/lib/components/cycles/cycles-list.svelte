@@ -200,5 +200,5 @@
     </section>
   {/if}
 
-  <CycleFormDialog {projectId} bind:open={creating} {suggested} />
+  {#if creating}<CycleFormDialog {projectId} {suggested} onClose={() => (creating = false)} />{/if}
 </div>

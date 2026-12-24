@@ -17,11 +17,10 @@
   import { updateProfile } from '@/lib/actions/profile';
   import { MAX_NAME_LENGTH } from '@/lib/auth-rules';
   import { Avatar } from '@/lib/components/ui-icons';
-  import { Input } from '@/lib/components/ui/input';
-  import { Textarea } from '@/lib/components/ui/textarea';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import Field from './field.svelte';
   import SaveBar from './save-bar.svelte';
+  import TextField from './text-field.svelte';
   import TimezonePicker from './timezone-picker.svelte';
 
   let { email, timezones, ...saved }: ProfileFormProps = $props();
@@ -50,64 +49,37 @@
     </div>
   </div>
 
-  <Field id="profile-email" label={m.settings_profile_email()} hint={m.settings_profile_email_hint()}>
-    <Input id="profile-email" value={email} readonly disabled />
-  </Field>
-
-  <Field id="profile-name" label={m.common_name()} error={form.errors.name}>
-    <Input
-      id="profile-name"
-      bind:value={name}
-      maxlength={MAX_NAME_LENGTH}
-      required
-      aria-invalid={!!form.errors.name}
-      aria-describedby={form.errors.name ? 'profile-name-error' : undefined}
-    />
-  </Field>
-
-  <Field
-    id="profile-image"
+  <TextField
+    label={m.settings_profile_email()}
+    hint={m.settings_profile_email_hint()}
+    value={email}
+    readonly
+    disabled
+  />
+  <TextField {form} field="name" label={m.common_name()} bind:value={name} maxlength={MAX_NAME_LENGTH} required />
+  <TextField
+    {form}
+    field="image"
     label={m.settings_profile_avatar_url()}
     hint={m.settings_profile_avatar_hint()}
-    error={form.errors.image}
-  >
-    <Input
-      id="profile-image"
-      type="url"
-      inputmode="url"
-      placeholder={'https://…'}
-      bind:value={image}
-      aria-invalid={!!form.errors.image}
-      aria-describedby={form.errors.image ? 'profile-image-error' : undefined}
-    />
-  </Field>
-
-  <Field id="profile-title" label={m.settings_profile_title()} hint={m.settings_profile_title_hint()} error={form.errors.title}>
-    <Input
-      id="profile-title"
-      bind:value={title}
-      maxlength={100}
-      aria-invalid={!!form.errors.title}
-    />
-  </Field>
-
-  <Field id="profile-bio" label={m.settings_profile_bio()} error={form.errors.bio}>
-    <Textarea
-      id="profile-bio"
-      bind:value={bio}
-      maxlength={1000}
-      rows={3}
-      aria-invalid={!!form.errors.bio}
-    />
-  </Field>
-
-  <Field
-    id="profile-timezone"
-    label={m.settings_profile_timezone()}
-    hint={m.settings_profile_timezone_hint()}
-    error={form.errors.timezone}
-  >
-    <TimezonePicker id="profile-timezone" {timezones} bind:value={timezone} />
+    bind:value={image}
+    type="url"
+    inputmode="url"
+    placeholder={'https://…'}
+  />
+  <TextField
+    {form}
+    field="title"
+    label={m.settings_profile_title()}
+    hint={m.settings_profile_title_hint()}
+    bind:value={title}
+    maxlength={100}
+  />
+  <TextField {form} field="bio" label={m.settings_profile_bio()} bind:value={bio} multiline maxlength={1000} rows={3} />
+  <Field {form} field="timezone" label={m.settings_profile_timezone()} hint={m.settings_profile_timezone_hint()}>
+    {#snippet children(control)}
+      <TimezonePicker {...control} {timezones} bind:value={timezone} />
+    {/snippet}
   </Field>
 
   <SaveBar {form} />

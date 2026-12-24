@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { toast } from 'svelte-sonner';
 
 import { m } from '@/lib/i18n';
@@ -6,7 +7,7 @@ export type ActionFailure = {
   ok: false;
   error: string;
   field?: string;
-  errors?: Partial<Record<string, string>>;
+  errors?: FieldErrors;
 };
 
 /**
@@ -49,42 +50,56 @@ export class ActionRunner {
   }
 }
 
+type FieldErrors = Partial<Record<string, string>>;
+
 /**
  * An ActionRunner for a form: the reasons for a refusal stay on screen until the next answer.
  *
  *   const form = new FormRunner();
  *   if (await form.submit(() => updateThing(input))) toast.success(…);
  *   …
- *   <Field error={form.errors.name}> … {form.errors.form}
+ *   <TextField {form} field="name" … />
+ *   <SaveBar {form} /> or <FormDialog {form}>
  */
 export class FormRunner extends ActionRunner {
-  #failure = $state.raw<ActionFailure>();
-
   /** By field; `form` holds a reason that belongs to no field. */
-  get errors(): Partial<Record<string, string>> {
-    if (!this.#failure) return {};
-    const { errors, field = 'form', error } = this.#failure;
-    return errors ?? { [field]: error };
+  errors = $state.raw<FieldErrors>({});
+
+  readonly #placed = new SvelteSet<string>();
+
+  /** Says that `field` shows its own reason while it is on screen. */
+  place(field: string): () => void {
+    this.#placed.add(field);
+    return () => this.#placed.delete(field);
   }
 
-  /** The reason, whichever field it belongs to. */
+  /** The reason no field on screen shows, so the form has to. */
   get error(): string | undefined {
-    return this.#failure?.error;
+    return Object.keys(this.errors)
+      .filter((field) => !this.#placed.has(field))
+      .map((field) => this.errors[field])
+      .find(Boolean);
   }
 
-  refuse(error: string, field?: string): void {
-    this.#failure = { ok: false, error, field };
+  refuse(error: string, field = 'form'): void {
+    this.errors = { [field]: error };
   }
 
-  clear(): void {
-    this.#failure = undefined;
+  /** Forgets the reasons: all of them, or what a change to one field makes out of date. */
+  clear(field?: string): void {
+    if (Object.keys(this.errors).length === 0) return;
+    this.errors = field ? { ...this.errors, [field]: undefined, form: undefined } : {};
   }
 
   async submit<T extends { ok: true } | ActionFailure>(
     action: () => Promise<T | undefined>,
     noAnswer?: string,
   ): Promise<Extract<T, { ok: true }> | undefined> {
-    const result = await this.run(action, (failure) => (this.#failure = failure), noAnswer);
+    const result = await this.run(
+      action,
+      ({ errors, error, field = 'form' }) => (this.errors = errors ?? { [field]: error }),
+      noAnswer,
+    );
     if (result) this.clear();
     return result;
   }

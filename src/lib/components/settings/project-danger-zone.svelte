@@ -13,9 +13,8 @@
     AlertDialogTrigger,
   } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
-  import { Input } from '@/lib/components/ui/input';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
-  import Field from './field.svelte';
+  import TextField from './text-field.svelte';
 
   let { projectId, name }: { projectId: string; name: string } = $props();
 
@@ -55,18 +54,17 @@
             {parts[0]}<strong class="text-foreground">{name}</strong>{parts[1]}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <Field id="delete-confirm" label={m.settings_project_name_field()} error={form.errors.confirm}>
-          <Input
-            id="delete-confirm"
-            bind:value={confirm}
-            autocomplete="off"
-            aria-invalid={!!form.errors.confirm}
-          />
-        </Field>
+        <TextField
+          {form}
+          field="confirm"
+          label={m.settings_project_name_field()}
+          bind:value={confirm}
+          autocomplete="off"
+        />
         <AlertDialogFooter>
           <AlertDialogCancel type="button">{m.common_cancel()}</AlertDialogCancel>
-          {#if form.errors.form}
-            <p role="alert" class="mb-2 text-sm text-destructive">{form.errors.form}</p>
+          {#if form.error}
+            <p role="alert" class="mb-2 text-sm text-destructive">{form.error}</p>
           {/if}
           <Button
             type="submit"

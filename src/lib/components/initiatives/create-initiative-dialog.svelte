@@ -9,8 +9,7 @@
   import MemberPicker from '@/lib/components/epics/member-picker.svelte';
   import PropertyButton from '@/lib/components/epics/property-button.svelte';
   import { MarkdownEditor } from '@/lib/components/editor';
-  import { Input } from '@/lib/components/ui/input';
-  import { Label } from '@/lib/components/ui/label';
+  import TextField from '@/lib/components/settings/text-field.svelte';
   import { formatDueDate } from '@/lib/dates';
   import type { IssueUser } from '@/lib/issue-model';
   import {
@@ -20,7 +19,7 @@
     initiativesPath,
     type InitiativeStatus,
   } from '@/lib/initiative-model';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
   import InitiativeStatusIcon from './initiative-status-icon.svelte';
   import InitiativeStatusPicker from './initiative-status-picker.svelte';
@@ -41,15 +40,13 @@
     viewerId: string;
   } = $props();
 
-  const uid = $props.id();
-  const request = new ActionRunner();
+  const form = new FormRunner();
   let name = $state('');
   let description = $state('');
   let status = $state<InitiativeStatus>('planned');
   // svelte-ignore state_referenced_locally
   let ownerId = $state<string | null>(viewerId);
   let targetDate = $state<string | null>(null);
-  let error = $state<string | null>(null);
   const owner = $derived(members.find((m) => m.id === ownerId));
 
   const setOpen = (next: boolean) => {
@@ -58,17 +55,9 @@
   };
 
   async function submit() {
-    if (!name.trim() || request.pending) return;
-    const result = await request.run(
-      () => createInitiative({
-        workspaceId,
-        name,
-        description,
-        status,
-        ownerId,
-        targetDate,
-      }),
-      (failure) => (error = failure.error),
+    if (!name.trim() || form.pending) return;
+    const result = await form.submit(() =>
+      createInitiative({ workspaceId, name, description, status, ownerId, targetDate }),
     );
     if (!result) return;
     toast.success(m.projects_initiative_created({ name: name.trim() }));
@@ -76,36 +65,31 @@
     description = '';
     status = 'planned';
     targetDate = null;
-    error = null;
     setOpen(false);
     if (result.id) void goto(initiativesPath(slug, result.id));
   }
 </script>
 
 <FormDialog
+  {form}
   {open}
   onClose={() => setOpen(false)}
   title={m.projects_initiative_new()}
   description={m.projects_initiative_new_desc()}
   submit={m.projects_initiative_create()}
   onSubmit={submit}
-  pending={request.pending}
   disabled={!name.trim()}
-  {error}
   class="sm:max-w-xl"
 >
-  <div class="flex flex-col gap-1.5">
-    <Label for={`${uid}-name`}>{m.common_name()}</Label>
-    <!-- svelte-ignore a11y_autofocus -->
-    <Input
-      id={`${uid}-name`}
-      bind:value={name}
-      placeholder={m.projects_initiative_name_placeholder()}
-      maxlength={INITIATIVE_NAME_MAX}
-      autofocus
-      aria-invalid={error ? true : undefined}
-    />
-  </div>
+  <TextField
+    {form}
+    field="name"
+    label={m.common_name()}
+    bind:value={name}
+    placeholder={m.projects_initiative_name_placeholder()}
+    maxlength={INITIATIVE_NAME_MAX}
+    autofocus
+  />
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">{m.common_description()}</span>
     <MarkdownEditor

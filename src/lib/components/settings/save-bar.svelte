@@ -22,7 +22,7 @@
     adminsOnly?: string;
   } = $props();
 
-  const refused = $derived(form.errors.form);
+  const refused = $derived(form.error);
 </script>
 
 <div>

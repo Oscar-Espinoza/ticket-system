@@ -8,7 +8,7 @@
 
   import type { EligibleProject } from '@/lib/workspace-types';
   import { addProjectToWorkspace } from '@/lib/actions/workspaces';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
@@ -24,23 +24,19 @@
   } = $props();
 
   let projectId = $state('');
-  let error = $state<string | null>(null);
-  const request = new ActionRunner();
+  const form = new FormRunner();
   const selected = $derived(eligible.find((project) => project.id === projectId));
   const items = $derived(eligible.map((p) => ({ value: p.id, label: p.name, ticketKey: p.ticketKey })));
 
   function close() {
     projectId = '';
-    error = null;
+    form.clear();
     onClose();
   }
 
   async function submit() {
     if (!projectId) return;
-    const done = await request.run(
-      () => addProjectToWorkspace({ workspaceId, projectId }),
-      (failure) => (error = failure.error),
-    );
+    const done = await form.submit(() => addProjectToWorkspace({ workspaceId, projectId }));
     if (!done) return;
     toast.success(m.projects_ws_project_added({ name: selected?.name ?? m.common_project() }));
     close();
@@ -48,15 +44,14 @@
 </script>
 
 <FormDialog
+  {form}
   {open}
   onClose={close}
   title={m.projects_ws_add_project()}
   description={m.projects_ws_add_project_desc()}
   submit={m.projects_ws_add_project()}
   onSubmit={submit}
-  pending={request.pending}
   disabled={!projectId}
-  {error}
 >
   {#if eligible.length === 0}
     <p class="text-sm text-muted-foreground">{m.projects_ws_no_eligible()}</p>
