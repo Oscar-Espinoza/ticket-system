@@ -4,6 +4,8 @@
 // covered the day it is written.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
+import { db } from '@/lib/db';
+import { users } from '@/db/schema';
 import { localDb } from './guard';
 import { dropWorlds, hiddenIn, makeWorld, snapshot, type World } from './foreign-world';
 
@@ -206,6 +208,8 @@ const leaking = (got: Map<string, string>, what = SECRET) => [...got].filter(([,
 /** Routes that answered 2xx. The two open ones hold nothing of anyone. */
 const OPEN_TO_ALL = ['GET /api/health/+server.ts', 'POST /api/password-reset/preview/+server.ts'];
 const succeeding = (got: Map<string, string>) => [...got].filter(([, answer]) => /^2\d\d /.test(answer)).map(([name]) => name).sort();
+/** Pages and routes that open the audit log. */
+const auditsOf = (got: Map<string, string>) => [...got].filter(([name, answer]) => name.includes('/audit/') && /^200 |"audit":\{/.test(answer)).map(([name]) => name);
 /** Tables where a row that was there before is changed or gone, and tables with new rows. */
 function difference(before: string[], after: string[]) {
   const [old, now] = [new Set(before), new Set(after)];
@@ -221,7 +225,7 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
   }, 60_000);
   afterAll(async () => {
     vi.restoreAllMocks();
-    await dropWorlds([VICTIM, STRANGER]);
+    await dropWorlds([VICTIM, STRANGER, `p-${VICTIM}`, `w-${VICTIM}`]);
   });
 
   it('shows the owner their own data, so an empty answer below means refused', async () => {
@@ -232,6 +236,7 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
       'GET /api/attachments/[attachmentId]/+server.ts', 'GET /api/uploads/[uploadId]/+server.ts', 'GET /api/projects/[id]/export/+server.ts',
       'GET /api/audit/+server.ts', 'GET /api/collab/[key]/+server.ts', 'GET /api/graphql/+server.ts', 'GET /api/v1/issues/[key]/+server.ts',
     ]));
+    expect(auditsOf(opened)).toHaveLength(3);
     const found = opened.get('/dashboard/search/+page.server.ts');
     for (const id of [victim.ticket, victim.document]) expect(found).toContain(id);
     expect(seen.length).toBeGreaterThan(50);
@@ -285,16 +290,17 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
     return {
       ...difference(before, await others()),
       saw: [...new Set(answers.filter(({ answer }) => answer.includes(hidden)).map(({ name }) => name)), ...leaking(opened, hidden)],
+      audit: auditsOf(opened),
     };
   }
 
   it('lets a guest comment and touch nothing that was there', async () => {
-    expect(await actionsAs(victim.users.guest)).toEqual({ touched: [], added: ['activity', 'comment', 'dashboard', 'notification', 'upload'], saw: [] });
+    expect(await actionsAs(victim.users.guest)).toEqual({ touched: [], added: ['activity', 'comment', 'dashboard', 'notification', 'upload'], saw: [], audit: [] });
   });
 
   it('keeps a member out of access, settings, secrets and other people’s things', async () => {
-    const { touched, added, saw } = await actionsAs(victim.users.member);
-    expect(saw).toEqual([]);
+    const { touched, added, saw, audit } = await actionsAs(victim.users.member);
+    expect([...saw, ...audit]).toEqual([]);
     expect(touched).toContain('ticket');
     expect(added).toEqual(expect.arrayContaining(['attachment', 'upload']));
     const guarded = [
@@ -302,5 +308,21 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
       'webhook', 'webhook_delivery', 'project_integration', 'slack_installation', 'project_template', 'issue_draft', 'notification', 'upload',
     ];
     expect(guarded.filter((table) => touched.includes(table) || (!['notification', 'upload'].includes(table) && added.includes(table)))).toEqual([]);
+  });
+
+  // Last: it adds people to the project and the workspace.
+  it.each([
+    ['project', '/src/lib/server/actions/join.ts', 'joinProject', 'token', `p-${VICTIM}`],
+    ['workspace', '/src/lib/server/actions/workspaces.ts', 'acceptWorkspaceInvite', 'wstoken', `w-${VICTIM}`],
+  ])('lets only the person a %s invitation was sent to use it', async (kind, file, name, token, invited) => {
+    const accept = () => outcome(() => actions[file][name](...argsFor(actions[file][name], { token: `${hiddenIn(SECRET)}-${token}` })));
+    const memberships = async (id: string) => (await snapshot(VICTIM)).filter((row) => row.startsWith(`${kind}_member `) && row.includes(`"${id}"`)).length;
+    await actAs(stranger.users.owner);
+    await accept();
+    expect(await memberships(stranger.users.owner)).toBe(0);
+    await db.insert(users).values({ id: invited, name: invited, email: `${invited}@test.local`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() });
+    await actAs(invited);
+    await accept();
+    expect(await memberships(invited)).toBe(1);
   });
 });
