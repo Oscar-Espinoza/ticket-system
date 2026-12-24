@@ -1,7 +1,7 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
 
-  import { deleteProject, type ProjectSettingsState } from '@/lib/actions/project-settings';
+  import { deleteProject } from '@/lib/actions/project-settings';
   import {
     AlertDialog,
     AlertDialogCancel,
@@ -14,14 +14,19 @@
   } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
-  import { createActionState, useResultToast } from './action-state.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import Field from './field.svelte';
 
   let { projectId, name }: { projectId: string; name: string } = $props();
 
-  const form = createActionState<ProjectSettingsState>(deleteProject, {});
-  useResultToast(() => form.state, m.settings_project_deleted_toast());
+  const form = new FormRunner();
   let confirm = $state('');
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    // It redirects to the dashboard when it works.
+    void form.submit(() => deleteProject({ projectId, confirm }));
+  }
 </script>
 
 <section class="flex flex-col gap-3">
@@ -42,8 +47,7 @@
       {/snippet}
     </AlertDialogTrigger>
     <AlertDialogContent>
-      <form onsubmit={form.onsubmit} class="contents">
-        <input type="hidden" name="projectId" value={projectId} />
+      <form onsubmit={submit} class="contents">
         <AlertDialogHeader>
           <AlertDialogTitle>{m.settings_project_delete_confirm_title({ name })}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -51,19 +55,18 @@
             {parts[0]}<strong class="text-foreground">{name}</strong>{parts[1]}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <Field id="delete-confirm" label={m.settings_project_name_field()} error={form.state.errors?.confirm}>
+        <Field id="delete-confirm" label={m.settings_project_name_field()} error={form.errors.confirm}>
           <Input
             id="delete-confirm"
-            name="confirm"
             bind:value={confirm}
             autocomplete="off"
-            aria-invalid={!!form.state.errors?.confirm}
+            aria-invalid={!!form.errors.confirm}
           />
         </Field>
         <AlertDialogFooter>
           <AlertDialogCancel type="button">{m.common_cancel()}</AlertDialogCancel>
-          {#if form.networkError || form.state.errors?.server}
-            <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
+          {#if form.errors.form}
+            <p role="alert" class="mb-2 text-sm text-destructive">{form.errors.form}</p>
           {/if}
           <Button
             type="submit"

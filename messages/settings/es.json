@@ -603,7 +603,6 @@
   "settings_project_delete_desc": "Elimina de forma permanente el proyecto con todos sus tickets, comentarios, ciclos y configuración. Los miembros pierden el acceso de inmediato.",
   "settings_project_delete_menu": "Eliminar proyecto…",
   "settings_project_delete_title": "Eliminar proyecto",
-  "settings_project_deleted_toast": "Proyecto eliminado",
   "settings_project_description_placeholder": "¿En qué trabaja este proyecto?",
   "settings_project_estimates": "Estimaciones",
   "settings_project_estimates_hint": "La escala de puntos que se ofrece al estimar tickets.",

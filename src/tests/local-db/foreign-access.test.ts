@@ -82,11 +82,6 @@ function inputFor(home: World, w: World, id: string, ticketId: string): Record<s
 function argsFor(fn: Fn, input: Record<string, unknown>): unknown[] {
   const names = /\(([^)]*)\)/.exec(fn.toString())?.[1].split(',').map((p) => p.split('=')[0].trim()) ?? [];
   return names.filter(Boolean).map((name) => {
-    if (name === 'formData') {
-      const fd = new FormData();
-      for (const [k, v] of Object.entries(input)) if (typeof v === 'string') fd.append(k, v);
-      return fd;
-    }
     return /input|call/.test(name) ? structuredClone(input) : (input[name] ?? null);
   });
 }

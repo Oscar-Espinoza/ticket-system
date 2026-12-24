@@ -4,25 +4,14 @@
 
 import { headers } from '@/lib/kit/request';
 
+import { userAction } from '@/lib/action-auth';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { userProfiles } from '@/db/schema';
-import { formField as field, refreshesData } from '@/lib/server/action-kit';
+import { fail, failFields, refreshesData, trimmed, type ActionResult } from '@/lib/server/action-kit';
 import { getSession } from '@/lib/session';
 import { nameRuleMessage, validUserName } from '@/lib/auth-rules';
 import { m, toAppLocale } from '@/lib/i18n';
-
-export type ProfileState = {
-  errors?: {
-    name?: string;
-    image?: string;
-    title?: string;
-    bio?: string;
-    timezone?: string;
-    server?: string;
-  };
-  success?: boolean;
-};
 
 function isHttpUrl(value: string) {
   try {
@@ -42,41 +31,36 @@ function isTimeZone(value: string) {
   }
 }
 
-export async function updateProfile(
-  _prev: ProfileState,
-  formData: FormData,
-): Promise<ProfileState> {
-  const session = await getSession();
-  if (!session?.user) return { errors: { server: m.error_not_authenticated() } };
+export const updateProfile = userAction(async (
+  input: { name: string; image: string; title: string; bio: string; timezone: string },
+  { userId, user },
+): Promise<ActionResult> => {
+  const name = trimmed(input.name);
+  const image = trimmed(input.image);
+  const title = trimmed(input.title);
+  const bio = trimmed(input.bio);
+  const timezone = trimmed(input.timezone);
 
-  const name = field(formData, 'name');
-  const image = field(formData, 'image');
-  const title = field(formData, 'title');
-  const bio = field(formData, 'bio');
-  const timezone = field(formData, 'timezone');
-
-  const errors: NonNullable<ProfileState['errors']> = {};
-  if (!name) errors.name = m.settings_err_name_required();
-  else if (!validUserName(name)) errors.name = nameRuleMessage();
-  // Only http(s): the value lands in <img src> for every teammate.
-  if (image && (image.length > 2048 || !isHttpUrl(image))) {
-    errors.image = m.settings_err_image_url();
-  }
-  if (title.length > 100) errors.title = m.settings_err_title_max();
-  if (bio.length > 1000) errors.bio = m.settings_err_bio_max();
-  if (timezone && !isTimeZone(timezone)) errors.timezone = m.settings_err_timezone();
-  if (Object.keys(errors).length > 0) return { errors };
+  const refused = failFields({
+    name: !name ? m.settings_err_name_required() : !validUserName(name) && nameRuleMessage(),
+    // Only http(s): the value lands in <img src> for every teammate.
+    image: image && (image.length > 2048 || !isHttpUrl(image)) && m.settings_err_image_url(),
+    title: title.length > 100 && m.settings_err_title_max(),
+    bio: bio.length > 1000 && m.settings_err_bio_max(),
+    timezone: timezone && !isTimeZone(timezone) && m.settings_err_timezone(),
+  });
+  if (refused) return refused;
 
   // Through Better Auth (not a raw UPDATE) so it rewrites the session cookie
   // cache — otherwise the sidebar would show the old name for up to 5 minutes.
-  if (name !== session.user.name || (image || null) !== (session.user.image ?? null)) {
+  if (name !== user.name || (image || null) !== (user.image ?? null)) {
     try {
       await auth.api.updateUser({
         body: { name, image: image || null },
         headers: await headers(),
       });
     } catch {
-      return { errors: { server: m.settings_err_update_account() } };
+      return fail(m.settings_err_update_account());
     }
   }
 
@@ -89,12 +73,12 @@ export async function updateProfile(
   };
   await db
     .insert(userProfiles)
-    .values({ userId: session.user.id, ...profile, createdAt: now })
+    .values({ userId: userId, ...profile, createdAt: now })
     .onConflictDoUpdate({ target: userProfiles.userId, set: profile });
 
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});
 
 /**
  * Interface language: 'en' | 'es', or null to follow the browser

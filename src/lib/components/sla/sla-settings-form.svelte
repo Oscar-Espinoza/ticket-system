@@ -10,6 +10,7 @@
 
   import { actionErrorText } from '@/lib/action-errors';
   import { applySlaPolicyToOpenIssues, updateSlaPolicy } from '@/lib/actions/sla';
+  import SaveBar from '@/lib/components/settings/save-bar.svelte';
   import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
@@ -17,7 +18,7 @@
   import { PriorityIcon } from '@/lib/components/ui-icons';
   import { PRIORITY_LABEL } from '@/lib/issue-model';
   import { SLA_MAX_HOURS, SLA_PRIORITIES, type SlaPolicy, type SlaPriority } from '@/lib/sla';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   type Unit = 'hours' | 'days';
@@ -72,43 +73,29 @@
   let rows = $state.raw<Rows>(untrack(() => toRows(initial)));
   let saved = $state.raw<SlaPolicy>(untrack(() => initial));
   let confirming = $state(false);
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
   const parsed = $derived(toPolicy(rows));
   const dirty = $derived('policy' in parsed ? !samePolicy(parsed.policy, saved) : true);
-  const disabled = $derived(!canEdit || request.pending);
+  const disabled = $derived(!canEdit || form.pending);
   const hasTargets = $derived(SLA_PRIORITIES.some((p) => saved[p] !== undefined));
 
   const set = (priority: SlaPriority, patch: Partial<Row>) => {
     rows = { ...rows, [priority]: { ...rows[priority], ...patch } };
   };
 
-  let failure = $state<string>();
-  let forbidden = $state(false);
-
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    failure = undefined;
-    forbidden = false;
     const current = parsed;
-    if ('error' in current) {
-      failure = current.error;
-      return;
-    }
-    const result = await request.run(
-      () => updateSlaPolicy({ projectId, policy: current.policy }),
-      (refused) => {
-        forbidden = refused.error === 'Forbidden';
-        failure = actionErrorText(refused.error, m.projects_sla_admins_only());
-      },
-    );
+    if ('error' in current) return form.refuse(current.error);
+    const result = await form.submit(() => updateSlaPolicy({ projectId, policy: current.policy }));
     if (!result) return;
     saved = result.policy;
     toast.success(m.projects_sla_saved());
   }
 
   async function apply() {
-    const result = await request.run(
+    const result = await form.run(
       () => applySlaPolicyToOpenIssues({ projectId }),
       (refused) => toast.error(actionErrorText(refused.error, m.projects_sla_admins_only())),
       m.common_error_generic(),
@@ -161,18 +148,7 @@
         {m.projects_sla_explain()}
       </p>
     </fieldset>
-    {#if canEdit}
-      <div>
-        {#if failure}
-        <p class="mb-2 text-sm text-destructive" role="alert">{failure} {#if forbidden}<Access />{/if}</p>
-      {:else if !dirty}
-        <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
-      {/if}
-      <Button type="submit" pending={request.pending} disabled={!dirty}>
-          {m.common_save_changes()}
-        </Button>
-      </div>
-    {/if}
+    {#if canEdit}<SaveBar {form} changed={dirty} adminsOnly={m.projects_sla_admins_only()} />{/if}
   </form>
 
   {#if canEdit}
@@ -188,7 +164,7 @@
       <Button
         variant="outline"
         size="sm"
-        disabled={request.pending || dirty}
+        disabled={form.pending || dirty}
         title={dirty ? m.projects_sla_save_first() : undefined}
         onclick={() => (confirming = true)}
       >

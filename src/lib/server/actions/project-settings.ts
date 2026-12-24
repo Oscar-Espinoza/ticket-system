@@ -10,62 +10,34 @@ import { m } from '@/lib/i18n';
 import { redirect } from '@/lib/kit/request';
 import { and, eq, sql } from 'drizzle-orm';
 
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { db } from '@/lib/db';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { projectMembers, projects, tickets } from '@/db/schema';
 import { isEstimateScale } from '@/lib/estimates';
 import type { ProjectRole } from '@/lib/roles';
-import { formField as field, refreshesData } from '@/lib/server/action-kit';
+import { fail, failFields, refreshesData, refuse, trimmed, type ActionResult } from '@/lib/server/action-kit';
 import { projectKeyError, projectNameError } from '@/lib/server/project-create';
 
-export type ProjectSettingsState = {
-  errors?: {
-    name?: string;
-    description?: string;
-    estimateScale?: string;
-    ticketKey?: string;
-    parentId?: string;
-    visibility?: string;
-    confirm?: string;
-    server?: string;
-  };
-  success?: boolean;
+/** Changing the key and deleting break links for everyone, so only the owner may. */
+const ownerOnly = (role: ProjectRole) => {
+  if (role !== 'owner') refuse(m.settings_err_forbidden());
 };
 
-type Need = 'admin' | 'owner';
-
-/** Session + role gate. Returns the role, or an error state to hand back. */
-async function authorize(
-  projectId: string,
-  need: Need,
-): Promise<{ userId: string; role: ProjectRole } | { error: ProjectSettingsState }> {
-  const authz = await authorizeProjectAction(projectId, 'admin');
-  if (!authz.ok) return { error: { errors: { server: authz.error } } };
-  if (need === 'owner' && authz.role !== 'owner') return { error: { errors: { server: m.settings_err_forbidden() } } };
-  return { userId: authz.userId, role: authz.role };
-}
-
-export async function updateProjectDetails(
-  _prev: ProjectSettingsState,
-  formData: FormData,
-): Promise<ProjectSettingsState> {
-  const projectId = field(formData, 'projectId');
-  const gate = await authorize(projectId, 'admin');
-  if ('error' in gate) return gate.error;
-
-  const name = field(formData, 'name');
-  const description = field(formData, 'description');
-  const estimateScale = field(formData, 'estimateScale');
-
-  const errors: NonNullable<ProjectSettingsState['errors']> = {};
-  const nameError = projectNameError(name);
-  if (nameError) errors.name = nameError;
-  if (description.length > 2000) {
-    errors.description = m.settings_err_description_max();
+export const updateProjectDetails = projectAction('admin', async (
+  { projectId, ...input }: { projectId: string; name: string; description: string; estimateScale: string },
+): Promise<ActionResult> => {
+  const name = trimmed(input.name);
+  const description = trimmed(input.description);
+  const { estimateScale } = input;
+  if (!isEstimateScale(estimateScale)) {
+    return fail(m.settings_err_estimate_scale(), 'estimateScale');
   }
-  if (!isEstimateScale(estimateScale)) errors.estimateScale = m.settings_err_estimate_scale();
-  if (Object.keys(errors).length > 0) return { errors };
+  const refused = failFields({
+    name: projectNameError(name),
+    description: description.length > 2000 && m.settings_err_description_max(),
+  });
+  if (refused) return refused;
 
   await db
     .update(projects)
@@ -73,20 +45,17 @@ export async function updateProjectDetails(
     .where(eq(projects.id, projectId));
 
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});
 
-export async function changeProjectKey(
-  _prev: ProjectSettingsState,
-  formData: FormData,
-): Promise<ProjectSettingsState> {
-  const projectId = field(formData, 'projectId');
-  const gate = await authorize(projectId, 'owner');
-  if ('error' in gate) return gate.error;
-
-  const ticketKey = field(formData, 'ticketKey');
+export const changeProjectKey = projectAction('admin', async (
+  { projectId, ...input }: { projectId: string; ticketKey: string },
+  { role },
+): Promise<ActionResult> => {
+  ownerOnly(role);
+  const ticketKey = trimmed(input.ticketKey);
   const keyError = projectKeyError(ticketKey);
-  if (keyError) return { errors: { ticketKey: keyError } };
+  if (keyError) return fail(keyError, 'ticketKey');
 
   // Issue identifiers are derived (`${ticketKey}-${ticketNumber}`), so this one
   // write renames every issue in the project.
@@ -97,32 +66,29 @@ export async function changeProjectKey(
       .where(eq(projects.id, projectId));
   } catch (err) {
     if (isUniqueViolation(err)) {
-      return { errors: { ticketKey: m.settings_err_key_in_use() } };
+      return fail(m.settings_err_key_in_use(), 'ticketKey');
     }
     throw err;
   }
 
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});
 
-export async function deleteProject(
-  _prev: ProjectSettingsState,
-  formData: FormData,
-): Promise<ProjectSettingsState> {
-  const projectId = field(formData, 'projectId');
-  const gate = await authorize(projectId, 'owner');
-  if ('error' in gate) return gate.error;
-
+export const deleteProject = projectAction('admin', async (
+  { projectId, confirm }: { projectId: string; confirm: string },
+  { role },
+): Promise<ActionResult> => {
+  ownerOnly(role);
   const [project] = await db
     .select({ name: projects.name })
     .from(projects)
     .where(eq(projects.id, projectId))
     .limit(1);
-  if (!project) return { errors: { server: m.settings_err_project_not_found() } };
+  if (!project) return fail(m.settings_err_project_not_found());
   // Re-checked here, not just in the dialog, so a replayed request can't skip it.
-  if (field(formData, 'confirm') !== project.name) {
-    return { errors: { confirm: m.settings_err_type_name() } };
+  if (trimmed(confirm) !== project.name) {
+    return fail(m.settings_err_type_name(), 'confirm');
   }
 
   // ticket.state_id is ON DELETE RESTRICT, so letting the project cascade
@@ -135,7 +101,7 @@ export async function deleteProject(
 
   refreshesData();
   redirect('/dashboard');
-}
+});
 
 // ---------------------------------------------------------------------------
 // Team structure: parent team + visibility
@@ -148,19 +114,14 @@ export type ProjectVisibility = (typeof PROJECT_VISIBILITIES)[number];
 /**
  * Sub-teams: the parent must share this project's (non-null) workspace, the
  * caller must be a member of it, and it can't be this project or one of its
- * sub-teams. An empty parentId clears it.
+ * sub-teams. null clears it.
  */
-export async function updateProjectParent(
-  _prev: ProjectSettingsState,
-  formData: FormData,
-): Promise<ProjectSettingsState> {
-  const projectId = field(formData, 'projectId');
-  const gate = await authorize(projectId, 'admin');
-  if ('error' in gate) return gate.error;
-  const parentId = field(formData, 'parentId') || null;
-
+export const updateProjectParent = projectAction('admin', async (
+  { projectId, parentId }: { projectId: string; parentId: string | null },
+  { userId },
+): Promise<ActionResult> => {
   if (parentId) {
-    if (parentId === projectId) return { errors: { parentId: m.settings_err_own_parent() } };
+    if (parentId === projectId) return fail(m.settings_err_own_parent(), 'parentId');
     const [child] = await db
       .select({ workspaceId: projects.workspaceId })
       .from(projects)
@@ -171,15 +132,15 @@ export async function updateProjectParent(
       .from(projects)
       .innerJoin(
         projectMembers,
-        and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, gate.userId)),
+        and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)),
       )
       .where(eq(projects.id, parentId))
       .limit(1);
     if (!child?.workspaceId) {
-      return { errors: { parentId: m.settings_err_add_to_workspace() } };
+      return fail(m.settings_err_add_to_workspace(), 'parentId');
     }
     if (!parent || parent.workspaceId !== child.workspaceId) {
-      return { errors: { parentId: m.settings_err_same_workspace() } };
+      return fail(m.settings_err_same_workspace(), 'parentId');
     }
     // Walk up from the candidate parent; meeting this project means a cycle.
     const [cycle] = await db
@@ -201,7 +162,7 @@ export async function updateProjectParent(
         ),
       )
       .limit(1);
-    if (cycle) return { errors: { parentId: m.settings_err_nested() } };
+    if (cycle) return fail(m.settings_err_nested(), 'parentId');
   }
 
   await db
@@ -209,20 +170,15 @@ export async function updateProjectParent(
     .set({ parentId, updatedAt: new Date() })
     .where(eq(projects.id, projectId));
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});
 
 /** Private teams: 'private' (members only) or 'workspace' (discoverable, joinable). */
-export async function updateProjectVisibility(
-  _prev: ProjectSettingsState,
-  formData: FormData,
-): Promise<ProjectSettingsState> {
-  const projectId = field(formData, 'projectId');
-  const gate = await authorize(projectId, 'admin');
-  if ('error' in gate) return gate.error;
-  const visibility = field(formData, 'visibility');
-  if (!(PROJECT_VISIBILITIES as readonly string[]).includes(visibility)) {
-    return { errors: { visibility: m.settings_err_visibility() } };
+export const updateProjectVisibility = projectAction('admin', async (
+  { projectId, visibility }: { projectId: string; visibility: ProjectVisibility },
+): Promise<ActionResult> => {
+  if (!PROJECT_VISIBILITIES.includes(visibility)) {
+    return fail(m.settings_err_visibility(), 'visibility');
   }
 
   await db
@@ -230,5 +186,5 @@ export async function updateProjectVisibility(
     .set({ visibility, updatedAt: new Date() })
     .where(eq(projects.id, projectId));
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});

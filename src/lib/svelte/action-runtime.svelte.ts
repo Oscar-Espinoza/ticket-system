@@ -15,13 +15,3 @@ export async function settle<T>(out: Transported<T>, refresh: boolean): Promise<
   if (refresh) await refreshAfterWrite();
   return out.value;
 }
-
-/** FormData as sendable entries; files are rejected (upload via /api/uploads). */
-export function entries(fd: FormData): [string, string][] {
-  const out: [string, string][] = [];
-  fd.forEach((v, k) => {
-    if (typeof v !== 'string') throw new Error('File fields are not supported by action wrappers; upload via /api/uploads.');
-    out.push([k, v]);
-  });
-  return out;
-}

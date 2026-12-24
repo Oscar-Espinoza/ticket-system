@@ -1,19 +1,19 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
+  import { toast } from 'svelte-sonner';
 
-  import { updateProjectParent, type ProjectSettingsState } from '@/lib/actions/project-settings';
+  import { updateProjectParent } from '@/lib/actions/project-settings';
   import SelectMenu from '@/lib/components/select-menu.svelte';
-  import { Button } from '@/lib/components/ui/button';
-  import { createActionState, useResultToast } from './action-state.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import Field from './field.svelte';
+  import SaveBar from './save-bar.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
 
   let { projectId, workspaceId, parentId, parentOptions, canEdit }: ProjectGeneralFormProps =
     $props();
 
-  const form = createActionState<ProjectSettingsState>(updateProjectParent, {});
-  useResultToast(() => form.state, m.settings_project_parent_updated_toast());
+  const form = new FormRunner();
   let value = $state(untrack(() => parentId ?? null));
   const disabled = $derived(!canEdit || !workspaceId);
   const options = $derived([
@@ -24,16 +24,20 @@
       project,
     })),
   ]);
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    const saved = await form.submit(() => updateProjectParent({ projectId, parentId: value }));
+    if (saved) toast.success(m.settings_project_parent_updated_toast());
+  }
 </script>
 
-<form onsubmit={form.onsubmit} class="flex flex-col gap-3" novalidate>
-  <input type="hidden" name="projectId" value={projectId} />
-  <input type="hidden" name="parentId" value={value ?? ''} />
+<form onsubmit={save} class="flex flex-col gap-3" novalidate>
   <Field
     id="project-parent"
     label={m.settings_project_parent_label()}
     hint={m.settings_project_parent_hint()}
-    error={form.state.errors?.parentId}
+    error={form.errors.parentId}
   >
     <SelectMenu id="project-parent" class="w-full max-w-xs" {options} bind:value {disabled}>
       {#snippet option({ label, project })}
@@ -43,19 +47,11 @@
     </SelectMenu>
   </Field>
   {#if !disabled}
-    <div>
-      {#if value === (parentId ?? null)}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
-      {#if form.networkError || form.state.errors?.server}
-        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
-      {/if}
-      <Button
-        type="submit"
-        variant="outline"
-        pending={form.pending}
-        disabled={value === (parentId ?? null)}
-      >
-        {m.settings_project_save_parent()}
-      </Button>
-    </div>
+    <SaveBar
+      {form}
+      changed={value !== (parentId ?? null)}
+      label={m.settings_project_save_parent()}
+      variant="outline"
+    />
   {/if}
 </form>

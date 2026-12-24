@@ -603,7 +603,6 @@
   "settings_project_delete_desc": "Permanently deletes the project with all of its issues, comments, cycles and settings. Members lose access immediately.",
   "settings_project_delete_menu": "Delete project…",
   "settings_project_delete_title": "Delete project",
-  "settings_project_deleted_toast": "Project deleted",
   "settings_project_description_placeholder": "What does this project work on?",
   "settings_project_estimates": "Estimates",
   "settings_project_estimates_hint": "The point scale offered when estimating issues.",

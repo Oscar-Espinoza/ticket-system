@@ -2,7 +2,12 @@ import { toast } from 'svelte-sonner';
 
 import { m } from '@/lib/i18n';
 
-export type ActionFailure = { ok: false; error: string; field?: string };
+export type ActionFailure = {
+  ok: false;
+  error: string;
+  field?: string;
+  errors?: Partial<Record<string, string>>;
+};
 
 /**
  * Runs the server actions of one button, row or form:
@@ -41,5 +46,46 @@ export class ActionRunner {
       this.#running -= 1;
     }
     return undefined;
+  }
+}
+
+/**
+ * An ActionRunner for a form: the reasons for a refusal stay on screen until the next answer.
+ *
+ *   const form = new FormRunner();
+ *   if (await form.submit(() => updateThing(input))) toast.success(…);
+ *   …
+ *   <Field error={form.errors.name}> … {form.errors.form}
+ */
+export class FormRunner extends ActionRunner {
+  #failure = $state.raw<ActionFailure>();
+
+  /** By field; `form` holds a reason that belongs to no field. */
+  get errors(): Partial<Record<string, string>> {
+    if (!this.#failure) return {};
+    const { errors, field = 'form', error } = this.#failure;
+    return errors ?? { [field]: error };
+  }
+
+  /** The reason, whichever field it belongs to. */
+  get error(): string | undefined {
+    return this.#failure?.error;
+  }
+
+  refuse(error: string, field?: string): void {
+    this.#failure = { ok: false, error, field };
+  }
+
+  clear(): void {
+    this.#failure = undefined;
+  }
+
+  async submit<T extends { ok: true } | ActionFailure>(
+    action: () => Promise<T | undefined>,
+    noAnswer?: string,
+  ): Promise<Extract<T, { ok: true }> | undefined> {
+    const result = await this.run(action, (failure) => (this.#failure = failure), noAnswer);
+    if (result) this.clear();
+    return result;
   }
 }

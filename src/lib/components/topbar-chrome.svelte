@@ -287,6 +287,6 @@
 {/if}
 {#if createOpen}
   {#await import('@/lib/components/create-project-dialog.svelte') then { default: CreateProjectDialog }}
-    <CreateProjectDialog open={createOpen} onOpenChange={(next) => (createOpen = next)} hideTrigger />
+    <CreateProjectDialog open onClose={() => (createOpen = false)} />
   {/await}
 {/if}

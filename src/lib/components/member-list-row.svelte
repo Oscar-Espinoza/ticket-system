@@ -55,13 +55,7 @@
   }
 
   async function remove() {
-    const formData = new FormData();
-    formData.set('projectId', projectId);
-    formData.set('memberId', member.id);
-    const done = await request.run(async () => {
-      const error = (await removeMember({}, formData)).errors?.server;
-      return error ? { ok: false as const, error } : { ok: true as const };
-    });
+    const done = await request.run(() => removeMember({ projectId, memberId: member.id }));
     if (done) toast.success(m.projects_member_removed({ name: member.name }));
   }
 

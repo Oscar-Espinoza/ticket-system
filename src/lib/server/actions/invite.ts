@@ -1,7 +1,6 @@
 // Project invitations (owner/admin):
 //   - one reusable shareable link per project (`email IS NULL`, role member,
-//     30 days), replaced on regenerate — generateInviteLink keeps its
-//     useActionState signature.
+//     30 days), replaced on regenerate.
 //   - per-person email invitations (`email` set, chosen role, 7 days, single
 //     use — see join.ts), with resend and revoke.
 // Roles an actor may hand out come from @/lib/roles (admins can't mint admins).
@@ -13,7 +12,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { invitations, projectMembers, projects, users } from '@/db/schema';
-import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { sendEmail } from '@/lib/email';
 import { m } from '@/lib/i18n';
@@ -25,19 +24,10 @@ import {
   emailAddress,
   fail,
   FORBIDDEN,
-  formField,
   refreshesData,
   type ActionResult,
 } from '@/lib/server/action-kit';
 import { assignableRoles, isAssignableRole } from '@/lib/roles';
-
-export type GenerateInviteState = {
-  errors?: {
-    server?: string;
-  };
-  success?: boolean;
-  url?: string;
-};
 
 export type InviteActionResult = ActionResult<{ url?: string; emailed?: boolean }, 'email' | 'role'>;
 
@@ -47,16 +37,10 @@ const EMAIL_TTL_MS = WEEK_MS;
 const newToken = () => randomBytes(32).toString('base64url');
 const inviteUrl = (token: string) => `${appUrl()}/invite/${token}`;
 
-export async function generateInviteLink(
-  _prevState: GenerateInviteState | Record<string, never>,
-  formData: FormData,
-): Promise<GenerateInviteState> {
-  const projectId = formField(formData, 'projectId');
-  if (!projectId) return { errors: { server: m.auth_project_id_required() } };
-
-  const authz = await authorizeProjectAction(projectId, 'admin');
-  if (!authz.ok) return { errors: { server: authz.error } };
-
+export const generateInviteLink = projectAction('admin', async (
+  { projectId }: { projectId: string },
+  { userId },
+): Promise<InviteActionResult> => {
   const token = newToken();
   // Replace only the shareable link — email invitations are separate rows.
   try {
@@ -69,21 +53,21 @@ export async function generateInviteLink(
         projectId,
         token,
         role: 'member',
-        invitedById: authz.userId,
+        invitedById: userId,
         expiresAt: new Date(Date.now() + LINK_TTL_MS),
         createdAt: new Date(),
       }),
     ]);
   } catch (err: unknown) {
     if (isUniqueViolation(err)) {
-      return { errors: { server: m.auth_invite_link_failed() } };
+      return fail(m.auth_invite_link_failed());
     }
     throw err;
   }
 
   refreshesData();
-  return { success: true, url: inviteUrl(token) };
-}
+  return { ok: true, url: inviteUrl(token) };
+});
 
 async function sendInviteEmail(opts: {
   to: string;

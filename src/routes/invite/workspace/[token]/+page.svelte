@@ -3,7 +3,8 @@
   import { m } from '@/lib/i18n';
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/lib/components/ui/card';
   import { Button } from '@/lib/components/ui/button';
-  import AcceptWorkspaceInvite from '@/lib/components/workspaces/accept-workspace-invite.svelte';
+  import { acceptWorkspaceInvite } from '@/lib/actions/workspaces';
+  import JoinButton from '@/lib/components/join-button.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -64,7 +65,13 @@
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {#key data.token}<AcceptWorkspaceInvite token={data.token} />{/key}
+        {#key data.token}
+          <JoinButton
+            join={() => acceptWorkspaceInvite({ token: data.token })}
+            label={m.projects_ws_join()}
+            joining={m.projects_ws_joining()}
+          />
+        {/key}
       </CardContent>
     {/if}
   </Card>

@@ -5,7 +5,7 @@
 
 import { m } from '@/lib/i18n';
 import { projectMembers, projects, workflowStates } from '@/db/schema';
-import { fail, type Fail } from '@/lib/server/action-kit';
+import { fail, failFields, trimmed, type ActionResult } from '@/lib/server/action-kit';
 import { db } from '@/lib/db';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { getUsableTemplateConfig, projectSeed } from '@/lib/project-templates';
@@ -45,48 +45,25 @@ export const projectNameError = (name: string): string | null =>
 export const projectKeyError = (ticketKey: string): string | null =>
   KEY_RE.test(ticketKey) ? null : m.projects_err_project_key();
 
-export type CreateProjectErrors = {
-  name?: string;
-  ticketKey?: string;
-  templateId?: string;
-};
-
-/** The first error in form order, as an action failure naming its field. */
-export function firstProjectError(errors: CreateProjectErrors): Fail<keyof CreateProjectErrors> {
-  for (const field of ['name', 'ticketKey', 'templateId'] as const) {
-    const error = errors[field];
-    if (error) return fail(error, field);
-  }
-  return fail(m.projects_err_project_create_failed());
-}
-
-export type CreateProjectOutcome =
-  | { ok: true; projectId: string }
-  | { ok: false; errors: CreateProjectErrors };
-
-/**
- * `name`, `ticketKey` and `templateId` are already trimmed text. A template is
- * re-checked here (own, or shared with one of the creator's workspaces).
- */
+/** A template is re-checked here (own, or shared with one of the creator's workspaces). */
 export async function createProjectRecord(input: {
   userId: string;
   name: string;
   ticketKey: string;
-  templateId: string;
+  templateId?: string;
   workspaceId?: string;
-}): Promise<CreateProjectOutcome> {
-  const { userId, name, ticketKey, templateId, workspaceId } = input;
+}): Promise<ActionResult<{ projectId: string }>> {
+  const { userId, workspaceId } = input;
+  const name = trimmed(input.name);
+  const ticketKey = trimmed(input.ticketKey);
+  const templateId = trimmed(input.templateId);
 
-  const errors: CreateProjectErrors = {};
-  const nameError = projectNameError(name);
-  if (nameError) errors.name = nameError;
-  const keyError = projectKeyError(ticketKey);
-  if (keyError) errors.ticketKey = keyError;
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  const refused = failFields({ name: projectNameError(name), ticketKey: projectKeyError(ticketKey) });
+  if (refused) return refused;
 
   const template = templateId ? await getUsableTemplateConfig(templateId, userId) : null;
   if (templateId && !template) {
-    return { ok: false, errors: { templateId: m.projects_err_template_unavailable() } };
+    return fail(m.projects_err_template_unavailable(), 'templateId');
   }
 
   const projectId = crypto.randomUUID();
@@ -118,7 +95,7 @@ export async function createProjectRecord(input: {
     ]);
   } catch (err) {
     if (isUniqueViolation(err)) {
-      return { ok: false, errors: { ticketKey: m.projects_err_key_in_use() } };
+      return fail(m.projects_err_key_in_use(), 'ticketKey');
     }
     throw err;
   }

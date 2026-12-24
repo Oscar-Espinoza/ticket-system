@@ -7,7 +7,13 @@ import { getRequestEvent } from '$app/server';
 import { HEX_COLOR_RE } from '@/lib/colors';
 import { m } from '@/lib/i18n';
 
-export type Fail<Field extends string = string> = { ok: false; error: string; field?: Field };
+export type Fail<Field extends string = string> = {
+  ok: false;
+  error: string;
+  field?: Field;
+  /** Every refused field at once, when the action checks a whole form. */
+  errors?: Partial<Record<Field, string>>;
+};
 
 export type ActionResult<T = object, Field extends string = string> = ({ ok: true } & T) | Fail<Field>;
 
@@ -19,6 +25,14 @@ export type AuthFail = typeof NOT_AUTHENTICATED | typeof FORBIDDEN;
 
 export function fail<Field extends string = never>(error: string, field?: Field): Fail<Field> {
   return field === undefined ? { ok: false, error } : { ok: false, error, field };
+}
+
+/** Refuses a form, naming each field with a problem; null when no field has one. */
+export function failFields<Field extends string>(problems: Partial<Record<Field, string | null | false>>): Fail<Field> | null {
+  const found = Object.entries(problems).filter((entry): entry is [Field, string] => Boolean(entry[1]));
+  if (!found.length) return null;
+  const [[field, error]] = found;
+  return { ok: false, error, field, errors: Object.fromEntries(found) as Partial<Record<Field, string>> };
 }
 
 export const isFail = (value: unknown): value is Fail =>
@@ -86,13 +100,12 @@ function labelOf(field: string): string {
   }
 }
 
-/** Form field as trimmed text ('' when absent). */
-export const formField = (formData: FormData, key: string) =>
-  ((formData.get(key) as string | null) ?? '').trim();
+/** Trimmed text ('' for anything else). */
+export const trimmed = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 
 /** Trimmed, non-empty, at most `max` characters: "Name is required." / "Name must be 40 characters or fewer." */
 export function requiredText(value: unknown, field: string, max: number): string {
-  const text = typeof value === 'string' ? value.trim() : '';
+  const text = trimmed(value);
   if (!text) refuse(m.common_err_required({ field: labelOf(field) }), field);
   if (text.length > max) refuse(m.common_err_too_long({ field: labelOf(field), max }), field);
   return text;
@@ -100,7 +113,7 @@ export function requiredText(value: unknown, field: string, max: number): string
 
 /** Trimmed, at most `max` characters, blank → null (anything but text counts as blank). */
 export function optionalText(value: unknown, field: string, max: number): string | null {
-  const text = typeof value === 'string' ? value.trim() : '';
+  const text = trimmed(value);
   if (text.length > max) refuse(m.common_err_too_long({ field: labelOf(field), max }), field);
   return text || null;
 }
@@ -129,7 +142,7 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Trimmed, lower-cased address of at most 254 characters. */
 export function emailAddress(value: unknown): string {
-  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const email = trimmed(value).toLowerCase();
   if (!EMAIL_RE.test(email) || email.length > 254) refuse(m.common_err_email(), 'email');
   return email;
 }

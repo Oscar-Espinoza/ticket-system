@@ -17,11 +17,10 @@
   import { untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
 
-  import { actionErrorText } from '@/lib/action-errors';
   import { updatePlanningSettings } from '@/lib/actions/planning-settings';
   import Field from '@/lib/components/settings/field.svelte';
+  import SaveBar from '@/lib/components/settings/save-bar.svelte';
   import SelectMenu from '@/lib/components/select-menu.svelte';
-  import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
   import { Separator } from '@/lib/components/ui/separator';
   import { Switch } from '@/lib/components/ui/switch';
@@ -31,7 +30,7 @@
     UPCOMING_CYCLES,
     WEEKDAYS,
   } from '@/lib/cycle-utils';
-  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -48,7 +47,7 @@
   // useState(initial): seeded once.
   let values = $state<PlanningSettings>(untrack(() => ({ ...initial })));
   let saved = $state<PlanningSettings>(untrack(() => ({ ...initial })));
-  const request = new ActionRunner();
+  const form = new FormRunner();
 
   const set = <K extends keyof PlanningSettings>(key: K, value: PlanningSettings[K]) => {
     values[key] = value;
@@ -62,7 +61,7 @@
         values.startWeekday !== saved.startWeekday ||
         values.cooldownWeeks !== saved.cooldownWeeks),
   );
-  const disabled = $derived(!canEdit || request.pending);
+  const disabled = $derived(!canEdit || form.pending);
 
   const durationItems = CYCLE_DURATIONS.map((weeks) => ({
     value: weeks,
@@ -78,21 +77,10 @@
     label: weeks === 0 ? m.projects_planning_no_cooldown() : m.projects_planning_weeks({ count: weeks }),
   }));
 
-  let failure = $state<string>();
-  let forbidden = $state(false);
-
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    failure = undefined;
-    forbidden = false;
     const snapshot = { ...values };
-    const done = await request.run(
-      () => updatePlanningSettings({ projectId, ...snapshot }),
-      (refused) => {
-        forbidden = refused.error === 'Forbidden';
-        failure = actionErrorText(refused.error, m.projects_automations_admins_only());
-      },
-    );
+    const done = await form.submit(() => updatePlanningSettings({ projectId, ...snapshot }));
     if (!done) return;
     saved = snapshot;
     toast.success(m.projects_planning_saved());
@@ -207,16 +195,5 @@
     )}
   </section>
 
-  {#if canEdit}
-    <div>
-      {#if failure}
-        <p class="mb-2 text-sm text-destructive" role="alert">{failure} {#if forbidden}<Access />{/if}</p>
-      {:else if !dirty}
-        <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
-      {/if}
-      <Button type="submit" pending={request.pending} disabled={!dirty}>
-        {m.common_save_changes()}
-      </Button>
-    </div>
-  {/if}
+  {#if canEdit}<SaveBar {form} changed={dirty} adminsOnly={m.projects_automations_admins_only()} />{/if}
 </form>

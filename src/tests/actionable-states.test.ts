@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { branchSetup } from '@/lib/components/github/branch-setup';
-import { createActionState } from '@/lib/components/settings/action-state.svelte';
+import { FormRunner } from '@/lib/svelte/action-runner.svelte';
 
 describe('GitHub branch setup', () => {
   const admin = { projectId: 'atlas', canWrite: true, admin: true, hasRepository: false };
@@ -33,18 +33,13 @@ describe('GitHub branch setup', () => {
   });
 });
 
-it('keeps the last form result and waits for explicit resubmission after a dropped response', async () => {
-  const save = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ saved: true });
-  const form = createActionState(save, { saved: false });
-  const fields = new FormData();
-  fields.set('name', 'Atlas');
-  await form.submit(fields);
-  expect(form.networkError).toBeTruthy();
+it('says so after a dropped response and waits for the reader to press again', async () => {
+  const save = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: true });
+  const form = new FormRunner();
+  expect(await form.submit(save)).toBeUndefined();
+  expect(form.errors.form).toBeTruthy();
   expect(form.pending).toBe(false);
-  expect(form.state.saved).toBe(false);
   expect(save).toHaveBeenCalledTimes(1);
-  await form.submit(fields);
-  expect(save).toHaveBeenLastCalledWith({ saved: false }, fields);
-  expect(form.networkError).toBeUndefined();
-  expect(form.state.saved).toBe(true);
+  expect(await form.submit(save)).toEqual({ ok: true });
+  expect(form.error).toBeUndefined();
 });

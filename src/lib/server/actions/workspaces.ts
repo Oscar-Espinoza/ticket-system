@@ -22,19 +22,18 @@ import {
   workspaceMembers,
   workspaces,
 } from '@/db/schema';
-import { getSession } from '@/lib/session';
 import { authorizeProjectAction, userAction } from '@/lib/action-auth';
 import {
   emailAddress,
   fail,
   FORBIDDEN,
-  NOT_AUTHENTICATED,
+  trimmed,
   refreshesData,
   refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
-import { createProjectRecord, firstProjectError } from '@/lib/server/project-create';
+import { createProjectRecord } from '@/lib/server/project-create';
 import { workspaceAction } from '@/lib/server/workspace-authz';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { getSharedProjects } from '@/lib/project-access';
@@ -246,24 +245,13 @@ function detachSubTeams(projectId: string, workspaceId: string | null) {
 }
 
 /** createProject inside the workspace; `templateId` seeds it from a project template. */
-export const createWorkspaceProject = workspaceAction('member', async (input: {
-  workspaceId: string;
-  name: string;
-  ticketKey: string;
-  templateId?: string;
-}, { userId, membership }): Promise<WorkspaceActionResult & { projectId?: string }> => {
-  const created = await createProjectRecord({
-    userId,
-    name: typeof input.name === 'string' ? input.name.trim() : '',
-    ticketKey: typeof input.ticketKey === 'string' ? input.ticketKey.trim() : '',
-    templateId: typeof input.templateId === 'string' ? input.templateId : '',
-    workspaceId: membership.workspaceId,
-  });
-  if (!created.ok) return firstProjectError(created.errors);
-  const { projectId } = created;
-
-  refreshesData();
-  return { ok: true, projectId };
+export const createWorkspaceProject = workspaceAction('member', async (
+  { name, ticketKey, templateId }: { workspaceId: string; name: string; ticketKey: string; templateId?: string },
+  { userId, membership: { workspaceId } },
+) => {
+  const created = await createProjectRecord({ userId, workspaceId, name, ticketKey, templateId });
+  if (created.ok) refreshesData();
+  return created;
 });
 
 /**
@@ -568,23 +556,14 @@ export const removeWorkspaceMember = workspaceAction('admin', async (input: {
 // Accepting an emailed workspace invitation (/invite/workspace/[token])
 // ---------------------------------------------------------------------------
 
-export type AcceptWorkspaceInviteState = {
-  error?: typeof NOT_AUTHENTICATED.error | 'invalid' | 'wrong-account';
-};
-
-export async function acceptWorkspaceInvite(
-  _prev: AcceptWorkspaceInviteState,
-  formData: FormData,
-): Promise<AcceptWorkspaceInviteState> {
-  const session = await getSession();
-  if (!session?.user) return { error: NOT_AUTHENTICATED.error };
-
-  const invite = await getPendingWorkspaceInvite(
-    ((formData.get('token') as string | null) ?? '').trim(),
-  );
-  if (!invite) return { error: 'invalid' };
-  if (invite.email.toLowerCase() !== session.user.email.toLowerCase()) {
-    return { error: 'wrong-account' };
+export const acceptWorkspaceInvite = userAction(async (
+  { token }: { token: string },
+  { user },
+): Promise<ActionResult> => {
+  const invite = await getPendingWorkspaceInvite(trimmed(token));
+  if (!invite) return fail(m.projects_ws_join_error_invalid());
+  if (invite.email.toLowerCase() !== user.email.toLowerCase()) {
+    return fail(m.projects_join_error_wrong_account());
   }
 
   const [workspace] = await db
@@ -592,7 +571,7 @@ export async function acceptWorkspaceInvite(
     .from(workspaces)
     .where(eq(workspaces.id, invite.workspaceId))
     .limit(1);
-  if (!workspace) return { error: 'invalid' };
+  if (!workspace) return fail(m.projects_ws_join_error_invalid());
 
   // Claim first so the link is single use: of two concurrent accepts (or a
   // revoke racing an accept) exactly one UPDATE matches.
@@ -608,7 +587,7 @@ export async function acceptWorkspaceInvite(
       ),
     )
     .returning({ id: workspaceInvitations.id });
-  if (claimed.length === 0) return { error: 'invalid' };
+  if (claimed.length === 0) return fail(m.projects_ws_join_error_invalid());
 
   try {
     // Existing members keep their role (the unique pair makes this a no-op).
@@ -617,7 +596,7 @@ export async function acceptWorkspaceInvite(
       .values({
         id: crypto.randomUUID(),
         workspaceId: invite.workspaceId,
-        userId: session.user.id,
+        userId: user.id,
         role: invite.role,
         createdAt: now,
       })
@@ -632,11 +611,11 @@ export async function acceptWorkspaceInvite(
   }
 
   await recordWorkspaceEvent(invite.workspaceId, {
-    actorId: session.user.id,
+    actorId: user.id,
     type: 'workspace.member_joined',
     summary: `joined the workspace as ${invite.role}`,
-    data: { userId: session.user.id, role: invite.role },
+    data: { userId: user.id, role: invite.role },
   });
   refreshesData();
   redirect(`/dashboard/workspaces/${workspace.slug}`);
-}
+});

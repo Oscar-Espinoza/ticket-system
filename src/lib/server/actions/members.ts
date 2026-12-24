@@ -13,23 +13,15 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { projectMembers, projects, users } from '@/db/schema';
 import { hasPgCode } from '@/lib/db-errors';
-import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { commitWithEvents, prepareIssueEvents, publishIssueEvents } from '@/lib/events';
 import {
   fail,
   FORBIDDEN,
-  formField,
   refreshesData,
   type ActionResult,
 } from '@/lib/server/action-kit';
 import { PROJECT_ROLE_LABEL, canManageMember, canSetRole, type ProjectRole } from '@/lib/roles';
-
-export type RemoveMemberState = {
-  errors?: {
-    server?: string;
-  };
-  success?: boolean;
-};
 
 export type MemberActionResult = ActionResult;
 
@@ -80,29 +72,20 @@ async function rolesHeld(write: () => Promise<unknown>) {
   }
 }
 
-export async function removeMember(
-  _prevState: RemoveMemberState,
-  formData: FormData,
-): Promise<RemoveMemberState> {
-  const projectId = formField(formData, 'projectId');
-  const memberId = formField(formData, 'memberId');
-  if (!projectId || !memberId) {
-    return { errors: { server: m.projects_err_missing_fields() } };
-  }
-
-  const authz = await authorizeProjectAction(projectId, 'admin');
-  if (!authz.ok) return { errors: { server: authz.error } };
-
+export const removeMember = projectAction('admin', async (
+  { projectId, memberId }: { projectId: string; memberId: string },
+  authz,
+): Promise<MemberActionResult> => {
   const target = await loadTarget(projectId, memberId);
-  if (!target) return { errors: { server: m.projects_err_member_not_found() } };
+  if (!target) return fail(m.projects_err_member_not_found());
   if (target.userId === authz.userId) {
-    return { errors: { server: m.projects_err_cannot_remove_self() } };
+    return fail(m.projects_err_cannot_remove_self());
   }
   if (target.role === 'owner') {
-    return { errors: { server: m.projects_err_owner_cannot_be_removed() } };
+    return fail(m.projects_err_owner_cannot_be_removed());
   }
   if (!canManageMember(authz.role, target.role)) {
-    return { errors: { server: 'Forbidden' } };
+    return FORBIDDEN;
   }
 
   const removed = await rolesHeld(() => commitWithEvents(
@@ -120,11 +103,11 @@ export async function removeMember(
       },
     ],
   ));
-  if (!removed) return { errors: { server: m.projects_err_member_changed() } };
+  if (!removed) return fail(m.projects_err_member_changed());
 
   refreshesData();
-  return { success: true };
-}
+  return { ok: true };
+});
 
 export const updateMemberRole = projectAction('admin', async (input: {
   projectId: string;

@@ -3,7 +3,8 @@
   import { m } from '@/lib/i18n';
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/lib/components/ui/card';
   import { Button } from '@/lib/components/ui/button';
-  import JoinProjectButton from '@/lib/components/join-project-button.svelte';
+  import { joinProject } from '@/lib/actions/join';
+  import JoinButton from '@/lib/components/join-button.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -86,7 +87,9 @@
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {#key token}<JoinProjectButton {token} />{/key}
+        {#key token}
+          <JoinButton join={() => joinProject({ token })} label={m.projects_join_project()} joining={m.projects_joining()} />
+        {/key}
       </CardContent>
     {/if}
   </Card>

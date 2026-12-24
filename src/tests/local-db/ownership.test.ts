@@ -56,12 +56,7 @@ describe.skipIf(!localDb)('project ownership', () => {
     return ownerId;
   };
   const transferTo = async (userId: string) => transferOwnership({ projectId: project, memberId: (await rowOf(userId)).id });
-  const remove = async (userId: string) => {
-    const form = new FormData();
-    form.set('projectId', project);
-    form.set('memberId', (await rowOf(userId)).id);
-    return removeMember({}, form);
-  };
+  const remove = async (userId: string) => removeMember({ projectId: project, memberId: (await rowOf(userId)).id });
 
   beforeEach(async () => {
     [owner, admin, ana, ben] = await Promise.all(['owner', 'admin', 'ana', 'ben'].map(makeUser));

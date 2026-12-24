@@ -9,7 +9,7 @@
 // pending counter, so a wrapper called from an $effect would otherwise make the
 // effect depend on it and re-run forever (effect_update_depth_exceeded).
 //
-// The transport itself (redirects as data, refresh, FormData entries) lives in
+// The transport itself (redirects as data, refresh) lives in
 // src/lib/server/action-runtime.ts and src/lib/svelte/action-runtime.svelte.ts;
 // the generated files only import it.
 //
@@ -17,9 +17,7 @@
 // - a function whose body calls refreshesData() (src/lib/server/action-kit.ts)
 //   → the client wrapper awaits refreshAfterWrite() (a coalesced refreshAll)
 //   after it resolves;
-// - redirect() inside an action → the wrapper navigates with goto();
-// - (prevState, formData: FormData) actions take a real FormData on the client;
-//   it is sent as entries and rebuilt server-side (string fields only).
+// - redirect() inside an action → the wrapper navigates with goto().
 //
 // Run: node scripts/gen-remote-actions.mjs   (re-run after editing actions; --check only says if a file is out of date)
 import fs from 'node:fs';
@@ -95,22 +93,20 @@ for (const file of sources.sort()) {
       typeNames.push(st.name.text);
       continue;
     }
-    let name, params, body;
+    let name, body;
     if (ts.isFunctionDeclaration(st) && st.name) {
-      name = st.name.text; params = st.parameters; body = st.body;
+      name = st.name.text; body = st.body;
     } else if (ts.isVariableStatement(st)) {
       for (const d of st.declarationList.declarations) {
         if (isAction(d.initializer) && ts.isIdentifier(d.name)) {
-          name = d.name.text; params = d.initializer.parameters ?? []; body = d.initializer;
+          name = d.name.text; body = d.initializer;
         }
       }
     }
     if (!name) continue;
     const bodyText = body ? body.getText(sf) : '';
-    const isForm = params.length === 2 && params[1].type && params[1].type.getText(sf) === 'FormData';
     fns.push({
       name,
-      isForm,
       refreshes: refreshing.has(name),
       redirects: /\bredirect\s*\(/.test(bodyText),
     });
@@ -119,32 +115,23 @@ for (const file of sources.sort()) {
   const mod = nameFor(file);
   const importPath = '@/' + path.relative(path.join(root, 'src'), file).replace(/\.tsx?$/, '');
 
-  const hasForm = fns.some((f) => f.isForm);
   const remote = [HEADER,
     `import { command } from '$app/server';`,
-    `import { run${hasForm ? ', formData' : ''} } from '@/lib/server/action-runtime';`,
+    `import { run } from '@/lib/server/action-runtime';`,
     `import * as impl from '${importPath}';`,
     ``];
   const client = [HEADER,
     `import { untrack } from 'svelte';`,
-    `import { settle${hasForm ? ', entries' : ''} } from '@/lib/svelte/action-runtime.svelte';`,
+    `import { settle } from '@/lib/svelte/action-runtime.svelte';`,
     `import * as remote from '@/lib/remote/${mod}.remote';`,
     `import type * as impl from '${importPath}';`,
     ``];
   for (const f of fns) {
-    if (f.isForm) {
-      remote.push(`export const ${f.name} = command('unchecked', (input: [Parameters<typeof impl.${f.name}>[0], [string, string][]]) =>`,
-        `  run(() => impl.${f.name}(input[0], formData(input[1]))),`, `);`);
-      client.push(`/** (prevState, formData) action, as with React's useActionState. */`,
-        `export async function ${f.name}(prev: Parameters<typeof impl.${f.name}>[0], fd: FormData): Promise<Awaited<ReturnType<typeof impl.${f.name}>>> {`,
-        `  return settle(await untrack(() => remote.${f.name}([prev, entries(fd)])), ${f.refreshes});`, `}`);
-    } else {
-      remote.push(`export const ${f.name} = command('unchecked', (args: Parameters<typeof impl.${f.name}>) =>`,
-        `  run(() => impl.${f.name}(...args)),`, `);`);
-      client.push(`export async function ${f.name}(...args: Parameters<typeof impl.${f.name}>): Promise<Awaited<ReturnType<typeof impl.${f.name}>>> {`,
-        `  return settle(await untrack(() => remote.${f.name}(args)), ${f.refreshes});`, `}`);
-    }
-    report.push(`${mod}.${f.name}${f.isForm ? ' [form]' : ''}${f.refreshes ? ' [refresh]' : ''}${f.redirects ? ' [redirect]' : ''}`);
+    remote.push(`export const ${f.name} = command('unchecked', (args: Parameters<typeof impl.${f.name}>) =>`,
+      `  run(() => impl.${f.name}(...args)),`, `);`);
+    client.push(`export async function ${f.name}(...args: Parameters<typeof impl.${f.name}>): Promise<Awaited<ReturnType<typeof impl.${f.name}>>> {`,
+      `  return settle(await untrack(() => remote.${f.name}(args)), ${f.refreshes});`, `}`);
+    report.push(`${mod}.${f.name}${f.refreshes ? ' [refresh]' : ''}${f.redirects ? ' [redirect]' : ''}`);
   }
   // Re-export the action module's types so callers can import them from here.
   if (typeNames.length) client.push(`export type { ${[...new Set(typeNames)].join(', ')} } from '${importPath}';`);

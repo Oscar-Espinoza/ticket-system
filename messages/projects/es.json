@@ -9,8 +9,6 @@
   "projects_create_project_key": "Clave de ticket",
   "projects_create_project_key_hint": "De 2 a 6 letras mayúsculas, única entre todos los proyectos.",
   "projects_template": "Plantilla",
-  "projects_discard": "Descartar",
-  "projects_creating": "Creando…",
   "projects_automations_off": "Desactivado",
   "projects_automations_after_months": [
     {
@@ -958,7 +956,6 @@
   "projects_ws_will_leave": "Saldrá de {name}.",
   "projects_ws_new_project": "Proyecto nuevo en el espacio de trabajo",
   "projects_ws_new_project_desc": "Serás el propietario del proyecto.",
-  "projects_ws_project_name_placeholder": "App móvil",
   "projects_ws_delete": "Eliminar espacio de trabajo",
   "projects_ws_invite_title": "Invitar al espacio de trabajo",
   "projects_ws_invite_desc": "Las personas con las que ya compartes un proyecto se añaden al instante; al resto se les envía una invitación por correo válida durante 7 días.",
@@ -1044,7 +1041,6 @@
   "projects_err_invalid_workspace": "Espacio de trabajo no válido.",
   "projects_err_not_in_workspace": "No eres miembro de ese espacio de trabajo.",
   "projects_err_need_project_admin": "Debes ser administrador de ese proyecto.",
-  "projects_err_missing_fields": "Faltan campos obligatorios.",
   "projects_err_cannot_remove_self": "No puedes quitarte a ti mismo.",
   "projects_err_owner_cannot_be_removed": "No se puede quitar al propietario del proyecto.",
   "projects_err_cannot_change_own_role": "No puedes cambiar tu propio rol.",
@@ -1066,7 +1062,6 @@
   "projects_err_cycle_completed_dates": "Las fechas de un ciclo completado no se pueden cambiar.",
   "projects_err_project_name_required": "El nombre del proyecto es obligatorio.",
   "projects_err_project_key": "La clave debe tener de 2 a 6 letras mayúsculas.",
-  "projects_err_project_create_failed": "No se pudo crear el proyecto.",
   "projects_err_template_unavailable": "Esa plantilla ya no está disponible.",
   "projects_err_key_in_use": "Esta clave ya está en uso. Elige otra.",
   "projects_err_max_chars": "Debe tener {max} caracteres o menos.",

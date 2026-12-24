@@ -121,25 +121,18 @@ describe.skipIf(!localDb)('project & role access control', () => {
 
   it('createProject creates project+owner atomically and rejects duplicate or invalid keys', async () => {
     const key = uniqueKey();
-    const form = (name: string, ticketKey: string) => {
-      const fd = new FormData();
-      fd.set('name', name);
-      fd.set('ticketKey', ticketKey);
-      return fd;
-    };
-    expect(await createProject({}, form('Alpha', key))).toMatchObject({ success: true });
+    expect(await createProject({ name: 'Alpha', ticketKey: key })).toMatchObject({ ok: true });
     const [created] = await db.select().from(projects).where(eq(projects.ticketKey, key));
     projectIds.push(created.id);
     const [ownerRow] = await db.select().from(projectMembers).where(eq(projectMembers.projectId, created.id));
     expect(ownerRow).toMatchObject({ userId: owner, role: 'owner' });
 
-    const dupe = await createProject({}, form('Dupe', key));
-    expect(dupe.errors?.ticketKey).toBeTruthy();
-    expect(dupe.success).not.toBe(true);
+    const dupe = await createProject({ name: 'Dupe', ticketKey: key });
+    expect(dupe).toMatchObject({ ok: false, field: 'ticketKey' });
 
     for (const bad of ['a', '1', 'TOOLONGKEY']) {
-      const res = await createProject({}, form('Bad', bad));
-      expect(res.errors?.ticketKey).toBeTruthy();
+      const res = await createProject({ name: 'Bad', ticketKey: bad });
+      expect(res).toMatchObject({ ok: false, field: 'ticketKey' });
       expect(await db.select({ id: projects.id }).from(projects).where(eq(projects.ticketKey, bad))).toEqual([]);
     }
   });
@@ -148,19 +141,18 @@ describe.skipIf(!localDb)('project & role access control', () => {
 describe.skipIf(!localDb)('membership invitations & removal', () => {
   it('generateInviteLink is owner-only and replaces the active token', async () => {
     const p = await insertProject(owner, [member]);
-    const fd = new FormData();
-    fd.set('projectId', p.id);
+    const generate = () => generateInviteLink({ projectId: p.id });
 
     session.userId = member;
-    expect((await generateInviteLink({}, fd)).errors?.server).toBeTruthy();
+    expect((await generate()).ok).toBe(false);
 
     session.userId = owner;
-    expect((await generateInviteLink({}, fd)).success).toBe(true);
+    expect((await generate()).ok).toBe(true);
     const [first] = await db.select().from(invitations).where(eq(invitations.projectId, p.id));
     expect(first.token.length).toBeGreaterThan(0);
     expect(Math.abs(first.expiresAt.getTime() - (Date.now() + 30 * 86_400_000))).toBeLessThan(5 * 60_000);
 
-    await generateInviteLink({}, fd);
+    await generate();
     const secondRows = await db.select().from(invitations).where(eq(invitations.projectId, p.id));
     expect(secondRows).toHaveLength(1);
     expect(secondRows[0].token).not.toBe(first.token);
@@ -176,14 +168,11 @@ describe.skipIf(!localDb)('membership invitations & removal', () => {
       { id: `inv-e-${RUN}`, projectId: p.id, token: expiredTok, expiresAt: new Date(Date.now() - 1000), createdAt: new Date() },
     ]);
 
-    const join = (tok: string) => {
-      const fd = new FormData();
-      fd.set('token', tok);
-      return joinProject({}, fd);
-    };
+    const join = (token: string) => joinProject({ token });
     session.userId = joiner;
-    expect(await join(expiredTok)).toEqual({ error: 'invalid' });
-    expect(await join(`garbage-${RUN}`)).toEqual({ error: 'invalid' });
+    const expired = await join(expiredTok);
+    expect(expired).toMatchObject({ ok: false });
+    expect(await join(`garbage-${RUN}`)).toEqual(expired);
     expect(await db.select().from(projectMembers).where(eq(projectMembers.userId, joiner))).toEqual([]);
 
     await expect(join(validTok)).rejects.toThrow(`NEXT_REDIRECT:/dashboard/projects/${p.id}`);
@@ -199,15 +188,10 @@ describe.skipIf(!localDb)('membership invitations & removal', () => {
     const p = await insertProject(secondOwner, [target]);
     await db.insert(projectMembers).values({ id: `rm-own-${RUN}`, projectId: p.id, userId: owner, role: 'owner', createdAt: new Date() });
 
-    const rm = (memberId: string) => {
-      const fd = new FormData();
-      fd.set('projectId', p.id);
-      fd.set('memberId', memberId);
-      return removeMember({}, fd);
-    };
-    expect((await rm(`${p.id}-${secondOwner}`)).errors?.server).toBeTruthy();
-    expect((await rm(`rm-own-${RUN}`)).errors?.server).toBeTruthy();
-    expect((await rm(`${p.id}-${target}`)).success).toBe(true);
+    const rm = async (memberId: string) => (await removeMember({ projectId: p.id, memberId })).ok;
+    expect(await rm(`${p.id}-${secondOwner}`)).toBe(false);
+    expect(await rm(`rm-own-${RUN}`)).toBe(false);
+    expect(await rm(`${p.id}-${target}`)).toBe(true);
     expect(await db.select().from(projectMembers).where(eq(projectMembers.id, `${p.id}-${target}`))).toEqual([]);
   });
 });

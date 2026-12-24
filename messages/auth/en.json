@@ -103,7 +103,6 @@
   "email_test_subject": "Test notification email",
   "email_test_body": "Hi {name}, this is a test. Notification emails will look like this and link back to the issue.",
   "email_pulse_title": "Weekly pulse",
-  "auth_project_id_required": "Project ID is required.",
   "auth_project_not_found": "Project not found.",
   "auth_invite_link_failed": "Could not generate link, try again.",
   "auth_invite_role_not_allowed": "You can’t invite people with that role.",

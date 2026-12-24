@@ -1,16 +1,13 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
+  import { toast } from 'svelte-sonner';
 
-  import {
-    updateProjectVisibility,
-    type ProjectSettingsState,
-    type ProjectVisibility,
-  } from '@/lib/actions/project-settings';
-  import { Button } from '@/lib/components/ui/button';
+  import { updateProjectVisibility, type ProjectVisibility } from '@/lib/actions/project-settings';
   import { Label } from '@/lib/components/ui/label';
   import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group';
-  import { createActionState, useResultToast } from './action-state.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
+  import SaveBar from './save-bar.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
 
   const VISIBILITY_COPY: Record<ProjectVisibility, { label: string; hint: string }> = {
@@ -28,15 +25,18 @@
 
   let { projectId, visibility, workspaceId, canEdit }: ProjectGeneralFormProps = $props();
 
-  const form = createActionState<ProjectSettingsState>(updateProjectVisibility, {});
-  useResultToast(() => form.state, m.settings_project_visibility_updated_toast());
+  const form = new FormRunner();
   let value = $state<ProjectVisibility>(untrack(() => visibility));
   const disabled = $derived(!canEdit || !workspaceId);
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    const saved = await form.submit(() => updateProjectVisibility({ projectId, visibility: value }));
+    if (saved) toast.success(m.settings_project_visibility_updated_toast());
+  }
 </script>
 
-<form onsubmit={form.onsubmit} class="flex flex-col gap-3" novalidate>
-  <input type="hidden" name="projectId" value={projectId} />
-  <input type="hidden" name="visibility" {value} />
+<form onsubmit={save} class="flex flex-col gap-3" novalidate>
   <fieldset class="flex flex-col gap-2" {disabled}>
     <legend class="mb-2 text-sm font-medium">{m.settings_project_visibility()}</legend>
     <RadioGroup
@@ -57,21 +57,11 @@
         </div>
       {/each}
     </RadioGroup>
-    {#if form.state.errors?.visibility}
-      <p role="alert" class="text-xs text-destructive">
-        {form.state.errors.visibility}
-      </p>
+    {#if form.errors.visibility}
+      <p role="alert" class="text-xs text-destructive">{form.errors.visibility}</p>
     {/if}
   </fieldset>
   {#if !disabled}
-    <div>
-      {#if value === visibility}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
-      {#if form.networkError || form.state.errors?.server}
-        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
-      {/if}
-      <Button type="submit" variant="outline" pending={form.pending} disabled={value === visibility}>
-        {m.settings_project_save_visibility()}
-      </Button>
-    </div>
+    <SaveBar {form} changed={value !== visibility} label={m.settings_project_save_visibility()} variant="outline" />
   {/if}
 </form>

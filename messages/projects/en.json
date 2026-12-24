@@ -9,8 +9,6 @@
   "projects_create_project_key": "Ticket key",
   "projects_create_project_key_hint": "2–6 uppercase letters, unique across all projects.",
   "projects_template": "Template",
-  "projects_discard": "Discard",
-  "projects_creating": "Creating…",
   "projects_automations_off": "Off",
   "projects_automations_after_months": [
     {
@@ -958,7 +956,6 @@
   "projects_ws_will_leave": "It will leave {name}.",
   "projects_ws_new_project": "New project in workspace",
   "projects_ws_new_project_desc": "You’ll be the project’s owner.",
-  "projects_ws_project_name_placeholder": "Mobile app",
   "projects_ws_delete": "Delete workspace",
   "projects_ws_invite_title": "Invite to workspace",
   "projects_ws_invite_desc": "People you already share a project with are added right away; anyone else gets an email invitation valid for 7 days.",
@@ -1044,7 +1041,6 @@
   "projects_err_invalid_workspace": "Invalid workspace.",
   "projects_err_not_in_workspace": "You aren’t a member of that workspace.",
   "projects_err_need_project_admin": "You need to be an admin of that project.",
-  "projects_err_missing_fields": "Missing required fields.",
   "projects_err_cannot_remove_self": "You cannot remove yourself.",
   "projects_err_owner_cannot_be_removed": "The project owner cannot be removed.",
   "projects_err_cannot_change_own_role": "You cannot change your own role.",
@@ -1066,7 +1062,6 @@
   "projects_err_cycle_completed_dates": "A completed cycle’s dates can’t change.",
   "projects_err_project_name_required": "Project name is required.",
   "projects_err_project_key": "Key must be 2–6 uppercase letters.",
-  "projects_err_project_create_failed": "Could not create the project.",
   "projects_err_template_unavailable": "That template is no longer available.",
   "projects_err_key_in_use": "This key is already in use. Choose a different one.",
   "projects_err_max_chars": "Must be {max} characters or fewer.",

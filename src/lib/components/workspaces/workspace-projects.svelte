@@ -11,12 +11,12 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
 
   import { workspaceRoleAllows, type EligibleProject, type WorkspaceRole } from '@/lib/workspace-types';
+  import CreateProjectDialog from '@/lib/components/create-project-dialog.svelte';
   import { MAX_DEPTH } from '@/lib/components/project-tree';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { roleAllows } from '@/lib/roles';
   import WorkspaceAddProjectDialog from './workspace-add-project-dialog.svelte';
-  import WorkspaceCreateProjectDialog from './workspace-create-project-dialog.svelte';
   import WorkspaceProjectRowView from './workspace-project-row.svelte';
   import type { WorkspaceTeamRow } from './workspace-project-types';
 
@@ -119,5 +119,5 @@
     {workspaceId}
     {eligible}
   />
-  <WorkspaceCreateProjectDialog open={dialog === 'create'} onClose={() => (dialog = null)} {workspaceId} />
+  <CreateProjectDialog open={dialog === 'create'} onClose={() => (dialog = null)} {workspaceId} />
 </section>

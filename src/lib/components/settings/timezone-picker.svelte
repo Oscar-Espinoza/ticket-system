@@ -1,7 +1,6 @@
 <!-- Searchable timezone combobox (~400 IANA zones is too many for a plain select). -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import { untrack } from 'svelte';
   import CheckIcon from '@lucide/svelte/icons/check';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
 
@@ -18,19 +17,15 @@
 
   let {
     id,
-    name,
     timezones,
-    defaultValue,
+    value = $bindable(),
   }: {
     id: string;
-    /** Form field name; the value is submitted through a hidden input. */
-    name: string;
     timezones: string[];
-    defaultValue: string;
+    value: string;
   } = $props();
 
   let open = $state(false);
-  let value = $state(untrack(() => defaultValue));
 
   const detect = () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -39,7 +34,6 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-  <input type="hidden" {name} {value} />
   <Popover bind:open>
     <PopoverTrigger>
       {#snippet child({ props })}

@@ -28,10 +28,3 @@ async function tokenAfterWrite(): Promise<string | undefined> {
   // The write is done: a failure here only costs one extra refresh.
   return (await getChangeToken(decodeURIComponent(projectId), locals.user.id).catch(() => null)) ?? undefined;
 }
-
-/** Rebuilds the FormData a client wrapper sent as `entries` (repeated keys keep their order). */
-export function formData(entries: [string, string][]): FormData {
-  const fd = new FormData();
-  for (const [k, v] of entries) fd.append(k, v);
-  return fd;
-}

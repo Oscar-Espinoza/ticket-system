@@ -103,7 +103,6 @@
   "email_test_subject": "Correo de notificación de prueba",
   "email_test_body": "Hola, {name}: esto es una prueba. Los correos de notificación se verán así y enlazarán al ticket.",
   "email_pulse_title": "Pulso semanal",
-  "auth_project_id_required": "Falta el ID del proyecto.",
   "auth_project_not_found": "No se encontró el proyecto.",
   "auth_invite_link_failed": "No se pudo generar el enlace. Inténtalo de nuevo.",
   "auth_invite_role_not_allowed": "No puedes invitar personas con ese rol.",

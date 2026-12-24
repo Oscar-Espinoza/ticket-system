@@ -18,10 +18,12 @@
   import { m } from '@/lib/i18n';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+  import PlusIcon from '@lucide/svelte/icons/plus';
 
   import CreateProjectDialog from '@/lib/components/create-project-dialog.svelte';
   import type { UserProject } from '@/lib/components/project-list.server';
   import { EmptyState, LabelChip } from '@/lib/components/ui-icons';
+  import { Button } from '@/lib/components/ui/button';
 
   let {
     projects: userProjects,
@@ -29,19 +31,28 @@
     /** getProjectsForUser(session user id) — membership-filtered server-side (T-02-07/08). */
     projects: UserProject[];
   } = $props();
+
+  let creating = $state(false);
 </script>
+
+{#snippet newProject()}
+  <Button onclick={() => (creating = true)}>
+    <PlusIcon class="mr-2 h-4 w-4" />
+    {m.projects_create_project_new()}
+  </Button>
+{/snippet}
 
 <div class="mt-8 scroll-mt-5" id="projects">
   <!-- Section header — always visible regardless of empty state -->
   <div class="flex items-center justify-between mb-4">
     <h3 class="text-base font-medium">{m.projects_list_title()}</h3>
-    <CreateProjectDialog />
+    {@render newProject()}
   </div>
 
   {#if userProjects.length === 0}
     <EmptyState title={m.projects_list_empty_title()} description={m.projects_list_empty_desc()}>
       {#snippet icon()}<FolderPlusIcon />{/snippet}
-      {#snippet action()}<CreateProjectDialog />{/snippet}
+      {#snippet action()}{@render newProject()}{/snippet}
     </EmptyState>
   {:else}
     <ul class="flex flex-col">
@@ -76,3 +87,5 @@
     </ul>
   {/if}
 </div>
+
+<CreateProjectDialog open={creating} onClose={() => (creating = false)} />

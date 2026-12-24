@@ -10,19 +10,19 @@
   import { untrack } from 'svelte';
   import CopyIcon from '@lucide/svelte/icons/copy';
   import Link2Icon from '@lucide/svelte/icons/link-2';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
   import SendIcon from '@lucide/svelte/icons/send';
   import { toast } from 'svelte-sonner';
 
   // The wrappers refresh the page data after they resolve.
-  import { generateInviteLink, inviteByEmail, type GenerateInviteState } from '@/lib/actions/invite';
+  import { generateInviteLink, inviteByEmail } from '@/lib/actions/invite';
   import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
   import { PROJECT_ROLE_DESCRIPTION, PROJECT_ROLE_LABEL, type AssignableRole } from '@/lib/roles';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import PendingRow from './invite-panel-pending-row.svelte';
   import { announceSent, copyText } from './invite-toasts';
   import type { PendingInvitation } from './invite-panel-types';
@@ -49,50 +49,30 @@
   let role = $state<AssignableRole>(
     untrack(() => (perms.assignableRoles.includes('member') ? 'member' : perms.assignableRoles[0])),
   );
-  let emailError = $state<string | null>(null);
-  let emailRunning = $state(0);
-  const emailPending = $derived(emailRunning > 0);
+  const emailForm = new FormRunner();
 
   async function submitEmail(event: SubmitEvent) {
     event.preventDefault();
     const value = email.trim();
     if (!value) return;
-    emailRunning++;
-    try {
-      const result = await inviteByEmail({ projectId, email: value, role });
-      if (!result.ok) {
-        emailError = result.error;
-        return;
-      }
-      emailError = null;
-      email = '';
-      announceSent(value, result);
-    } finally {
-      emailRunning--;
-    }
+    const sent = await emailForm.submit(() => inviteByEmail({ projectId, email: value, role }));
+    if (!sent) return;
+    email = '';
+    announceSent(value, sent);
   }
 
-  // ---- Shareable link (state around generateInviteLink) ----------
-  let linkState = $state<GenerateInviteState>({});
-  let linkPending = $state(false);
+  // ---- Shareable link ------------------------------------------------------
+  const linkForm = new FormRunner();
+  let newUrl = $state<string>();
   // Prefer the just-generated URL over the (possibly stale) server prop.
-  const displayUrl = $derived(linkState.url ?? inviteUrl);
+  const displayUrl = $derived(newUrl ?? inviteUrl);
 
-  async function submitLink(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    event.preventDefault();
-    if (linkPending) return;
-    const formData = new FormData(event.currentTarget);
-    const prevState = linkState;
-    linkPending = true;
-    try {
-      const hadUrl = Boolean(prevState.url ?? inviteUrl);
-      const result = await generateInviteLink(prevState, formData);
-      if (!result) return;
-      if (result.url) toast.success(hadUrl ? m.projects_invite_link_regenerated() : m.projects_invite_link_created());
-      linkState = result;
-    } finally {
-      linkPending = false;
-    }
+  async function generateLink() {
+    const hadUrl = Boolean(displayUrl);
+    const made = await linkForm.submit(() => generateInviteLink({ projectId }));
+    if (!made) return;
+    newUrl = made.url;
+    toast.success(hadUrl ? m.projects_invite_link_regenerated() : m.projects_invite_link_created());
   }
 </script>
 
@@ -110,22 +90,20 @@
         autocomplete="off"
         placeholder={m.projects_invite_email_placeholder()}
         bind:value={email}
-        oninput={() => {
-          if (emailError) emailError = null;
-        }}
-        aria-invalid={emailError ? true : undefined}
-        aria-describedby={emailError ? 'invite-email-error' : undefined}
+        oninput={() => emailForm.clear()}
+        aria-invalid={emailForm.error ? true : undefined}
+        aria-describedby={emailForm.error ? 'invite-email-error' : undefined}
         class="flex-1"
       />
       <SelectMenu class="sm:w-28" options={roleItems} bind:value={role} aria-label={m.projects_role()} />
-      <Button type="submit" disabled={emailPending || !email.trim()}>
-        {#if emailPending}<Loader2Icon class="animate-spin" />{:else}<SendIcon />{/if}
+      <Button type="submit" pending={emailForm.pending} disabled={!email.trim()}>
+        {#if !emailForm.pending}<SendIcon />{/if}
         {m.projects_invite_send()}
       </Button>
     </form>
-    {#if emailError}
+    {#if emailForm.error}
       <p id="invite-email-error" role="alert" class="mt-2 text-sm text-destructive">
-        {emailError}
+        {emailForm.error}
       </p>
     {/if}
   </section>
@@ -148,48 +126,43 @@
       <Link2Icon class="size-4 text-muted-foreground" aria-hidden="true" />
       {m.projects_invite_shareable()}
     </h2>
-    <form onsubmit={submitLink}>
-      <input type="hidden" name="projectId" value={projectId} />
-      {#if displayUrl}
-        <div class="flex flex-col gap-2">
-          <p class="text-sm text-muted-foreground">
-            {m.projects_invite_shareable_desc()}
-          </p>
-          <div class="flex flex-col gap-2 sm:flex-row">
-            <Label for="invite-url" class="sr-only">{m.projects_invite_link()}</Label>
-            <Input
-              id="invite-url"
-              readonly
-              value={displayUrl}
-              class="flex-1 font-mono text-xs"
-              onfocus={(e) => e.currentTarget.select()}
-            />
-            <div class="flex gap-2">
-              <Button type="button" variant="outline" onclick={() => void copyText(displayUrl, m.projects_invite_link())}>
-                <CopyIcon />
-                {m.common_copy()}
-              </Button>
-              <Button type="submit" variant="outline" disabled={linkPending}>
-                {#if linkPending}<Loader2Icon class="animate-spin" />{:else}<RefreshCwIcon />{/if}
-                {m.projects_invite_regenerate()}
-              </Button>
-            </div>
+    {#if displayUrl}
+      <div class="flex flex-col gap-2">
+        <p class="text-sm text-muted-foreground">
+          {m.projects_invite_shareable_desc()}
+        </p>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <Label for="invite-url" class="sr-only">{m.projects_invite_link()}</Label>
+          <Input
+            id="invite-url"
+            readonly
+            value={displayUrl}
+            class="flex-1 font-mono text-xs"
+            onfocus={(e) => e.currentTarget.select()}
+          />
+          <div class="flex gap-2">
+            <Button type="button" variant="outline" onclick={() => void copyText(displayUrl, m.projects_invite_link())}>
+              <CopyIcon />
+              {m.common_copy()}
+            </Button>
+            <Button variant="outline" pending={linkForm.pending} onclick={generateLink}>
+              {#if !linkForm.pending}<RefreshCwIcon />{/if}
+              {m.projects_invite_regenerate()}
+            </Button>
           </div>
         </div>
-      {:else}
-        <div class="flex flex-col items-start gap-2">
-          <p class="text-sm text-muted-foreground">{m.projects_invite_generate_desc()}</p>
-          <Button type="submit" variant="outline" disabled={linkPending}>
-            {#if linkPending}<Loader2Icon class="animate-spin" />{:else}<Link2Icon />{/if}
-            {m.projects_invite_generate()}
-          </Button>
-        </div>
-      {/if}
-      {#if linkState.errors?.server}
-        <p role="alert" class="mt-2 text-sm text-destructive">
-          {linkState.errors.server}
-        </p>
-      {/if}
-    </form>
+      </div>
+    {:else}
+      <div class="flex flex-col items-start gap-2">
+        <p class="text-sm text-muted-foreground">{m.projects_invite_generate_desc()}</p>
+        <Button variant="outline" pending={linkForm.pending} onclick={generateLink}>
+          {#if !linkForm.pending}<Link2Icon />{/if}
+          {m.projects_invite_generate()}
+        </Button>
+      </div>
+    {/if}
+    {#if linkForm.error}
+      <p role="alert" class="mt-2 text-sm text-destructive">{linkForm.error}</p>
+    {/if}
   </section>
 </div>

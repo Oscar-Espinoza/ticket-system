@@ -1,76 +1,69 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import { untrack } from 'svelte';
+  import { toast } from 'svelte-sonner';
 
-  import { updateProjectDetails, type ProjectSettingsState } from '@/lib/actions/project-settings';
+  import { updateProjectDetails } from '@/lib/actions/project-settings';
   import SelectMenu from '@/lib/components/select-menu.svelte';
-  import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ESTIMATE_SCALES, ESTIMATE_SCALE_LABEL, isEstimateScale } from '@/lib/estimates';
-  import { createActionState, useResultToast } from './action-state.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import Field from './field.svelte';
+  import SaveBar from './save-bar.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
 
-  let { projectId, name, description, estimateScale, canEdit }: ProjectGeneralFormProps = $props();
+  let { projectId, canEdit, ...saved }: ProjectGeneralFormProps = $props();
 
-  const form = createActionState<ProjectSettingsState>(updateProjectDetails, {});
-  useResultToast(() => form.state, m.settings_project_updated_toast());
-  const errors = $derived(form.state.errors ?? {});
-
-  let scale = $state(untrack(() => (isEstimateScale(estimateScale) ? estimateScale : 'none')));
+  const form = new FormRunner();
+  // What is typed, until the saved value changes.
+  let name = $derived(saved.name);
+  let description = $derived(saved.description);
+  let estimateScale = $derived(isEstimateScale(saved.estimateScale) ? saved.estimateScale : 'none');
   const scaleItems = ESTIMATE_SCALES.map((value) => ({ value, label: ESTIMATE_SCALE_LABEL[value] }));
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    const done = await form.submit(() => updateProjectDetails({ projectId, name, description, estimateScale }));
+    if (done) toast.success(m.settings_project_updated_toast());
+  }
 </script>
 
-<form onsubmit={form.onsubmit} class="flex flex-col gap-5" novalidate>
-  <input type="hidden" name="projectId" value={projectId} />
+<form onsubmit={save} class="flex flex-col gap-5" novalidate>
   <fieldset disabled={!canEdit} class="flex flex-col gap-5">
-    <Field id="project-name" label={m.common_name()} error={errors.name}>
+    <Field id="project-name" label={m.common_name()} error={form.errors.name}>
       <Input
         id="project-name"
-        name="name"
-        value={name}
+        bind:value={name}
         maxlength={100}
         required
-        aria-invalid={!!errors.name}
-        aria-describedby={errors.name ? 'project-name-error' : undefined}
+        aria-invalid={!!form.errors.name}
+        aria-describedby={form.errors.name ? 'project-name-error' : undefined}
       />
     </Field>
-    <Field id="project-description" label={m.common_description()} error={errors.description}>
+    <Field id="project-description" label={m.common_description()} error={form.errors.description}>
       <Textarea
         id="project-description"
-        name="description"
-        value={description}
+        bind:value={description}
         maxlength={2000}
         rows={3}
         placeholder={m.settings_project_description_placeholder()}
-        aria-invalid={!!errors.description}
+        aria-invalid={!!form.errors.description}
       />
     </Field>
     <Field
       id="project-estimates"
       label={m.settings_project_estimates()}
       hint={m.settings_project_estimates_hint()}
-      error={errors.estimateScale}
+      error={form.errors.estimateScale}
     >
       <SelectMenu
         id="project-estimates"
-        name="estimateScale"
         class="w-full max-w-xs"
         options={scaleItems}
-        bind:value={scale}
+        bind:value={estimateScale}
         disabled={!canEdit}
       />
     </Field>
   </fieldset>
-  {#if canEdit}
-    <div>
-      {#if form.networkError || form.state.errors?.server}
-        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
-      {/if}
-      <Button type="submit" pending={form.pending}>
-        {m.common_save_changes()}
-      </Button>
-    </div>
-  {/if}
+  {#if canEdit}<SaveBar {form} />{/if}
 </form>

@@ -17,7 +17,7 @@ import { defaultNewIssueState, firstStateOfType } from '@/lib/workflow';
 import { appUrl } from '@/lib/integrations/app-url';
 import { checkFormStamp, generateIntakeToken } from '@/lib/integrations/intake';
 import { derivedUuid } from '@/lib/server/secrets';
-import { EMAIL_RE, refreshesData, type ActionResult } from '@/lib/server/action-kit';
+import { EMAIL_RE, fail, failFields, refreshesData, trimmed, type ActionResult } from '@/lib/server/action-kit';
 
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX = 20;
@@ -58,61 +58,40 @@ export async function rotateIntakeToken(input: {
 
 export type IntakeField = 'name' | 'email' | 'title' | 'description';
 
-export interface IntakeFormState {
-  status?: 'success';
-  errors?: Partial<Record<IntakeField | 'server', string>>;
-  values?: Partial<Record<IntakeField, string>>;
-}
-
-const text = (formData: FormData, key: string) => {
-  const value = formData.get(key);
-  return typeof value === 'string' ? value.trim() : '';
-};
-
 // Users can't @mention from outside: flatten mention tokens to plain text.
 const clean = (value: string) => stripMentions(value);
 
-export async function submitIntakeRequest(
-  _prev: IntakeFormState,
-  formData: FormData,
-): Promise<IntakeFormState> {
+export type IntakeRequest = Record<IntakeField, string> & { token: string; stamp: string; website: string };
+
+/** The public form; `website` is its hidden trap field and `stamp` says when it was opened. */
+export async function submitIntakeRequest(input: IntakeRequest): Promise<ActionResult<object, IntakeField>> {
   const values = {
-    name: clean(text(formData, 'name')),
-    email: text(formData, 'email'),
-    title: clean(text(formData, 'title')),
-    description: clean(text(formData, 'description')),
+    name: clean(trimmed(input?.name)),
+    email: trimmed(input?.email),
+    title: clean(trimmed(input?.title)),
+    description: clean(trimmed(input?.description)),
   };
-  const token = text(formData, 'token');
+  const token = trimmed(input?.token);
 
   // Spam gets a normal-looking success so bots learn nothing.
-  const stamp = checkFormStamp(formData.get('stamp'));
-  if (text(formData, 'website') || stamp === 'too-fast' || stamp === 'invalid') {
-    return { status: 'success' };
-  }
-  if (stamp === 'expired') {
-    return { values, errors: { server: m.settings_err_intake_stale() } };
-  }
+  const stamp = checkFormStamp(input?.stamp);
+  if (trimmed(input?.website) || stamp === 'too-fast' || stamp === 'invalid') return { ok: true };
+  if (stamp === 'expired') return fail(m.settings_err_intake_stale());
 
-  const errors: IntakeFormState['errors'] = {};
-  if (values.name.length > NAME_MAX) errors.name = m.settings_err_intake_name({ max: NAME_MAX });
-  if (!values.email) errors.email = m.settings_err_intake_email_required();
-  else if (values.email.length > EMAIL_MAX || !EMAIL_RE.test(values.email)) {
-    errors.email = m.settings_err_intake_email();
-  }
-  if (!values.title) errors.title = m.settings_err_intake_summary();
-  else if (values.title.length > TITLE_MAX) {
-    errors.title = m.settings_err_intake_summary_max({ max: TITLE_MAX });
-  }
-  if (values.description.length > DESCRIPTION_MAX) {
-    errors.description = m.settings_err_intake_details_max({ max: formatNumber(DESCRIPTION_MAX) });
-  }
-  if (Object.keys(errors).length > 0) return { values, errors };
-
-  const unavailable: IntakeFormState = {
-    values,
-    errors: { server: m.settings_err_intake_closed() },
-  };
-  if (!token) return unavailable;
+  const refused = failFields({
+    name: values.name.length > NAME_MAX && m.settings_err_intake_name({ max: NAME_MAX }),
+    email: !values.email
+      ? m.settings_err_intake_email_required()
+      : (values.email.length > EMAIL_MAX || !EMAIL_RE.test(values.email)) && m.settings_err_intake_email(),
+    title: !values.title
+      ? m.settings_err_intake_summary()
+      : values.title.length > TITLE_MAX && m.settings_err_intake_summary_max({ max: TITLE_MAX }),
+    description:
+      values.description.length > DESCRIPTION_MAX &&
+      m.settings_err_intake_details_max({ max: formatNumber(DESCRIPTION_MAX) }),
+  });
+  if (refused) return refused;
+  if (!token) return fail(m.settings_err_intake_closed());
 
   const since = new Date(Date.now() - RATE_WINDOW_MS);
   const [[project], [recent]] = await Promise.all([
@@ -127,12 +106,9 @@ export async function submitIntakeRequest(
       .innerJoin(projects, eq(customerRequests.projectId, projects.id))
       .where(and(eq(projects.intakeToken, token), gte(customerRequests.createdAt, since))),
   ]);
-  if (!project) return unavailable;
+  if (!project) return fail(m.settings_err_intake_closed());
   if (recent.total >= RATE_MAX) {
-    return {
-      values,
-      errors: { server: m.settings_err_intake_busy() },
-    };
+    return fail(m.settings_err_intake_busy());
   }
 
   const states = await projectStatesQuery(project.id);
@@ -147,7 +123,7 @@ export async function submitIntakeRequest(
 
   // The same form sent again (a retry after an error, a double click) gives the
   // same id, so it finishes the first attempt instead of adding a second issue.
-  const id = derivedUuid(JSON.stringify([project.id, formData.get('stamp'), values]), 'intake form');
+  const id = derivedUuid(JSON.stringify([project.id, input.stamp, values]), 'intake form');
   const result = await createIssue(SYSTEM_ACTOR, project.id, {
     title: values.title,
     description,
@@ -155,7 +131,7 @@ export async function submitIntakeRequest(
   }, { id });
   if (!result.ok) {
     console.error('[intake] createIssue failed', result.error);
-    return { values, errors: { server: m.auth_login_generic() } };
+    return fail(m.auth_login_generic());
   }
 
   // A known customer's domain links the request to them. Best effort: the
@@ -177,5 +153,5 @@ export async function submitIntakeRequest(
     createdAt: new Date(),
   }).onConflictDoNothing();
 
-  return { status: 'success' };
+  return { ok: true };
 }

@@ -2,31 +2,36 @@
   import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
+  import { toast } from 'svelte-sonner';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
-  import { changeProjectKey, type ProjectSettingsState } from '@/lib/actions/project-settings';
-  import { Button } from '@/lib/components/ui/button';
+  import { changeProjectKey } from '@/lib/actions/project-settings';
   import { Input } from '@/lib/components/ui/input';
-  import { createActionState, useResultToast } from './action-state.svelte';
+  import { FormRunner } from '@/lib/svelte/action-runner.svelte';
   import Field from './field.svelte';
+  import SaveBar from './save-bar.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
 
   let { projectId, ticketKey, isOwner }: ProjectGeneralFormProps = $props();
 
-  const form = createActionState<ProjectSettingsState>(changeProjectKey, {});
-  useResultToast(() => form.state, m.settings_project_key_changed_toast());
+  const form = new FormRunner();
   // Seeded once; the refreshed prop equals the typed value after a successful change.
   let value = $state(untrack(() => ticketKey));
-  const error = $derived(form.state.errors?.ticketKey);
+  const error = $derived(form.errors.ticketKey);
   const changed = $derived(value !== ticketKey);
   const descParts = $derived(m.settings_project_key_desc({ example: '\uE000' }).split('\uE000'));
   const warnParts = $derived(
     m.settings_project_key_warning({ from: '\uE000', to: '\uE001' }).split(/[\uE000\uE001]/),
   );
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    const saved = await form.submit(() => changeProjectKey({ projectId, ticketKey: value }));
+    if (saved) toast.success(m.settings_project_key_changed_toast());
+  }
 </script>
 
-<form onsubmit={form.onsubmit} class="flex flex-col gap-4" novalidate>
-  <input type="hidden" name="projectId" value={projectId} />
+<form onsubmit={save} class="flex flex-col gap-4" novalidate>
   <div>
     <h2 class="text-base font-medium">{m.settings_project_key_title()}</h2>
     <p class="mt-1 text-sm text-muted-foreground">
@@ -37,7 +42,6 @@
     {error}>
     <Input
       id="project-key"
-      name="ticketKey"
       {value}
       oninput={(e) => {
         // Write the cleaned key back to the field even when it equals the old
@@ -65,14 +69,6 @@
     </p>
   {/if}
   {#if isOwner}
-    <div>
-      {#if !changed}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
-      {#if form.networkError || form.state.errors?.server}
-        <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
-      {/if}
-      <Button type="submit" variant="outline" pending={form.pending} disabled={!changed}>
-        {m.settings_project_change_key()}
-      </Button>
-    </div>
+    <SaveBar {form} {changed} label={m.settings_project_change_key()} variant="outline" />
   {/if}
 </form>
