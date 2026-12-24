@@ -8,7 +8,7 @@
   import Field from './field.svelte';
 
   type FieldProps = Pick<ComponentProps<typeof Field>, 'label' | 'hint' | 'form' | 'field'>;
-  type Attributes = Omit<HTMLInputAttributes, 'form' | 'value' | 'id'> & Pick<HTMLTextareaAttributes, 'rows'>;
+  type Attributes = Omit<HTMLInputAttributes, 'form' | 'value' | 'id' | 'oninput'> & Pick<HTMLTextareaAttributes, 'rows'>;
 
   let {
     id,

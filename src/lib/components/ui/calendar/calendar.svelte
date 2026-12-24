@@ -58,16 +58,21 @@
   class={cn('relative w-fit p-2', className)}
 >
   {#snippet children({ months, weekdays })}
+    <!-- The arrows are child snippets because bits-ui puts its own English aria-label over ours. -->
     <nav class="absolute inset-x-2 top-2 flex items-center justify-between" aria-label={m.editor_cal_nav()}>
-      <Calendar.PrevButton class={navButton} aria-label={m.editor_cal_prev()}>
-        <ChevronLeftIcon class="size-4" />
+      <Calendar.PrevButton class={navButton}>
+        {#snippet child({ props })}
+          <button {...props} aria-label={m.editor_cal_prev()}><ChevronLeftIcon class="size-4" /></button>
+        {/snippet}
       </Calendar.PrevButton>
-      <Calendar.NextButton class={navButton} aria-label={m.editor_cal_next()}>
-        <ChevronRightIcon class="size-4" />
+      <Calendar.NextButton class={navButton}>
+        {#snippet child({ props })}
+          <button {...props} aria-label={m.editor_cal_next()}><ChevronRightIcon class="size-4" /></button>
+        {/snippet}
       </Calendar.NextButton>
     </nav>
     {#each months as month (month.value.toString())}
-      <div class="flex h-7 items-center justify-center text-sm font-medium select-none">
+      <div class="flex h-7 items-center justify-center px-7 text-sm font-medium select-none">
         <span role="status" aria-live="polite">{caption(month.value)}</span>
       </div>
       <Calendar.Grid class="mt-4 w-full border-collapse" aria-label={caption(month.value)}>

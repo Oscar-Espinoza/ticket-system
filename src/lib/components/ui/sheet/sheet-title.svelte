@@ -10,6 +10,7 @@
   }: WithoutChild<SheetPrimitive.TitleProps> = $props();
 </script>
 
+<!-- An <h2>: bits-ui would render a div with role="heading". -->
 <SheetPrimitive.Title
   bind:ref
   data-slot="sheet-title"

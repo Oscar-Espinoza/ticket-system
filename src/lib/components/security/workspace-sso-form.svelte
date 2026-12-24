@@ -86,7 +86,10 @@
         { value: 'oidc', label: 'OpenID Connect' },
       ]}
       value={protocol}
-      onChange={(next) => (protocol = next)}
+      onChange={(next) => {
+        protocol = next;
+        form.clear();
+      }}
     />
   </div>
 
@@ -138,7 +141,10 @@
             { value: 'manual', label: m.settings_sec_manual() },
           ]}
           value={samlMode}
-          onChange={(next) => (samlMode = next)}
+          onChange={(next) => {
+            samlMode = next;
+            form.clear();
+          }}
           outline={false}
         />
       </legend>

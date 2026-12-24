@@ -14,6 +14,7 @@
   }: WithoutChildrenOrChild<SelectPrimitive.ItemProps> & { children?: Snippet } = $props();
 </script>
 
+<!-- bits-ui leaves the focus on the trigger and marks the current item, so `focus:` alone would never show it. -->
 <SelectPrimitive.Item
   bind:ref
   {value}

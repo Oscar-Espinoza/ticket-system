@@ -81,5 +81,5 @@ jobs:
         run: |
           DATABASE_URL="$TEST_DATABASE_URL" DATABASE_DRIVER=pg node scripts/migrate.mjs
           export TEST_DATABASE_URL=postgres://postgres:postgres@db.localtest.me:5432/postgres
-          npm run test:db:neon | tee neon.log
+          NO_COLOR=1 npm run test:db:neon | tee neon.log
           grep -Eq 'Tests +.*\b3 passed' neon.log # the name filter must still find its three tests

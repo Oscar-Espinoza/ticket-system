@@ -5,7 +5,7 @@
   let {
     ref = $bindable(null),
     class: className,
-    side = 'top',
+    side = 'top', // bits-ui: bottom
     sideOffset = 0,
     children,
     ...restProps

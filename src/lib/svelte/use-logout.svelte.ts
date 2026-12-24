@@ -6,6 +6,9 @@
 // `loading` is a reactive getter — read it as `logout.loading`, don't destructure it.
 
 import { goto } from '$app/navigation';
+import { toast } from 'svelte-sonner';
+
+import { m } from '@/lib/i18n';
 
 export function useLogout() {
   let loading = $state(false);
@@ -13,10 +16,17 @@ export function useLogout() {
   async function logout() {
     if (loading) return;
     loading = true;
-    const { authClient } = await import('@/lib/svelte/auth-client');
-    await authClient.signOut();
-    // Leave for /login with fresh data.
-    await goto('/login', { refreshAll: true });
+    try {
+      const { authClient } = await import('@/lib/svelte/auth-client');
+      const { error } = await authClient.signOut();
+      if (error) throw error;
+      // Leave for /login with fresh data.
+      await goto('/login', { refreshAll: true });
+    } catch {
+      toast.error(m.auth_login_generic());
+    } finally {
+      loading = false;
+    }
   }
 
   return {

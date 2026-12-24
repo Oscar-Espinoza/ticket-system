@@ -67,7 +67,10 @@
     {form}
     field="name"
     label={m.common_name()}
-    bind:value={name}
+    bind:value={() => name, (typed) => {
+      name = typed;
+      if (slug === null) form.clear('slug');
+    }}
     autofocus
     maxlength={60}
     placeholder={m.projects_ws_name_placeholder()}

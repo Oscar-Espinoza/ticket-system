@@ -9,7 +9,7 @@
     class: className,
     children,
     align = 'center',
-    preventScroll = true,
+    preventScroll = true, // bits-ui lets the page scroll behind an open list
     ...restProps
   }: WithoutChild<SelectPrimitive.ContentProps> = $props();
 </script>

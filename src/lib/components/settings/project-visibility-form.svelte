@@ -57,9 +57,6 @@
         </div>
       {/each}
     </RadioGroup>
-    {#if form.errors.visibility}
-      <p role="alert" class="text-xs text-destructive">{form.errors.visibility}</p>
-    {/if}
   </fieldset>
   {#if !disabled}
     <SaveBar {form} changed={value !== visibility} label={m.settings_project_save_visibility()} variant="outline" />
