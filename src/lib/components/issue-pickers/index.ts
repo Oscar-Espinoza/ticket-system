@@ -14,6 +14,8 @@
 
 export { default as PickerPopover } from './picker-popover.svelte';
 export type { PickerPopoverProps, PickerTrigger } from './picker-popover.svelte';
+export { default as OptionPicker } from './option-picker.svelte';
+export type { Option } from './option-list.svelte';
 export { keywordFilter, digitShortcut, LABEL_COLORS } from './picker-utils';
 export { PRIORITY_MENU_ORDER, dueDateQuickOptions, viewerFirst } from './option-builders';
 export { default as StatePicker } from './state-picker.svelte';

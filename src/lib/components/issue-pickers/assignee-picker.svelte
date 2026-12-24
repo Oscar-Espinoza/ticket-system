@@ -1,32 +1,8 @@
 <script lang="ts">
-  import type { IssueUser } from '@/lib/issue-model';
+  import ListPicker, { type ListPickerProps } from './list-picker.svelte';
   import AssigneeOptions, { type AssigneeOptionsProps } from './assignee-options.svelte';
-  import PickerPopover, { type PickerPopoverProps } from './picker-popover.svelte';
 
-  let {
-    value,
-    onChange,
-    placeholder,
-    noneLabel,
-    open = $bindable(),
-    ...popover
-  }: PickerPopoverProps &
-    Pick<AssigneeOptionsProps, 'placeholder' | 'noneLabel'> & {
-      value: string | null | undefined;
-      onChange: (userId: string | null, user: IssueUser | null) => void;
-    } = $props();
+  let { open = $bindable(), ...props }: ListPickerProps<AssigneeOptionsProps> = $props();
 </script>
 
-<PickerPopover {...popover} bind:open class="w-60">
-  {#snippet content(close)}
-    <AssigneeOptions
-      {value}
-      {placeholder}
-      {noneLabel}
-      onSelect={(id, user) => {
-        close();
-        onChange(id, user);
-      }}
-    />
-  {/snippet}
-</PickerPopover>
+<ListPicker {...props} bind:open of={AssigneeOptions} class="w-60" />

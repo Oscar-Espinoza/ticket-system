@@ -1,31 +1,9 @@
-<!--
-  StartDatePicker (the table view reuses it). DueDatePicker's copy is about due dates, so this is
-  its start-date twin (quick options + calendar). Trigger = `children` snippet
-  receiving `{ props }` (asChild), like every PickerPopover picker.
--->
 <script lang="ts">
-  import PickerPopover, { type PickerPopoverProps } from '@/lib/components/issue-pickers/picker-popover.svelte';
+  import type { DateOptionsProps } from '@/lib/components/issue-pickers/date-options.svelte';
+  import ListPicker, { type ListPickerProps } from '@/lib/components/issue-pickers/list-picker.svelte';
   import StartDateOptions from './start-date-options.svelte';
 
-  let {
-    value,
-    onChange,
-    open = $bindable(),
-    ...popover
-  }: PickerPopoverProps & {
-    value: string | null | undefined;
-    onChange: (startDate: string | null) => void;
-  } = $props();
+  let { open = $bindable(), ...props }: ListPickerProps<Pick<DateOptionsProps, 'value' | 'onSelect'>> = $props();
 </script>
 
-<PickerPopover {...popover} bind:open class="w-auto min-w-64">
-  {#snippet content(close)}
-    <StartDateOptions
-      {value}
-      onSelect={(startDate) => {
-        close();
-        onChange(startDate);
-      }}
-    />
-  {/snippet}
-</PickerPopover>
+<ListPicker {...props} bind:open of={StartDateOptions} class="w-auto min-w-64" />
