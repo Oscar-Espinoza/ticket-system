@@ -8,29 +8,18 @@
   import IntakeSettings from '@/lib/components/integrations/intake-settings.svelte';
   import { EmptyState, StatusIcon } from '@/lib/components/ui-icons';
   import { Separator } from '@/lib/components/ui/separator';
+  import PageHeading from '@/lib/components/settings/page-heading.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-  <title>{m.settings_page_intake()}</title>
-</svelte:head>
-
-<h1 class="text-xl font-medium">{m.settings_page_intake()}</h1>
-<p class="mt-1 mb-8 text-sm text-muted-foreground">
-  {m.settings_page_intake_desc()}
-</p>
+<PageHeading title={m.settings_page_intake()} description={m.settings_page_intake_desc()} />
 
 {#if !data.canEdit}
   <p class="mb-3 text-sm text-muted-foreground">{m.common_admin_intake()} <Access /></p>
 {/if}
-<IntakeSettings
-  projectId={data.projectId}
-  url={data.url}
-  canEdit={data.canEdit}
-  triageEnabled={data.triageEnabled}
-/>
+<IntakeSettings {...data} />
 
 {#if data.canEdit && !data.triageEnabled}
   <Next href="/dashboard/projects/{data.projectId}/settings/planning#triage-enabled" label={m.common_manage_triage()} />

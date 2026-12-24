@@ -10,13 +10,16 @@
   import UserPlusIcon from '@lucide/svelte/icons/user-plus';
 
   import {
+    WORKSPACE_ROLE_LABEL,
+    canManageRole,
     workspaceRoleAllows,
     type WorkspaceInvitationRow,
     type WorkspaceMemberRow,
     type WorkspaceRole,
   } from '@/lib/workspace-types';
+  import { resendWorkspaceInvitation, revokeWorkspaceInvitation } from '@/lib/actions/workspaces';
+  import InvitationRow from '@/lib/components/invitation-row.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import WorkspaceInvitationRowView from './workspace-invitation-row.svelte';
   import WorkspaceInviteDialog from './workspace-invite-dialog.svelte';
   import WorkspaceMemberRowView from './workspace-member-row.svelte';
 
@@ -67,7 +70,13 @@
       </h3>
       <ul class="flex flex-col divide-y divide-border/60 rounded-lg border">
         {#each invitations as invitation (invitation.id)}
-          <WorkspaceInvitationRowView {workspaceId} {invitation} viewerRole={role} />
+          <InvitationRow
+            {invitation}
+            role={WORKSPACE_ROLE_LABEL[invitation.role]}
+            manageable={canManageRole(role, invitation.role)}
+            resend={() => resendWorkspaceInvitation({ workspaceId, invitationId: invitation.id })}
+            revoke={() => revokeWorkspaceInvitation({ workspaceId, invitationId: invitation.id })}
+          />
         {/each}
       </ul>
     </div>

@@ -7,22 +7,20 @@
   import InvitePanel from '@/lib/components/invite-panel.svelte';
   import MemberList from '@/lib/components/member-list.svelte';
   import { Separator } from '@/lib/components/ui/separator';
+  import PageHeading from '@/lib/components/settings/page-heading.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-  <title>{m.settings_page_members_title({ name: data.projectName })}</title>
-</svelte:head>
-
-<h1 class="text-xl font-medium">{m.common_members()}</h1>
-<p class="mt-1 mb-8 text-sm text-muted-foreground">
-  {m.settings_page_members_desc()}
-</p>
+<PageHeading
+  title={m.common_members()}
+  tab={m.settings_page_members_title({ name: data.projectName })}
+  description={m.settings_page_members_desc()}
+/>
 
 {#if data.canInvite}
-  <InvitePanel projectId={data.projectId} inviteUrl={data.inviteUrl} pending={data.pending} />
+  <InvitePanel {...data} />
   <Separator class="my-8" />
 {/if}
 

@@ -1,7 +1,7 @@
 <!--
   Invite panel (settings › Members, owner/admin):
   invite by email with a role, the pending email invitations (resend / copy
-  link / revoke; invite-panel-pending-row.svelte), and the reusable shareable
+  link / revoke), and the reusable shareable
   link (joins as member). URLs arrive from the server page; actions refresh the
   page so lists stay fresh without local syncing.
 -->
@@ -15,7 +15,7 @@
   import { toast } from 'svelte-sonner';
 
   // The wrappers refresh the page data after they resolve.
-  import { generateInviteLink, inviteByEmail } from '@/lib/actions/invite';
+  import { generateInviteLink, inviteByEmail, resendInvitation, revokeInvitation } from '@/lib/actions/invite';
   import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
@@ -23,7 +23,7 @@
   import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
   import { PROJECT_ROLE_DESCRIPTION, PROJECT_ROLE_LABEL, type AssignableRole } from '@/lib/roles';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
-  import PendingRow from './invite-panel-pending-row.svelte';
+  import InvitationRow from './invitation-row.svelte';
   import { announceSent, copyText } from './invite-toasts';
   import type { PendingInvitation } from './invite-panel-types';
 
@@ -115,7 +115,13 @@
       </h2>
       <ul class="flex flex-col divide-y divide-border/60 rounded-lg border">
         {#each pending as invitation (invitation.id)}
-          <PendingRow {projectId} {invitation} />
+          <InvitationRow
+            {invitation}
+            role={PROJECT_ROLE_LABEL[invitation.role]}
+            manageable={roles.includes(invitation.role)}
+            resend={() => resendInvitation({ projectId, invitationId: invitation.id })}
+            revoke={() => revokeInvitation({ projectId, invitationId: invitation.id })}
+          />
         {/each}
       </ul>
     </section>

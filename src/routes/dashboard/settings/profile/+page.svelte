@@ -7,17 +7,17 @@
   import LanguageForm from '@/lib/components/settings/language-form.svelte';
   import ProfileForm from '@/lib/components/settings/profile-form.svelte';
   import { Separator } from '@/lib/components/ui/separator';
+  import PageHeading from '@/lib/components/settings/page-heading.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head>
-  <title>{m.settings_page_profile_title()}</title>
-</svelte:head>
-
-<h1 class="text-xl font-medium">{m.settings_page_profile()}</h1>
-<p class="mt-1 mb-8 text-sm text-muted-foreground">{m.settings_page_profile_desc()}</p>
+<PageHeading
+  title={m.settings_page_profile()}
+  tab={m.settings_page_profile_title()}
+  description={m.settings_page_profile_desc()}
+/>
 
 <ProfileForm
   email={data.profile.email}

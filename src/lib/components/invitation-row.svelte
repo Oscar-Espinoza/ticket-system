@@ -1,16 +1,15 @@
-<!-- One pending email invitation in the invite panel. -->
+<!-- One pending email invitation to a project or a workspace: resend, copy link, revoke. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import CopyIcon from '@lucide/svelte/icons/copy';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
+  import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import MailIcon from '@lucide/svelte/icons/mail';
-  import MoreHorizontalIcon from '@lucide/svelte/icons/ellipsis';
   import SendIcon from '@lucide/svelte/icons/send';
   import XIcon from '@lucide/svelte/icons/x';
   import { toast } from 'svelte-sonner';
 
-  // The wrappers refresh the page data after they resolve.
-  import { resendInvitation, revokeInvitation } from '@/lib/actions/invite';
+  import { relativeTime } from '@/lib/relative-time';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -20,48 +19,39 @@
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
   import { LabelChip } from '@/lib/components/ui-icons';
-  import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
-  import { PROJECT_ROLE_LABEL } from '@/lib/roles';
-  import { relativeTime } from '@/lib/relative-time';
-  import type { PendingInvitation } from './invite-panel-types';
   import { announceSent, copyText } from './invite-toasts';
+  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
 
-  let { projectId, invitation }: { projectId: string; invitation: PendingInvitation } = $props();
+  type Answer = { ok: true; url?: string; emailed?: boolean } | ActionFailure;
 
-  const perms = useProjectPermissions();
-  // In-flight counter: one pending flag for resend and revoke.
-  let running = $state(0);
-  const isPending = $derived(running > 0);
+  let {
+    invitation,
+    role,
+    manageable,
+    resend,
+    revoke,
+  }: {
+    /** `expiresAt` is an ISO string. */
+    invitation: { email: string; expiresAt: string; url: string; invitedByName: string | null };
+    /** Its name, as shown. */
+    role: string;
+    manageable: boolean;
+    resend: () => Promise<Answer>;
+    revoke: () => Promise<Answer>;
+  } = $props();
 
-  // Rendered from a server snapshot; "expired" is recomputed on each render
-  // (each time the invitation changes, here).
+  const request = new ActionRunner();
+  // Rendered from a server snapshot; "expired" is recomputed whenever the row re-renders.
   const expiresAt = $derived(new Date(invitation.expiresAt));
   const expired = $derived(expiresAt.getTime() <= Date.now());
-  const manageable = $derived(perms.assignableRoles.includes(invitation.role));
 
-  async function transition(task: () => Promise<void>) {
-    running++;
-    try {
-      await task();
-    } finally {
-      running--;
-    }
+  async function onResend() {
+    const sent = await request.run(resend);
+    if (sent) announceSent(invitation.email, sent);
   }
 
-  function resend() {
-    void transition(async () => {
-      const result = await resendInvitation({ projectId, invitationId: invitation.id });
-      if (!result.ok) toast.error(result.error);
-      else announceSent(invitation.email, result);
-    });
-  }
-
-  function revoke() {
-    void transition(async () => {
-      const result = await revokeInvitation({ projectId, invitationId: invitation.id });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_invitation_revoked({ email: invitation.email }));
-    });
+  async function onRevoke() {
+    if (await request.run(revoke)) toast.success(m.projects_invitation_revoked({ email: invitation.email }));
   }
 </script>
 
@@ -76,7 +66,7 @@
     </span>
   </span>
   <LabelChip color={expired ? 'destructive' : 'default'}>
-    {expired ? m.projects_invite_expired() : PROJECT_ROLE_LABEL[invitation.role]}
+    {expired ? m.projects_invite_expired() : role}
   </LabelChip>
   <DropdownMenu>
     <DropdownMenuTrigger>
@@ -86,15 +76,15 @@
           variant="ghost"
           size="icon-sm"
           aria-label={m.projects_invite_actions({ email: invitation.email })}
-          disabled={isPending}
+          disabled={request.pending}
         >
-          {#if isPending}<Loader2Icon class="animate-spin" />{:else}<MoreHorizontalIcon />{/if}
+          {#if request.pending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
         </Button>
       {/snippet}
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
       {#if manageable}
-        <DropdownMenuItem onSelect={resend}>
+        <DropdownMenuItem onSelect={onResend}>
           <SendIcon />
           {expired ? m.projects_invite_renew_resend() : m.projects_invite_resend()}
         </DropdownMenuItem>
@@ -105,7 +95,7 @@
       </DropdownMenuItem>
       {#if manageable}
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onSelect={revoke}>
+        <DropdownMenuItem variant="destructive" onSelect={onRevoke}>
           <XIcon />
           {m.projects_invite_revoke()}
         </DropdownMenuItem>
