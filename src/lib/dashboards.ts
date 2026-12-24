@@ -14,9 +14,8 @@ import {
   type DashboardDataset,
   type DashboardRecord,
 } from '@/lib/widget-model';
-import { getProjectData } from '@/lib/project-data';
+import { getProjectsData } from '@/lib/project-data';
 import { projectMemberOf } from '@/lib/project-access';
-import type { ProjectData } from '@/lib/project-data-types';
 import { memberOfIssueProject, queryIssues } from '@/lib/tickets';
 
 /** Cross-project dashboards cover at most this many projects / issues. */
@@ -117,8 +116,7 @@ export async function getDashboardDataset(projectId: string | null, userId: stri
           .orderBy(desc(projects.createdAt))
           .limit(MAX_PROJECTS)
       ).map((p) => p.id);
-  const loaded = await Promise.all(projectIds.map((id) => getProjectData(id, userId)));
-  const scoped = loaded.filter((p): p is ProjectData => p !== null);
+  const scoped = await getProjectsData(projectIds, userId);
   const ids = scoped.map((p) => p.project.id);
   if (ids.length === 0) {
     return { viewerId: userId, projects: [], issues: [], customerLinks: [], truncated: false };

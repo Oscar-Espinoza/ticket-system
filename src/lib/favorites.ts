@@ -41,29 +41,22 @@ export interface SidebarFavorite {
   color?: string | null;
 }
 
-const NONE = ['__none__'];
-
 export async function getSidebarFavorites(userId: string): Promise<SidebarFavorite[]> {
-  const rows = await db
-    .select({
-      id: favorites.id,
-      targetType: favorites.targetType,
-      targetId: favorites.targetId,
-    })
-    .from(favorites)
-    .where(eq(favorites.userId, userId))
-    .orderBy(asc(favorites.sortOrder), asc(favorites.createdAt));
-  if (rows.length === 0) return [];
-
-  const idsOf = (type: FavoriteTarget) => {
-    const ids = rows.filter((r) => r.targetType === type).map((r) => r.targetId);
-    return ids.length ? ids : NONE;
-  };
+  const idsOf = (type: FavoriteTarget) =>
+    db
+      .select({ id: favorites.targetId })
+      .from(favorites)
+      .where(and(eq(favorites.userId, userId), eq(favorites.targetType, type)));
   // Membership via inner join on project_member — the access check.
   const member = (projectId: AnyPgColumn) =>
     and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId));
 
-  const [projectRows, issueRows, viewRows, epicRows, cycleRows, initiativeRows, dashboardRows] = await db.batch([
+  const [rows, projectRows, issueRows, viewRows, epicRows, cycleRows, initiativeRows, dashboardRows] = await db.batch([
+    db
+      .select({ id: favorites.id, targetType: favorites.targetType, targetId: favorites.targetId })
+      .from(favorites)
+      .where(eq(favorites.userId, userId))
+      .orderBy(asc(favorites.sortOrder), asc(favorites.createdAt)),
     db
       .select({ id: projects.id, name: projects.name, color: projects.color })
       .from(projects)

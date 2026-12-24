@@ -14,7 +14,6 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -282,22 +281,8 @@ function clampWeeks(weeks: number): number {
 // ---------------------------------------------------------------------------
 
 /** The cycle unfinished issues roll into: the earliest open cycle after `cycle`. */
-export async function findNextCycle(projectId: string, cycle: CycleRow): Promise<CycleRow | null> {
-  const [row] = await db
-    .select()
-    .from(cycles)
-    .where(
-      and(
-        eq(cycles.projectId, projectId),
-        isNull(cycles.completedAt),
-        ne(cycles.id, cycle.id),
-        gte(cycles.startsAt, cycle.startsAt),
-      ),
-    )
-    .orderBy(asc(cycles.startsAt))
-    .limit(1);
-  return row ?? null;
-}
+export const nextCycle = (oldestFirst: CycleRow[], cycle: CycleRow): CycleRow | null =>
+  oldestFirst.find((c) => !c.completedAt && c.id !== cycle.id && c.startsAt >= cycle.startsAt) ?? null;
 
 export type CompleteCycleResult =
   | { ok: true; moved: number; next: CycleRow | null }
@@ -322,7 +307,7 @@ export async function completeCycle(
         (automatic && +cycle.endsAt !== +completedAt)) {
       return { ok: false, error: m.projects_err_cycle_not_found_or_completed() };
     }
-    const next = rollover ? await findNextCycle(projectId, cycle) : null;
+    const next = rollover ? nextCycle(await getProjectCycles(projectId), cycle) : null;
     const statements: BatchItem<'pg'>[] = [];
     const stored: StoredIssueEvent[] = [];
     if (next) {

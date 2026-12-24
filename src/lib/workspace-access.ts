@@ -5,7 +5,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { cache } from '@/lib/kit/request';
-import { and, asc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { appUrl } from '@/lib/integrations/app-url';
@@ -28,23 +28,20 @@ export const getWorkspaceMembership = cache(
   async (slugOrId: string, userId: string): Promise<WorkspaceMembership | null> => {
     if (!slugOrId || !userId) return null;
     const bySlug = eq(workspaces.slug, slugOrId);
-    const byId = eq(workspaces.id, slugOrId);
-    for (const match of [bySlug, byId]) {
-      const [row] = await db
-        .select({
-          workspaceId: workspaces.id,
-          slug: workspaces.slug,
-          name: workspaces.name,
-          userId: workspaceMembers.userId,
-          role: workspaceMembers.role,
-        })
-        .from(workspaceMembers)
-        .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
-        .where(and(match, eq(workspaceMembers.userId, userId)))
-        .limit(1);
-      if (row) return row;
-    }
-    return null;
+    const [row] = await db
+      .select({
+        workspaceId: workspaces.id,
+        slug: workspaces.slug,
+        name: workspaces.name,
+        userId: workspaceMembers.userId,
+        role: workspaceMembers.role,
+      })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+      .where(and(or(bySlug, eq(workspaces.id, slugOrId)), eq(workspaceMembers.userId, userId)))
+      .orderBy(desc(bySlug)) // a slug may look like another workspace's id
+      .limit(1);
+    return row ?? null;
   },
 );
 

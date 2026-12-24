@@ -6,7 +6,7 @@
 // non-member reads nothing and gets null (the getProjectsForUser pattern).
 
 import { cache } from '@/lib/kit/request';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import {
@@ -44,99 +44,103 @@ type RawEpic = { id: string; name: string; color: string | null; status: EpicSta
 type RawMilestone = MilestoneSummary & { epicId: string };
 
 export const getProjectData = cache(
-  async (projectId: string, userId: string): Promise<ProjectData | null> => {
-    if (!projectId || !userId) return null;
+  async (projectId: string, userId: string): Promise<ProjectData | null> => (await getProjectsData([projectId], userId))[0] ?? null,
+);
 
-    // Single membership-gated query returning project metadata and all related
-    // lists via scalar JSON subqueries: non-members get 0 rows and execute none
-    // of the subqueries; members get everything in one prepared round-trip.
-    const [row] = await db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        ticketKey: projects.ticketKey,
-        description: projects.description,
-        role: projectMembers.role,
-        estimateScale: projects.estimateScale,
-        cyclesEnabled: projects.cyclesEnabled,
-        triageEnabled: projects.triageEnabled,
-        githubRepo: projects.githubRepo,
-        workspaceId: projects.workspaceId,
-        states: sql<WorkflowState[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${workflowStates.id},
-            'name', ${workflowStates.name},
-            'type', ${workflowStates.type},
-            'color', ${workflowStates.color},
-            'position', ${workflowStates.position},
-            'description', ${workflowStates.description}
-          ))
-          from ${workflowStates}
-          where ${workflowStates.projectId} = ${projects.id}
-        ), '[]'::json)`,
-        labels: sql<ProjectLabel[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${labels.id},
-            'name', ${labels.name},
-            'color', ${labels.color},
-            'description', ${labels.description}
-          ) order by ${labels.name} asc)
-          from ${labels}
-          where ${labels.projectId} = ${projects.id}
-        ), '[]'::json)`,
-        members: sql<ProjectMember[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${users.id},
-            'name', ${users.name},
-            'image', ${users.image},
-            'role', pm.role
-          ) order by ${users.name} asc)
-          from ${projectMembers} pm
-          inner join ${users} on pm.user_id = ${users.id}
-          where pm.project_id = ${projects.id}
-        ), '[]'::json)`,
-        cycles: sql<RawCycle[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${cycles.id},
-            'number', ${cycles.number},
-            'name', ${cycles.name},
-            'startsAt', ${cycles.startsAt},
-            'endsAt', ${cycles.endsAt},
-            'completedAt', ${cycles.completedAt}
-          ) order by ${cycles.number} desc)
-          from ${cycles}
-          where ${cycles.projectId} = ${projects.id}
-        ), '[]'::json)`,
-        epics: sql<RawEpic[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${epics.id},
-            'name', ${epics.name},
-            'color', ${epics.color},
-            'status', ${epics.status}
-          ) order by ${epics.sortOrder} asc, ${epics.name} asc)
-          from ${epics}
-          where ${epics.projectId} = ${projects.id} and ${epics.archivedAt} is null
-        ), '[]'::json)`,
-        milestones: sql<RawMilestone[]>`coalesce((
-          select json_agg(json_build_object(
-            'id', ${milestones.id},
-            'name', ${milestones.name},
-            'epicId', ${milestones.epicId}
-          ) order by ${milestones.sortOrder} asc, ${milestones.name} asc)
-          from ${milestones}
-          inner join ${epics} on ${milestones.epicId} = ${epics.id}
-          where ${epics.projectId} = ${projects.id} and ${epics.archivedAt} is null
-        ), '[]'::json)`,
-      })
-      .from(projectMembers)
-      .innerJoin(projects, eq(projectMembers.projectId, projects.id))
-      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
-      .limit(1);
+/** The same for several projects in one query, in the order asked; those `userId` is not in are left out. */
+export async function getProjectsData(projectIds: string[], userId: string): Promise<ProjectData[]> {
+  if (!projectIds.some(Boolean) || !userId) return [];
 
-    if (!row) return null;
+  // Single membership-gated query returning project metadata and all related
+  // lists via scalar JSON subqueries: non-members get 0 rows and execute none
+  // of the subqueries; members get everything in one prepared round-trip.
+  const rows = await db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      ticketKey: projects.ticketKey,
+      description: projects.description,
+      role: projectMembers.role,
+      estimateScale: projects.estimateScale,
+      cyclesEnabled: projects.cyclesEnabled,
+      triageEnabled: projects.triageEnabled,
+      githubRepo: projects.githubRepo,
+      workspaceId: projects.workspaceId,
+      states: sql<WorkflowState[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${workflowStates.id},
+          'name', ${workflowStates.name},
+          'type', ${workflowStates.type},
+          'color', ${workflowStates.color},
+          'position', ${workflowStates.position},
+          'description', ${workflowStates.description}
+        ))
+        from ${workflowStates}
+        where ${workflowStates.projectId} = ${projects.id}
+      ), '[]'::json)`,
+      labels: sql<ProjectLabel[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${labels.id},
+          'name', ${labels.name},
+          'color', ${labels.color},
+          'description', ${labels.description}
+        ) order by ${labels.name} asc)
+        from ${labels}
+        where ${labels.projectId} = ${projects.id}
+      ), '[]'::json)`,
+      members: sql<ProjectMember[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${users.id},
+          'name', ${users.name},
+          'image', ${users.image},
+          'role', pm.role
+        ) order by ${users.name} asc)
+        from ${projectMembers} pm
+        inner join ${users} on pm.user_id = ${users.id}
+        where pm.project_id = ${projects.id}
+      ), '[]'::json)`,
+      cycles: sql<RawCycle[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${cycles.id},
+          'number', ${cycles.number},
+          'name', ${cycles.name},
+          'startsAt', ${cycles.startsAt},
+          'endsAt', ${cycles.endsAt},
+          'completedAt', ${cycles.completedAt}
+        ) order by ${cycles.number} desc)
+        from ${cycles}
+        where ${cycles.projectId} = ${projects.id}
+      ), '[]'::json)`,
+      epics: sql<RawEpic[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${epics.id},
+          'name', ${epics.name},
+          'color', ${epics.color},
+          'status', ${epics.status}
+        ) order by ${epics.sortOrder} asc, ${epics.name} asc)
+        from ${epics}
+        where ${epics.projectId} = ${projects.id} and ${epics.archivedAt} is null
+      ), '[]'::json)`,
+      milestones: sql<RawMilestone[]>`coalesce((
+        select json_agg(json_build_object(
+          'id', ${milestones.id},
+          'name', ${milestones.name},
+          'epicId', ${milestones.epicId}
+        ) order by ${milestones.sortOrder} asc, ${milestones.name} asc)
+        from ${milestones}
+        inner join ${epics} on ${milestones.epicId} = ${epics.id}
+        where ${epics.projectId} = ${projects.id} and ${epics.archivedAt} is null
+      ), '[]'::json)`,
+    })
+    .from(projectMembers)
+    .innerJoin(projects, eq(projectMembers.projectId, projects.id))
+    .where(and(inArray(projectMembers.projectId, projectIds), eq(projectMembers.userId, userId)));
+
+  rows.sort((a, b) => projectIds.indexOf(a.id) - projectIds.indexOf(b.id));
+  return rows.flatMap((row) => {
     const memberRows = Array.isArray(row.members) ? row.members : [];
     const viewerMember = memberRows.find((m) => m.id === userId);
-    if (!viewerMember) return null;
+    if (!viewerMember) return [];
 
     const epicRows = Array.isArray(row.epics) ? row.epics : [];
     const milestoneRows = Array.isArray(row.milestones) ? row.milestones : [];
@@ -154,7 +158,7 @@ export const getProjectData = cache(
       completedAt: c.completedAt ? (c.completedAt instanceof Date ? c.completedAt : new Date(c.completedAt)) : null,
     }));
 
-    return {
+    return [{
       project: {
         id: row.id,
         name: row.name,
@@ -173,6 +177,6 @@ export const getProjectData = cache(
       cycles: cycleRows,
       epics: [...epicsById.values()],
       viewer: viewerMember,
-    };
-  },
-);
+    }];
+  });
+}

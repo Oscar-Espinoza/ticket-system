@@ -12,10 +12,9 @@ import { readDefaultView } from '@/lib/issue-model';
 import {
   cycleBurndown,
   cycleTotals,
-  findNextCycle,
-  getCycle,
   getProjectCycles,
   loadCycleHistory,
+  nextCycle,
 } from '@/lib/cycles';
 import { cycleCapacity, cycleName, cycleStatus, percent } from '@/lib/cycle-utils';
 import type { PageServerLoad } from './$types';
@@ -24,15 +23,14 @@ export const load: PageServerLoad = async ({ params, cookies, parent }) => {
   const { id, cycleId } = params;
   const user = await requireUser();
   const { projectData: data } = await parent();
-  const cycle = await getCycle(id, cycleId);
-  if (!cycle) error(404, 'Not found');
-
-  const [issues, history, next, allCycles] = await Promise.all([
-    getCycleIssues(id, cycle.id, user.id),
+  const [issues, history, allCycles] = await Promise.all([
+    getCycleIssues(id, cycleId, user.id),
     loadCycleHistory(id),
-    cycle.completedAt ? null : findNextCycle(id, cycle),
     getProjectCycles(id),
   ]);
+  const cycle = allCycles.find((c) => c.id === cycleId);
+  if (!cycle) error(404, 'Not found');
+  const next = cycle.completedAt ? null : nextCycle(allCycles, cycle);
 
   const now = new Date();
   const status = cycleStatus(cycle, now);
