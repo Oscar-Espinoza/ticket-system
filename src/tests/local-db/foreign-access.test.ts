@@ -281,7 +281,9 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
   // rows (their API key), except their memberships: nobody gives themselves a higher role.
   async function actionsAs(id: string) {
     await actAs(id);
-    const others = async () => (await snapshot(VICTIM)).filter((row) => /^(project|workspace)_member /.test(row) || !row.includes(`"user_id": "${id}"`));
+    const others = async () => (await snapshot(VICTIM)).filter((row) => /^(project|workspace)_member /.test(row) || !row.includes(`"user_id": "${id}"`))
+      // An API call notes when its key was used after it answers, so an earlier test's note can arrive during this one.
+      .map((row) => row.replace(/"last_used_at": [^,}]+/, ''));
     const before = await others();
     // Leaving would turn the rest into calls by a stranger; ownership.test.ts covers it.
     const answers = await callEveryAction(victim, victim, 'workspaces.leaveWorkspace');
