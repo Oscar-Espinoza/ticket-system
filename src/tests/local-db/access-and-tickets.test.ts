@@ -17,7 +17,7 @@ vi.mock('@/lib/kit/request', async (orig) => ({
 vi.mock('@/lib/auth', () => ({
   auth: {
     api: {
-      getSession: vi.fn(async () => (session.userId ? { user: { id: session.userId } } : null)),
+      getSession: vi.fn(async () => (session.userId ? { user: { id: session.userId }, session: { id: 'session' } } : null)),
     },
   },
 }));

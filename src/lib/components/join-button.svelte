@@ -19,13 +19,12 @@
   } = $props();
 
   const form = new FormRunner();
+  const error = $derived(form.error === 'Not authenticated' ? m.projects_join_error_session() : form.error);
 </script>
 
 <Button class="mt-6 w-full" pending={form.pending} onclick={() => form.submit(join)}>
   {form.pending ? joining : label}
 </Button>
-{#if form.error}
-  <p role="alert" class="mt-2 text-sm text-destructive">
-    {form.error === 'Not authenticated' ? m.projects_join_error_session() : form.error}
-  </p>
+{#if error}
+  <p role="alert" class="mt-2 text-sm text-destructive">{error}</p>
 {/if}

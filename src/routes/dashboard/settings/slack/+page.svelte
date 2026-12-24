@@ -9,7 +9,7 @@
   const parts = $derived(m.settings_page_slack_desc({ ask: '\uE000' }).split('\uE000'));
 </script>
 
-<PageHeading title="Slack" tab="Slack · Ticket System">
+<PageHeading title="Slack" tab="Slack · Ticket System"> <!-- i18n-ignore -->
   {parts[0]}<span class="font-mono text-xs">/ask</span>{parts[1]} <!-- i18n-ignore -->
 </PageHeading>
 <SlackAppSettings {...data} />

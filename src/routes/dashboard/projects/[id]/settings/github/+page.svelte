@@ -7,5 +7,5 @@
   let { data }: PageProps = $props();
 </script>
 
-<PageHeading title="GitHub" description={m.settings_page_github_desc()} />
+<PageHeading title="GitHub" description={m.settings_page_github_desc()} /> <!-- i18n-ignore -->
 <GithubSettings {...data} />

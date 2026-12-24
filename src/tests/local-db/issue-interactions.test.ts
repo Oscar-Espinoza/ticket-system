@@ -16,8 +16,8 @@ import { localDb, makeProject, makeUser } from './fixtures';
 
 const { db } = database;
 let userId: string;
-vi.mock('@/lib/action-auth', () => ({
-  authorizeProjectAction: async () => ({ ok: true, userId, role: 'owner' }),
+vi.mock('@/lib/session', async (orig) => ({
+  ...(await orig<typeof import('@/lib/session')>()), getSession: async () => ({ user: { id: userId }, session: { id: 'session' } }),
 }));
 vi.mock('@/lib/kit/request', async (orig) => ({ ...(await orig<typeof import('@/lib/kit/request')>()), after: () => undefined }));
 

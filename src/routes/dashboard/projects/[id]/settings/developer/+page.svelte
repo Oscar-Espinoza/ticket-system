@@ -7,5 +7,5 @@
   let { data }: PageProps = $props();
 </script>
 
-<PageHeading title="GitLab, Bitbucket & Sentry" description={m.settings_page_developer_desc()} />
+<PageHeading title="GitLab, Bitbucket & Sentry" description={m.settings_page_developer_desc()} /> <!-- i18n-ignore -->
 <DeveloperSettings {...data} />
