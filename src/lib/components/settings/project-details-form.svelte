@@ -6,6 +6,7 @@
   import SelectMenu from '@/lib/components/select-menu.svelte';
   import { ESTIMATE_SCALES, ESTIMATE_SCALE_LABEL, isEstimateScale } from '@/lib/estimates';
   import { FormRunner } from '@/lib/svelte/action-runner.svelte';
+  import { Draft } from '@/lib/svelte/draft.svelte';
   import Field from './field.svelte';
   import SaveBar from './save-bar.svelte';
   import TextField from './text-field.svelte';
@@ -14,27 +15,28 @@
   let { projectId, canEdit, ...saved }: ProjectGeneralFormProps = $props();
 
   const form = new FormRunner();
-  // What is typed, until the saved value changes.
-  let name = $derived(saved.name);
-  let description = $derived(saved.description);
-  let estimateScale = $derived(isEstimateScale(saved.estimateScale) ? saved.estimateScale : 'none');
+  const name = new Draft(() => saved.name);
+  const description = new Draft(() => saved.description);
+  const estimateScale = new Draft(() => (isEstimateScale(saved.estimateScale) ? saved.estimateScale : 'none'));
   const scaleItems = ESTIMATE_SCALES.map((value) => ({ value, label: ESTIMATE_SCALE_LABEL[value] }));
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    const done = await form.submit(() => updateProjectDetails({ projectId, name, description, estimateScale }));
+    const done = await form.submit(() => updateProjectDetails({
+      projectId, name: name.value, description: description.value, estimateScale: estimateScale.value,
+    }));
     if (done) toast.success(m.settings_project_updated_toast());
   }
 </script>
 
 <form onsubmit={save} class="flex flex-col gap-5" novalidate>
   <fieldset disabled={!canEdit} class="flex flex-col gap-5">
-    <TextField {form} field="name" label={m.common_name()} bind:value={name} maxlength={100} required />
+    <TextField {form} field="name" label={m.common_name()} bind:value={name.value} maxlength={100} required />
     <TextField
       {form}
       field="description"
       label={m.common_description()}
-      bind:value={description}
+      bind:value={description.value}
       multiline
       maxlength={2000}
       rows={3}
@@ -46,7 +48,7 @@
           {...control}
           class="w-full max-w-xs"
           options={scaleItems}
-          bind:value={estimateScale}
+          bind:value={estimateScale.value}
           disabled={!canEdit}
         />
       {/snippet}

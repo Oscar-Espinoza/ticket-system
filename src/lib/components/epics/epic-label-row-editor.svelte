@@ -10,6 +10,7 @@
   import { Input } from '@/lib/components/ui/input';
   import { EPIC_LABEL_NAME_MAX, type EpicLabelRow } from '@/lib/epic-model';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import { Draft } from '@/lib/svelte/draft.svelte';
   import ColorButton from './epic-label-color-button.svelte';
 
   let {
@@ -22,19 +23,18 @@
     uses: number;
   } = $props();
 
-  // useDraft: a local draft that resets whenever the saved name changes.
-  let draft = $derived(label.name);
+  const draft = new Draft(() => label.name);
   let confirming = $state(false);
   const request = new ActionRunner();
 
   async function update(patch: { name?: string; color?: string }) {
     const done = await request.run(() => updateEpicLabel({ projectId, id: label.id, ...patch }));
-    if (!done) draft = label.name;
+    if (!done) draft.value = label.name;
   }
 
   const commitName = () => {
-    const next = draft.trim();
-    if (!next) draft = label.name;
+    const next = draft.value.trim();
+    if (!next) draft.value = label.name;
     else if (next !== label.name) void update({ name: next });
   };
 
@@ -48,7 +48,7 @@
   <ColorButton value={label.color} onChange={(color) => void update({ color })} />
   <Input
     aria-label={m.projects_label_rename({ name: label.name })}
-    bind:value={draft}
+    bind:value={draft.value}
     maxlength={EPIC_LABEL_NAME_MAX}
     disabled={request.pending}
     onblur={commitName}
@@ -59,7 +59,7 @@
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        draft = label.name;
+        draft.value = label.name;
       }
     }}
     class="h-7 border-transparent bg-transparent px-1.5 shadow-none hover:border-border dark:bg-transparent"
