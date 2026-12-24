@@ -42,7 +42,7 @@
   import SyncStatus from '@/lib/components/sync/sync-status.svelte';
   import { onProjectChanged } from '@/lib/sync/broadcast';
   import { setSyncUser } from '@/lib/svelte/outbox.svelte';
-  import { refreshAfterWrite } from '@/lib/svelte/refresh.svelte';
+  import { hasLoaded, refreshAfterWrite } from '@/lib/svelte/refresh.svelte';
   import { useProjectPresence } from './live-updates-state.svelte.ts';
 
   let { projectId }: { projectId: string } = $props();
@@ -58,7 +58,8 @@
   });
 
   $effect(() => {
-    const base = `/api/projects/${encodeURIComponent(projectId)}`;
+    // The layout mounts this once per project; its data (and this prop) is replaced on every refresh.
+    const base = untrack(() => `/api/projects/${encodeURIComponent(projectId)}`);
     let token: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -71,7 +72,9 @@
 
     const active = () => !stopped && document.visibilityState === 'visible' && navigator.onLine;
 
-    const refresh = () => {
+    /** `next`: the token that asks for it, unless this page's own write already loaded that. */
+    const refresh = async (next?: string) => {
+      if (next !== undefined && (await hasLoaded(next))) return;
       if (stopped) return;
       if (isEditing()) {
         if (!waitingForBlur) {
@@ -89,18 +92,18 @@
         if (isEditing()) return;
         waitingForBlur = false;
         document.removeEventListener('focusout', onFocusOut);
-        refresh();
+        void refresh();
       }, 0);
     }
-    const scheduleRefresh = () => {
+    const scheduleRefresh = (next?: string) => {
       clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(refresh, REFRESH_DEBOUNCE_MS);
+      refreshTimer = setTimeout(() => void refresh(next), REFRESH_DEBOUNCE_MS);
     };
 
     // The first token is the baseline; it survives reconnects, so a new stream
     // (whose first event is the current token) reveals what changed meanwhile.
     const onToken = (next: string) => {
-      if (token !== null && next !== token) scheduleRefresh();
+      if (token !== null && next !== token) scheduleRefresh(next);
       token = next;
     };
 
@@ -182,7 +185,7 @@
     };
 
     // Another tab of this project just saved something.
-    const stopCrossTab = untrack(() => onProjectChanged(projectId, scheduleRefresh));
+    const stopCrossTab = untrack(() => onProjectChanged(projectId, () => scheduleRefresh()));
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
     window.addEventListener('online', wake);

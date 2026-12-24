@@ -11,6 +11,7 @@
   import { Button } from '@/lib/components/ui/button';
   import type { FavoriteTarget } from '@/lib/favorite-targets';
   import { cn } from '@/lib/utils';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
 
   let {
     targetType,
@@ -29,15 +30,11 @@
   let favorited = $state(initial ?? false);
   let pending = $state(false);
 
-  $effect(() => {
+  loadWithPage(() => [targetType, targetId], (_keys, isCurrent) => {
     if (initial !== undefined) return;
-    let active = true;
     void isFavorited(targetType, targetId).then((value) => {
-      if (active) favorited = value;
+      if (isCurrent()) favorited = value;
     });
-    return () => {
-      active = false;
-    };
   });
 
   async function toggle() {

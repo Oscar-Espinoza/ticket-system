@@ -29,6 +29,7 @@
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import type { IssueRow } from '@/lib/issue-model';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import AddCustomerRequest from './add-customer-request.svelte';
   import CustomerRequestRow from './customer-request-row.svelte';
 
@@ -41,25 +42,18 @@
   let version = $state(0);
   let adding = $state(false);
 
-  $effect(() => {
-    const projectId = issue.projectId;
-    const ticketId = issue.id;
-    void version;
-    let cancelled = false;
+  loadWithPage(() => [issue.projectId, issue.id, version], ([projectId, ticketId], isCurrent) => {
     getIssueCustomers({ projectId, ticketId })
       .then((result) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (result.ok) {
           requests = result.requests;
           options = result.customers;
         } else requests = [];
       })
       .catch(() => {
-        if (!cancelled) requests = requests ?? [];
+        if (isCurrent()) requests = requests ?? [];
       });
-    return () => {
-      cancelled = true;
-    };
   });
 
   const resync = () => (version += 1);

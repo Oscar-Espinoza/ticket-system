@@ -11,6 +11,7 @@
   import PickerPopover from '@/lib/components/issue-pickers/picker-popover.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { cn } from '@/lib/utils';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
 
   let { projectId, ticketId }: { projectId: string; ticketId: string } = $props();
 
@@ -19,17 +20,13 @@
   let failure = $state<string>();
   let pending = $state(false);
 
-  $effect(() => {
+  loadWithPage(() => [projectId, ticketId], ([projectId, ticketId], isCurrent) => {
     failure = undefined;
-    let active = true;
     getIssueReminder({ projectId, ticketId })
       .then((result) => {
-        if (active && result.ok) remindAt = result.remindAt ? new Date(result.remindAt) : null;
+        if (isCurrent() && result.ok) remindAt = result.remindAt ? new Date(result.remindAt) : null;
       })
       .catch(() => {});
-    return () => {
-      active = false;
-    };
   });
 
   async function set(date: Date) {

@@ -39,6 +39,7 @@
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import type { IssueRow } from '@/lib/issue-model';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import type { SimilarIssue } from '@/lib/similarity';
 
   let { issue, mutations }: { issue: IssueRow; mutations: IssueMutations } = $props();
@@ -50,22 +51,15 @@
   let dismissed = $state.raw<{ issueId: string; ids: string[] } | null>(null);
   let pending = $state(false);
 
-  $effect(() => {
-    const projectId = issue.projectId;
-    const issueId = issue.id;
-    // Title edits change what "similar" means.
-    void issue.title;
-    let cancelled = false;
+  // Title edits change what "similar" means; the saved title arrives with the page's data.
+  loadWithPage(() => [issue.projectId, issue.id], ([projectId, issueId], isCurrent) => {
     getSimilarIssues({ projectId, ticketId: issueId })
       .then((result) => {
-        if (!cancelled) loaded = { issueId, similar: result.ok ? result.similar : [] };
+        if (isCurrent()) loaded = { issueId, similar: result.ok ? result.similar : [] };
       })
       .catch(() => {
         // Advisory section: on failure it simply stays hidden.
       });
-    return () => {
-      cancelled = true;
-    };
   });
 
   const hidden = $derived(

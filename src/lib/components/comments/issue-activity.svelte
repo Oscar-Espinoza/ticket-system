@@ -2,23 +2,19 @@
   Activity section of the issue detail: history lines and comment threads in
   one chronological stream, plus the composer.
   Loaded client-side (server action, in an effect) when the issue opens and
-  again whenever `issue.updatedAt` moves.
+  again with the page's data.
 -->
 <script module lang="ts">
   import type { IssueTimeline } from '@/lib/timeline';
 
-  /** Refetch delay after `updatedAt` moves — lets the optimistic write land first. */
-  const REFETCH_DELAY_MS = 400;
-
   type Loaded = { issueId: string; timeline: IssueTimeline | null; error: string | null };
-
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
   import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
   import { toast } from 'svelte-sonner';
 
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import { actionErrorText } from '@/lib/action-errors';
   import { createComment, deleteComment, getIssueTimeline, toggleReaction, updateComment } from '@/lib/actions/comments';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
@@ -45,58 +41,42 @@
 
   const current = $derived(loaded.issueId === issue.id ? loaded : null);
   const timeline = $derived(current?.timeline ?? null);
-  const updatedAt = $derived(new Date(issue.updatedAt).getTime());
-  const hasData = $derived(current !== null);
 
-  $effect(() => {
-    // Deps: issue.id, issue.projectId, updatedAt, reload (hasData only picks the delay).
-    const issueId = issue.id;
-    const projectId = issue.projectId;
-    void updatedAt;
-    void reload;
-    const delay = untrack(() => (hasData ? REFETCH_DELAY_MS : 0));
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const result = await getIssueTimeline({ projectId, ticketId: issueId });
-        if (cancelled) return;
-        const prev = loaded;
-        if (!result.ok) {
-          // Keep showing what we had; only surface the error on first load.
-          loaded =
-            prev.issueId === issueId && prev.timeline
-              ? prev
-              : { issueId, timeline: null, error: actionErrorText(result.error) };
-          return;
-        }
-        // Comments still being sent aren't on the server yet.
-        const pending = prev.issueId === issueId ? (prev.timeline?.comments.filter(isPendingComment) ?? []) : [];
-        loaded = {
-          issueId,
-          timeline: { ...result.timeline, comments: [...result.timeline.comments, ...pending] },
-          error: null,
-        };
-      } catch {
-        if (!cancelled) {
-          const prev = loaded;
-          loaded =
-            prev.issueId === issueId && prev.timeline
-              ? prev
-              : { issueId, timeline: null, error: m.editor_activity_load_failed() };
-        }
+  loadWithPage(() => [issue.projectId, issue.id, reload], async ([projectId, issueId], isCurrent) => {
+    try {
+      const result = await getIssueTimeline({ projectId, ticketId: issueId });
+      if (!isCurrent()) return;
+      const prev = loaded;
+      if (!result.ok) {
+        // Keep showing what we had; only surface the error on first load.
+        loaded =
+          prev.issueId === issueId && prev.timeline
+            ? prev
+            : { issueId, timeline: null, error: actionErrorText(result.error) };
+        return;
       }
-    }, delay);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
+      // Comments still being sent aren't on the server yet.
+      const pending = prev.issueId === issueId ? (prev.timeline?.comments.filter(isPendingComment) ?? []) : [];
+      loaded = {
+        issueId,
+        timeline: { ...result.timeline, comments: [...result.timeline.comments, ...pending] },
+        error: null,
+      };
+    } catch {
+      if (isCurrent()) {
+        const prev = loaded;
+        loaded =
+          prev.issueId === issueId && prev.timeline
+            ? prev
+            : { issueId, timeline: null, error: m.editor_activity_load_failed() };
+      }
+    }
   });
 
   // Permalinks: scroll to and flash `#comment-<id>` once it is rendered.
-  const ready = $derived(timeline !== null);
+  const readyFor = $derived(timeline ? issue.id : null);
   $effect(() => {
-    void issue.id;
-    if (!ready) return;
+    if (!readyFor) return;
     const focusHash = () => {
       const id = window.location.hash.slice(1);
       if (!id.startsWith('comment-')) return;

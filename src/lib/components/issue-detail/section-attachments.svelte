@@ -55,6 +55,7 @@
   import { relativeTime } from '@/lib/relative-time';
   import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Popover, PopoverContent, PopoverTrigger } from '@/lib/components/ui/popover';
   import type { IssueRow } from '@/lib/issue-model';
@@ -74,20 +75,14 @@
   let linkOpen = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
 
-  $effect(() => {
-    const projectId = issue.projectId;
-    const ticketId = issue.id;
-    let cancelled = false;
+  loadWithPage(() => [issue.projectId, issue.id], ([projectId, ticketId], isCurrent) => {
     getIssueAttachments({ projectId, ticketId })
       .then((result) => {
-        if (!cancelled) rows = result.ok ? result.attachments : [];
+        if (isCurrent()) rows = result.ok ? result.attachments : [];
       })
       .catch(() => {
-        if (!cancelled) rows = rows ?? [];
+        if (isCurrent()) rows = rows ?? [];
       });
-    return () => {
-      cancelled = true;
-    };
   });
 
   let fileErrors = $state<string[]>([]);

@@ -17,6 +17,7 @@
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import type { IssueRow } from '@/lib/issue-model';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import type { AddableRelationKind, IssueRelationView } from '@/lib/relations';
   import { cn } from '@/lib/utils';
   import AddRelation from './add-relation.svelte';
@@ -29,28 +30,17 @@
   let relations = $state.raw<IssueRelationView[] | null>(null);
   let version = $state(0);
   let adding = $state(false);
-  // Relations added elsewhere (e.g. "Mark as duplicate" in Similar issues)
-  // bump the issue's updatedAt; refetch when it changes.
-  const updatedStamp = $derived(new Date(issue.updatedAt).getTime());
 
-  $effect(() => {
-    const projectId = issue.projectId;
-    const ticketId = issue.id;
-    void version;
-    void updatedStamp;
-    let cancelled = false;
+  loadWithPage(() => [issue.projectId, issue.id, version], ([projectId, ticketId], isCurrent) => {
     getIssueRelations({ projectId, ticketId })
       .then((result) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (result.ok) relations = result.relations;
         else relations = [];
       })
       .catch(() => {
-        if (!cancelled) relations = relations ?? [];
+        if (isCurrent()) relations = relations ?? [];
       });
-    return () => {
-      cancelled = true;
-    };
   });
 
   const resync = () => (version += 1);

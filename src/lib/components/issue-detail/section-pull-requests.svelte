@@ -50,35 +50,28 @@
   import type { IssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import type { IssueRow } from '@/lib/issue-model';
   import { cn } from '@/lib/utils';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import { prNumberLabel, VCS_PROVIDER_LABEL } from '@/lib/vcs/providers';
 
   let { issue }: { issue: IssueRow; mutations: IssueMutations } = $props();
 
-  let loaded = $state.raw<{ key: string; list: PullRequestView[] } | null>(null);
+  let loaded = $state.raw<{ issueId: string; list: PullRequestView[] } | null>(null);
   // CI and reviews change without touching the issue: refetch when the tab
-  // regains focus. State moves bump updatedAt, which refetches too.
+  // regains focus, and with the page's data.
   let focusTick = $state(0);
-  const key = $derived(`${issue.id}:${new Date(issue.updatedAt).getTime()}:${focusTick}`);
 
-  $effect(() => {
-    const projectId = issue.projectId;
-    const ticketId = issue.id;
-    const requestKey = key;
-    let cancelled = false;
+  loadWithPage(() => [issue.projectId, issue.id, focusTick], ([projectId, ticketId], isCurrent) => {
     getPullRequests({ projectId, ticketId })
       .then((result) => {
-        if (cancelled) return;
-        if (result.ok) loaded = { key: requestKey, list: result.pullRequests };
+        if (!isCurrent()) return;
+        if (result.ok) loaded = { issueId: ticketId, list: result.pullRequests };
         else console.error('[vcs] linked PRs:', result.error);
       })
       .catch((err) => console.error('[vcs] linked PRs failed', err));
-    return () => {
-      cancelled = true;
-    };
   });
 
   // Keep showing the previous list while a refetch for the same issue runs.
-  const list = $derived(loaded && loaded.key.startsWith(`${issue.id}:`) ? loaded.list : []);
+  const list = $derived(loaded?.issueId === issue.id ? loaded.list : []);
 </script>
 
 <svelte:document

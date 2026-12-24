@@ -141,15 +141,18 @@ export function useProjectPresence(
   // Bumped by the channel's listeners (the subscriber).
   let version = $state(0);
 
+  // Compared by value: a refresh replaces the objects the ids are read from.
+  const pid = $derived(read(projectId));
+  const tid = $derived(read(ticketId));
+
   $effect(() => {
-    const pid = read(projectId);
-    const tid = read(ticketId);
-    acquire(pid, tid);
-    return () => release(pid, tid);
+    const [project, ticket] = [pid, tid];
+    acquire(project, ticket);
+    return () => release(project, ticket);
   });
 
   $effect(() => {
-    const ch = getChannel(read(projectId));
+    const ch = getChannel(pid);
     const notify = () => {
       version += 1;
     };
@@ -162,7 +165,7 @@ export function useProjectPresence(
   return {
     get current() {
       void version;
-      return channels.get(read(projectId))?.users ?? EMPTY;
+      return channels.get(pid)?.users ?? EMPTY;
     },
   };
 }

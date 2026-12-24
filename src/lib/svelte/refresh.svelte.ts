@@ -15,6 +15,24 @@ let refreshRequested = 0;
 let refreshing = false;
 const refreshWaiters: Array<{ seq: number; resolve: () => void }> = [];
 
+// The live stream also reports this tab's own writes. Each write brings the
+// project's change token as it was right after it, so a refresh that started
+// later has loaded everything up to that token.
+let written: string | undefined;
+let loaded: string | undefined;
+
+export function wroteUpTo(token: string) {
+  written = token;
+}
+
+/** Whether the page already shows everything up to `token`; waits for a refresh that will. */
+export async function hasLoaded(token: string): Promise<boolean> {
+  if (token === written && refreshing) {
+    await new Promise<void>((resolve) => refreshWaiters.push({ seq: refreshRequested, resolve }));
+  }
+  return token === loaded;
+}
+
 export function refreshAfterWrite(): Promise<void> {
   const seq = ++refreshRequested;
   const done = new Promise<void>((resolve) => refreshWaiters.push({ seq, resolve }));
@@ -32,6 +50,7 @@ async function runRefreshes() {
     while (covered < refreshRequested) {
       const target = refreshRequested;
       const before = page.data;
+      const upTo = written;
       try {
         await refreshAll();
       } catch {
@@ -45,6 +64,7 @@ async function runRefreshes() {
       }
       retries = 0;
       covered = target;
+      if (page.data !== before) loaded = upTo;
       for (let i = refreshWaiters.length - 1; i >= 0; i--) {
         if (refreshWaiters[i].seq <= covered) refreshWaiters.splice(i, 1)[0].resolve();
       }

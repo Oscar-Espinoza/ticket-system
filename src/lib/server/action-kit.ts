@@ -3,6 +3,7 @@
 // user-facing text except the two auth sentinels below (the UI maps
 // 'Forbidden' with actionErrorText). Plus the input checks most actions need.
 
+import { getRequestEvent } from '$app/server';
 import { HEX_COLOR_RE } from '@/lib/colors';
 import { m } from '@/lib/i18n';
 
@@ -23,12 +24,23 @@ export function fail<Field extends string = never>(error: string, field?: Field)
 export const isFail = (value: unknown): value is Fail =>
   typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === false;
 
+const wrote = new WeakSet<Request>();
+
 /**
  * Marks an action whose client wrapper refreshes the loaded page data once the
- * write resolves. A no-op at runtime: scripts/gen-remote-actions.mjs looks for
- * the call when it generates src/lib/actions/*.
+ * write resolves: scripts/gen-remote-actions.mjs looks for the call when it
+ * generates src/lib/actions/*, and run() then sends the change token along.
  */
-export function refreshesData(): void {}
+export function refreshesData(): void {
+  try {
+    wrote.add(getRequestEvent().request);
+  } catch {
+    // Called outside a request (tests, jobs): nobody to tell.
+  }
+}
+
+/** Whether refreshesData() was called during `request`. */
+export const didWrite = (request: Request) => wrote.has(request);
 
 // ---------------------------------------------------------------------------
 // Input checks. Each returns the cleaned value or a Fail naming the field.

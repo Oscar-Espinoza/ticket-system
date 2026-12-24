@@ -13,6 +13,7 @@
   import { Avatar } from '@/lib/components/ui-icons';
   import type { IssueRow, IssueUser } from '@/lib/issue-model';
   import { cn } from '@/lib/utils';
+  import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
 
   type State = { issueId: string; subscribers: IssueUser[] };
 
@@ -22,25 +23,17 @@
   let loaded = $state.raw<State | null>(null);
   let pending = $state(false);
   const pendingIssue = $derived(isPendingIssue(issue));
-  const updatedAt = $derived(new Date(issue.updatedAt).getTime());
 
-  // Refetch on updatedAt too: assigning someone auto-subscribes them.
-  $effect(() => {
-    if (pendingIssue) return;
-    const issueId = issue.id;
-    const projectId = issue.projectId;
-    void updatedAt;
-    let cancelled = false;
+  // Assigning someone subscribes them, so this follows every reload of the page's data.
+  loadWithPage(() => [issue.projectId, issue.id, pendingIssue], ([projectId, issueId, notSaved], isCurrent) => {
+    if (notSaved) return;
     getIssueSubscribers({ projectId, ticketId: issueId })
       .then((result) => {
-        if (!cancelled && result.ok) loaded = { issueId, subscribers: result.subscribers };
+        if (isCurrent() && result.ok) loaded = { issueId, subscribers: result.subscribers };
       })
       .catch(() => {
         // The bell just stays in its last known state.
       });
-    return () => {
-      cancelled = true;
-    };
   });
 
   const subscribers = $derived(loaded?.issueId === issue.id ? loaded.subscribers : null);
