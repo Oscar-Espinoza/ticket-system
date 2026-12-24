@@ -7,14 +7,13 @@
 
 import { goto } from '$app/navigation';
 
-import { authClient } from '@/lib/svelte/auth-client';
-
 export function useLogout() {
   let loading = $state(false);
 
   async function logout() {
     if (loading) return;
     loading = true;
+    const { authClient } = await import('@/lib/svelte/auth-client');
     await authClient.signOut();
     // Leave for /login with fresh data.
     await goto('/login', { refreshAll: true });

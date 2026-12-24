@@ -12,6 +12,7 @@
   import type { IssueUser } from '@/lib/issue-model';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { registerPaletteCommands } from '@/lib/svelte/palette-commands.svelte';
+  import { once } from '@/lib/svelte/once.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
   import {
     INITIATIVE_STATUSES,
@@ -20,7 +21,6 @@
     type InitiativeRow,
     type InitiativeStatus,
   } from '@/lib/initiative-model';
-  import CreateInitiativeDialog from './create-initiative-dialog.svelte';
   import InitiativeStatusIcon from './initiative-status-icon.svelte';
 
   type FilterId = 'all' | InitiativeStatus;
@@ -45,6 +45,7 @@
     return isFilter(param) ? param : 'all';
   });
   let creating = $state(false);
+  const createOpened = once(() => creating);
 
   const setFilter = (value: string) => {
     if (!isFilter(value)) return;
@@ -169,12 +170,16 @@
       {/each}
     </div>
   {/if}
-  <CreateInitiativeDialog
-    bind:open={creating}
-    onOpenChange={(next) => (creating = next)}
-    workspaceId={workspace.id}
-    slug={workspace.slug}
-    {members}
-    {viewerId}
-  />
+  {#if createOpened.current}
+    {#await import('./create-initiative-dialog.svelte') then { default: CreateInitiativeDialog }}
+      <CreateInitiativeDialog
+        bind:open={creating}
+        onOpenChange={(next) => (creating = next)}
+        workspaceId={workspace.id}
+        slug={workspace.slug}
+        {members}
+        {viewerId}
+      />
+    {/await}
+  {/if}
 </div>

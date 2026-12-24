@@ -4,7 +4,6 @@
   import XIcon from '@lucide/svelte/icons/x';
 
   import { PickerPopover, type PickerPopoverProps } from '@/lib/components/issue-pickers';
-  import { Calendar } from '@/lib/components/ui/calendar';
   import { fromDateString, toDateString } from '@/lib/dates';
 
   let {
@@ -24,17 +23,19 @@
   {#snippet content(close: () => void)}
     {@const selected = value ? fromDateString(value) : undefined}
     <div class="flex flex-col">
-      <Calendar
-        mode="single"
-        {selected}
-        defaultMonth={selected}
-        autoFocus
-        onSelect={(date: Date | undefined) => {
-          if (!date) return;
-          close();
-          onChange(toDateString(date));
-        }}
-      />
+      {#await import('@/lib/components/ui/calendar') then { Calendar }}
+        <Calendar
+          mode="single"
+          {selected}
+          defaultMonth={selected}
+          autoFocus
+          onSelect={(date: Date | undefined) => {
+            if (!date) return;
+            close();
+            onChange(toDateString(date));
+          }}
+        />
+      {/await}
       {#if value}
         <button
           type="button"

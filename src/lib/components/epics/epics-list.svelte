@@ -17,12 +17,11 @@
   import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
+  import { once } from '@/lib/svelte/once.svelte';
   import { registerPaletteCommands } from '@/lib/svelte/palette-commands.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
   import type { EpicLabelRow, EpicRow, EpicStatus } from '@/lib/epic-model';
-  import CreateEpicDialog from './create-epic-dialog.svelte';
   import EpicLabelFilter from './epic-label-filter.svelte';
-  import EpicLabelsDialog from './epic-labels-dialog.svelte';
   import EpicListRow from './epic-list-row.svelte';
   import { Optimistic } from './optimistic.svelte';
 
@@ -84,7 +83,9 @@
     (searchParams.get('label') ?? '').split(',').filter((id) => labels.some((l) => l.id === id)),
   );
   let creating = $state(false);
+  const createOpened = once(() => creating);
   let managing = $state(false);
+  const labelsOpened = once(() => managing);
   const optimistic = new Optimistic(
     () => serverEpics,
     (list: EpicRow[], patch: { id: string; labelIds: string[] }) =>
@@ -244,14 +245,20 @@
     </div>
   {/if}
 
-  {#if canWrite}
-    <CreateEpicDialog bind:open={creating} onOpenChange={(next) => (creating = next)} />
-    <EpicLabelsDialog
-      bind:open={managing}
-      onOpenChange={(next) => (managing = next)}
-      projectId={project.id}
-      {labels}
-      usage={countByLabel(epics)}
-    />
+  {#if canWrite && createOpened.current}
+    {#await import('./create-epic-dialog.svelte') then { default: CreateEpicDialog }}
+      <CreateEpicDialog bind:open={creating} onOpenChange={(next) => (creating = next)} />
+    {/await}
+  {/if}
+  {#if canWrite && labelsOpened.current}
+    {#await import('./epic-labels-dialog.svelte') then { default: EpicLabelsDialog }}
+      <EpicLabelsDialog
+        bind:open={managing}
+        onOpenChange={(next) => (managing = next)}
+        projectId={project.id}
+        {labels}
+        usage={countByLabel(epics)}
+      />
+    {/await}
   {/if}
 </div>
