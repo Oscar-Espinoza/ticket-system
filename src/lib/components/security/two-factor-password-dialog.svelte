@@ -4,16 +4,8 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import PasswordField from './two-factor-password-field.svelte';
 
   let {
@@ -37,8 +29,7 @@
   let error = $state<string>();
   let pending = $state(false);
 
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
+  async function submit() {
     if (!password) {
       error = m.settings_sec_enter_password();
       return;
@@ -50,27 +41,22 @@
   }
 </script>
 
-<Dialog open onOpenChange={(open) => !open && onClose()}>
-  <DialogContent>
-    <form onsubmit={submit} novalidate class="flex flex-col gap-5">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-      <PasswordField
-        value={password}
-        {error}
-        onChange={(v) => {
-          password = v;
-          error = undefined;
-        }}
-      />
-      <DialogFooter>
-        <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" variant={destructive ? 'destructive' : 'default'} {pending}>
-          {confirmLabel}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+<FormDialog
+  {onClose}
+  {title}
+  {description}
+  submit={confirmLabel}
+  onSubmit={submit}
+  {pending}
+  {destructive}
+  settings
+>
+  <PasswordField
+    value={password}
+    {error}
+    onChange={(v) => {
+      password = v;
+      error = undefined;
+    }}
+  />
+</FormDialog>

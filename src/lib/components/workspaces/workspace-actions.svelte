@@ -17,14 +17,6 @@
   import { deleteWorkspace, leaveWorkspace, renameWorkspace } from '@/lib/actions/workspaces';
   import { Button } from '@/lib/components/ui/button';
   import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
-  import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -34,6 +26,7 @@
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   type DialogKind = 'rename' | 'leave' | 'delete' | null;
 
@@ -44,6 +37,22 @@
   let error = $state<string | null>(null);
   const request = new ActionRunner();
   const isAdmin = $derived(workspaceRoleAllows(role, 'admin'));
+
+  const text = $derived(
+    dialog === 'rename'
+      ? { title: m.projects_ws_rename_title(), description: m.projects_ws_rename_desc(), submit: m.common_save() }
+      : dialog === 'delete'
+        ? {
+            title: m.projects_ws_delete_title({ name: workspace.name }),
+            description: m.projects_ws_delete_desc(),
+            submit: m.projects_ws_delete(),
+          }
+        : {
+            title: m.projects_ws_leave_title({ name: workspace.name }),
+            description: m.projects_ws_leave_desc(),
+            submit: m.projects_ws_leave(),
+          },
+  );
 
   function open(kind: DialogKind) {
     value = kind === 'rename' ? workspace.name : '';
@@ -100,72 +109,37 @@
   </DropdownMenuContent>
 </DropdownMenu>
 
-<Dialog
-  bind:open={() => dialog !== null, (next) => {
-    if (!next) dialog = null;
-  }}
+<FormDialog
+  open={dialog !== null}
+  onClose={() => (dialog = null)}
+  title={text.title}
+  description={text.description}
+  submit={text.submit}
+  onSubmit={run}
+  pending={request.pending}
+  disabled={(dialog === 'delete' && value.trim() !== workspace.name) || (dialog === 'rename' && !value.trim())}
+  destructive={dialog !== 'rename'}
+  {error}
 >
-  <DialogContent class="sm:max-w-md">
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void run();
-      }}
-      class="flex flex-col gap-4"
-    >
-      <DialogHeader>
-        <DialogTitle>
-          {dialog === 'rename'
-            ? m.projects_ws_rename_title()
-            : dialog === 'delete'
-              ? m.projects_ws_delete_title({ name: workspace.name })
-              : m.projects_ws_leave_title({ name: workspace.name })}
-        </DialogTitle>
-        <DialogDescription>
-          {dialog === 'rename'
-            ? m.projects_ws_rename_desc()
-            : dialog === 'delete'
-              ? m.projects_ws_delete_desc()
-              : m.projects_ws_leave_desc()}
-        </DialogDescription>
-      </DialogHeader>
-
-      {#if dialog !== 'leave'}
-        <div class="flex flex-col gap-1.5">
-          <Label for="workspace-dialog-input">
-            {#if dialog === 'delete'}
-              {#each m.projects_ws_type_to_confirm({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong>{workspace.name}</strong>{/if}{part}{/each}
-            {:else}
-              {m.common_name()}
-            {/if}
-          </Label>
-          <Input
-            id="workspace-dialog-input"
-            autofocus
-            bind:value={() => value, (v) => {
-              value = v;
-              error = null;
-            }}
-            maxlength={60}
-            aria-invalid={error ? true : undefined}
-          />
-        </div>
-      {/if}
-      {#if error}
-        <p role="alert" class="text-sm text-destructive">{error}</p>
-      {/if}
-
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={() => (dialog = null)}>{m.common_cancel()}</Button>
-        <Button
-          type="submit"
-          variant={dialog === 'rename' ? 'default' : 'destructive'}
-          pending={request.pending}
-          disabled={(dialog === 'delete' && value.trim() !== workspace.name) || (dialog === 'rename' && !value.trim())}
-        >
-          {dialog === 'rename' ? m.common_save() : dialog === 'delete' ? m.projects_ws_delete() : m.projects_ws_leave()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+  {#if dialog !== 'leave'}
+    <div class="flex flex-col gap-1.5">
+      <Label for="workspace-dialog-input">
+        {#if dialog === 'delete'}
+          {#each m.projects_ws_type_to_confirm({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong>{workspace.name}</strong>{/if}{part}{/each}
+        {:else}
+          {m.common_name()}
+        {/if}
+      </Label>
+      <Input
+        id="workspace-dialog-input"
+        autofocus
+        bind:value={() => value, (v) => {
+          value = v;
+          error = null;
+        }}
+        maxlength={60}
+        aria-invalid={error ? true : undefined}
+      />
+    </div>
+  {/if}
+</FormDialog>

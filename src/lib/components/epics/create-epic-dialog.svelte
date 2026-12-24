@@ -9,14 +9,6 @@
   import { createEpic } from '@/lib/actions/epics';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { Avatar } from '@/lib/components/ui-icons';
@@ -30,6 +22,7 @@
     type EpicStatus,
   } from '@/lib/epic-model';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
   import Chip from './chip-button.svelte';
   import ColorSwatches from './color-swatches.svelte';
   import DatePicker from './date-picker.svelte';
@@ -76,8 +69,7 @@
     error = null;
   };
 
-  async function submit(event?: Event, openAfter = false) {
-    event?.preventDefault();
+  async function submit(openAfter = false) {
     if (!name.trim() || request.pending) return;
     const projectId = data.project.id;
     const result = await request.run(
@@ -92,131 +84,113 @@
   }
 </script>
 
-<Dialog
-  bind:open={
-    () => open,
-    (next) => {
-      if (!next) error = null;
-      setOpen(next);
-    }
-  }
+<FormDialog
+  {open}
+  onClose={() => {
+    error = null;
+    setOpen(false);
+  }}
+  title={m.projects_epic_new()}
+  description={m.projects_epic_new_desc({ key: data.project.ticketKey })}
+  submit={m.projects_epic_create()}
+  onSubmit={() => submit()}
+  pending={request.pending}
+  disabled={!name.trim()}
+  {error}
+  class="sm:max-w-xl"
 >
-  <DialogContent class="sm:max-w-xl">
-    <DialogHeader>
-      <DialogTitle>{m.projects_epic_new()}</DialogTitle>
-      <DialogDescription>
-        {m.projects_epic_new_desc({ key: data.project.ticketKey })}
-      </DialogDescription>
-    </DialogHeader>
-    <!-- ⌘Enter submits -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <form
-      onsubmit={(event) => void submit(event)}
-      onkeydown={(event) => {
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void submit(event);
-      }}
-      class="flex flex-col gap-4"
+  <div class="flex flex-col gap-1.5">
+    <Label for={`${uid}-name`}>{m.common_name()}</Label>
+    <!-- svelte-ignore a11y_autofocus -->
+    <Input
+      id={`${uid}-name`}
+      bind:value={name}
+      placeholder={m.projects_epic_name_placeholder()}
+      maxlength={EPIC_NAME_MAX}
+      autofocus
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? 'form-dialog-error' : undefined}
+    />
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <span class="text-sm font-medium">{m.common_description()}</span>
+    <RichTextEditor
+      aria-label={m.common_description()}
+      value={description}
+      onChange={(next) => (description = next)}
+      placeholder={m.projects_epic_description_placeholder()}
+      maxLength={EPIC_DESCRIPTION_MAX}
+    />
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <span class="text-sm font-medium">{m.projects_color()}</span>
+    <ColorSwatches value={color} onChange={(next) => (color = next)} />
+  </div>
+
+  <div role="group" aria-label={m.projects_properties()} class="flex flex-wrap gap-1.5">
+    <EpicStatusPicker value={status} onChange={(next) => (status = next)}>
+      {#snippet children({ props })}
+        <Chip {...props} aria-label={m.projects_epic_status_chip({ status: EPIC_STATUS_LABEL[status] })}>
+          <EpicStatusIcon {status} />
+          <span class="text-foreground">{EPIC_STATUS_LABEL[status]}</span>
+        </Chip>
+      {/snippet}
+    </EpicStatusPicker>
+    <MemberPicker
+      value={leadId}
+      members={data.members}
+      viewerId={data.viewer.id}
+      onChange={(next) => (leadId = next)}
     >
-      <div class="flex flex-col gap-1.5">
-        <Label for={`${uid}-name`}>{m.common_name()}</Label>
-        <!-- svelte-ignore a11y_autofocus -->
-        <Input
-          id={`${uid}-name`}
-          bind:value={name}
-          placeholder={m.projects_epic_name_placeholder()}
-          maxlength={EPIC_NAME_MAX}
-          autofocus
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${uid}-error` : undefined}
-        />
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <span class="text-sm font-medium">{m.common_description()}</span>
-        <RichTextEditor
-          aria-label={m.common_description()}
-          value={description}
-          onChange={(next) => (description = next)}
-          placeholder={m.projects_epic_description_placeholder()}
-          maxLength={EPIC_DESCRIPTION_MAX}
-        />
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <span class="text-sm font-medium">{m.projects_color()}</span>
-        <ColorSwatches value={color} onChange={(next) => (color = next)} />
-      </div>
-
-      <div role="group" aria-label={m.projects_properties()} class="flex flex-wrap gap-1.5">
-        <EpicStatusPicker value={status} onChange={(next) => (status = next)}>
-          {#snippet children({ props })}
-            <Chip {...props} aria-label={m.projects_epic_status_chip({ status: EPIC_STATUS_LABEL[status] })}>
-              <EpicStatusIcon {status} />
-              <span class="text-foreground">{EPIC_STATUS_LABEL[status]}</span>
-            </Chip>
-          {/snippet}
-        </EpicStatusPicker>
-        <MemberPicker
-          value={leadId}
-          members={data.members}
-          viewerId={data.viewer.id}
-          onChange={(next) => (leadId = next)}
-        >
-          {#snippet children({ props })}
-            <Chip {...props} aria-label={m.projects_epic_lead_chip({ name: lead?.name ?? m.projects_epic_lead_none() })}>
-              {#if lead}
-                <Avatar name={lead.name} src={lead.image} size={20} class="-my-1 size-4" />
-                <span class="truncate text-foreground">{lead.name}</span>
-              {:else}
-                <UserRoundIcon />
-                {m.projects_epic_lead()}
-              {/if}
-            </Chip>
-          {/snippet}
-        </MemberPicker>
-        <DatePicker value={startDate} onChange={(next) => (startDate = next)} clearLabel={m.projects_epic_clear_start()}>
-          {#snippet children({ props })}
-            <Chip {...props} aria-label={m.projects_epic_start_date()}>
-              <CalendarRangeIcon />
-              {#if startDate}
-                <span class="text-foreground">{m.projects_epic_start_on({ date: formatDueDate(startDate) })}</span>
-              {:else}
-                {m.projects_epic_start_date()}
-              {/if}
-            </Chip>
-          {/snippet}
-        </DatePicker>
-        <DatePicker
-          value={targetDate}
-          onChange={(next) => (targetDate = next)}
-          clearLabel={m.projects_epic_clear_target()}
-        >
-          {#snippet children({ props })}
-            <Chip {...props} aria-label={m.projects_epic_target_date()}>
-              <CalendarDaysIcon />
-              {#if targetDate}
-                <span class="text-foreground">{m.projects_epic_target_on({ date: formatDueDate(targetDate) })}</span>
-              {:else}
-                {m.projects_epic_target_date()}
-              {/if}
-            </Chip>
-          {/snippet}
-        </DatePicker>
-      </div>
-
-      {#if error}
-        <p id={`${uid}-error`} role="alert" class="text-sm text-destructive">{error}</p>
-      {/if}
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!name.trim() || request.pending}
-          onclick={() => void submit(undefined, true)}
-        >
-          {m.projects_create_and_open()}
-        </Button>
-        <Button type="submit" disabled={!name.trim() || request.pending}>{m.projects_epic_create()}</Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+      {#snippet children({ props })}
+        <Chip {...props} aria-label={m.projects_epic_lead_chip({ name: lead?.name ?? m.projects_epic_lead_none() })}>
+          {#if lead}
+            <Avatar name={lead.name} src={lead.image} size={20} class="-my-1 size-4" />
+            <span class="truncate text-foreground">{lead.name}</span>
+          {:else}
+            <UserRoundIcon />
+            {m.projects_epic_lead()}
+          {/if}
+        </Chip>
+      {/snippet}
+    </MemberPicker>
+    <DatePicker value={startDate} onChange={(next) => (startDate = next)} clearLabel={m.projects_epic_clear_start()}>
+      {#snippet children({ props })}
+        <Chip {...props} aria-label={m.projects_epic_start_date()}>
+          <CalendarRangeIcon />
+          {#if startDate}
+            <span class="text-foreground">{m.projects_epic_start_on({ date: formatDueDate(startDate) })}</span>
+          {:else}
+            {m.projects_epic_start_date()}
+          {/if}
+        </Chip>
+      {/snippet}
+    </DatePicker>
+    <DatePicker
+      value={targetDate}
+      onChange={(next) => (targetDate = next)}
+      clearLabel={m.projects_epic_clear_target()}
+    >
+      {#snippet children({ props })}
+        <Chip {...props} aria-label={m.projects_epic_target_date()}>
+          <CalendarDaysIcon />
+          {#if targetDate}
+            <span class="text-foreground">{m.projects_epic_target_on({ date: formatDueDate(targetDate) })}</span>
+          {:else}
+            {m.projects_epic_target_date()}
+          {/if}
+        </Chip>
+      {/snippet}
+    </DatePicker>
+  </div>
+  {#snippet extraAction()}
+    <Button
+      type="button"
+      variant="outline"
+      disabled={!name.trim() || request.pending}
+      onclick={() => void submit(true)}
+    >
+      {m.projects_create_and_open()}
+    </Button>
+  {/snippet}
+</FormDialog>

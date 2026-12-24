@@ -10,18 +10,10 @@
 
   import { slugify } from '@/lib/workspace-slug';
   import { createWorkspace } from '@/lib/actions/workspaces';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
     open = $bindable(false),
@@ -51,8 +43,7 @@
     onOpenChange?.(next);
   }
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
+  async function submit() {
     const result = await request.run(
       () => createWorkspace({ name, slug: effectiveSlug }),
       (failure) => {
@@ -68,63 +59,56 @@
   }
 </script>
 
-<Dialog
-  bind:open={() => open, (next) => {
-    setOpen(next);
-    if (!next) reset();
+<FormDialog
+  {open}
+  onClose={() => {
+    setOpen(false);
+    reset();
   }}
+  title={m.projects_ws_create()}
+  description={m.projects_ws_create_desc()}
+  submit={m.projects_ws_create()}
+  onSubmit={submit}
+  pending={request.pending}
+  disabled={!name.trim()}
+  error={errors.server}
 >
-  <DialogContent class="sm:max-w-md">
-    <DialogHeader>
-      <DialogTitle>{m.projects_ws_create()}</DialogTitle>
-      <DialogDescription>{m.projects_ws_create_desc()}</DialogDescription>
-    </DialogHeader>
-    <form onsubmit={submit} class="flex flex-col gap-4">
-      <div class="flex flex-col gap-1.5">
-        <Label for="{uid}-name">{m.common_name()}</Label>
-        <Input
-          id="{uid}-name"
-          autofocus
-          bind:value={() => name, (v) => {
-            name = v;
-            errors = {};
-          }}
-          maxlength={60}
-          placeholder={m.projects_ws_name_placeholder()}
-          aria-invalid={errors.name ? true : undefined}
-        />
-        {#if errors.name}<p class="text-sm text-destructive">{errors.name}</p>{/if}
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for="{uid}-slug">{m.projects_ws_url()}</Label>
-        <div class="flex items-center gap-1 text-sm text-muted-foreground">
-          <span class="shrink-0">{m.projects_ws_url_prefix()}</span>
-          <Input
-            id="{uid}-slug"
-            value={effectiveSlug}
-            oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
-              slugEdited = true;
-              slug = event.currentTarget.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
-              errors = {};
-              // Controlled: write the result back even when the
-              // state did not change (a rejected keystroke leaves slug as is).
-              event.currentTarget.value = slug;
-            }}
-            maxlength={40}
-            placeholder={m.projects_ws_slug_placeholder()}
-            aria-invalid={errors.slug ? true : undefined}
-            class="font-mono"
-          />
-        </div>
-        {#if errors.slug}<p class="text-sm text-destructive">{errors.slug}</p>{/if}
-      </div>
-      {#if errors.server}<p class="text-sm text-destructive">{errors.server}</p>{/if}
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" pending={request.pending} disabled={!name.trim()}>
-          {m.projects_ws_create()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+  <div class="flex flex-col gap-1.5">
+    <Label for="{uid}-name">{m.common_name()}</Label>
+    <Input
+      id="{uid}-name"
+      autofocus
+      bind:value={() => name, (v) => {
+        name = v;
+        errors = {};
+      }}
+      maxlength={60}
+      placeholder={m.projects_ws_name_placeholder()}
+      aria-invalid={errors.name ? true : undefined}
+    />
+    {#if errors.name}<p class="text-sm text-destructive">{errors.name}</p>{/if}
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <Label for="{uid}-slug">{m.projects_ws_url()}</Label>
+    <div class="flex items-center gap-1 text-sm text-muted-foreground">
+      <span class="shrink-0">{m.projects_ws_url_prefix()}</span>
+      <Input
+        id="{uid}-slug"
+        value={effectiveSlug}
+        oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
+          slugEdited = true;
+          slug = event.currentTarget.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
+          errors = {};
+          // Controlled: write the result back even when the
+          // state did not change (a rejected keystroke leaves slug as is).
+          event.currentTarget.value = slug;
+        }}
+        maxlength={40}
+        placeholder={m.projects_ws_slug_placeholder()}
+        aria-invalid={errors.slug ? true : undefined}
+        class="font-mono"
+      />
+    </div>
+    {#if errors.slug}<p class="text-sm text-destructive">{errors.slug}</p>{/if}
+  </div>
+</FormDialog>

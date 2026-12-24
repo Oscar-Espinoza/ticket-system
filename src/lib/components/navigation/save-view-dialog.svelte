@@ -8,20 +8,12 @@
 
   import { createView } from '@/lib/actions/views';
   import { m } from '@/lib/i18n';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
     open,
@@ -74,58 +66,44 @@
   }
 </script>
 
-<Dialog {open} {onOpenChange}>
-  <DialogContent class="sm:max-w-md">
-    <DialogHeader>
-      <DialogTitle>{m.editor_view_save_title()}</DialogTitle>
-      <DialogDescription>{m.editor_view_save_desc()}</DialogDescription>
-    </DialogHeader>
-    <form
-      class="flex flex-col gap-4"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void submit();
+<FormDialog
+  {open}
+  onClose={() => onOpenChange(false)}
+  title={m.editor_view_save_title()}
+  description={m.editor_view_save_desc()}
+  submit={m.editor_view_save_title()}
+  onSubmit={submit}
+  pending={request.pending}
+  {error}
+>
+  <div class="flex flex-col gap-1.5">
+    <Label for={`${uid}-name`}>{m.common_name()}</Label>
+    <!-- svelte-ignore a11y_autofocus -->
+    <Input
+      id={`${uid}-name`}
+      bind:value={() => name, (v) => {
+        name = v ?? '';
+        error = null;
       }}
-    >
-      <div class="flex flex-col gap-1.5">
-        <Label for={`${uid}-name`}>{m.common_name()}</Label>
-        <!-- svelte-ignore a11y_autofocus -->
-        <Input
-          id={`${uid}-name`}
-          bind:value={() => name, (v) => {
-            name = v ?? '';
-            error = null;
-          }}
-          maxlength={80}
-          autofocus
-          placeholder={m.editor_view_name_placeholder()}
-          aria-invalid={error ? true : undefined}
-        />
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for={`${uid}-description`}>
-          {m.common_description()} <span class="font-normal text-muted-foreground">({m.common_optional().toLowerCase()})</span>
-        </Label>
-        <Textarea id={`${uid}-description`} bind:value={description} maxlength={500} rows={2} />
-      </div>
-      {#if canShare}
-        <div class="flex items-center justify-between gap-4">
-          <Label for={`${uid}-shared`} class="flex flex-col items-start gap-0.5">
-            {m.editor_view_share()}
-            <span class="text-xs font-normal text-muted-foreground">{m.editor_view_share_body()}</span>
-          </Label>
-          <Switch id={`${uid}-shared`} bind:checked={shared} />
-        </div>
-      {/if}
-      {#if error}
-        <p class="text-sm text-destructive">{error}</p>
-      {/if}
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={() => onOpenChange(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" pending={request.pending}>
-          {m.editor_view_save_title()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+      maxlength={80}
+      autofocus
+      placeholder={m.editor_view_name_placeholder()}
+      aria-invalid={error ? true : undefined}
+    />
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <Label for={`${uid}-description`}>
+      {m.common_description()} <span class="font-normal text-muted-foreground">({m.common_optional().toLowerCase()})</span>
+    </Label>
+    <Textarea id={`${uid}-description`} bind:value={description} maxlength={500} rows={2} />
+  </div>
+  {#if canShare}
+    <div class="flex items-center justify-between gap-4">
+      <Label for={`${uid}-shared`} class="flex flex-col items-start gap-0.5">
+        {m.editor_view_share()}
+        <span class="text-xs font-normal text-muted-foreground">{m.editor_view_share_body()}</span>
+      </Label>
+      <Switch id={`${uid}-shared`} bind:checked={shared} />
+    </div>
+  {/if}
+</FormDialog>

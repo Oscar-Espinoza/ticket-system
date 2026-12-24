@@ -6,18 +6,10 @@
 
   import { createWorkspaceProject } from '@/lib/actions/workspaces';
   import TemplateSelect, { useProjectTemplates } from '@/lib/components/project-templates/template-select.svelte';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
     open,
@@ -44,8 +36,7 @@
     onClose();
   }
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
+  async function submit() {
     const result = await request.run(
       () => createWorkspaceProject({
         workspaceId,
@@ -65,70 +56,61 @@
   }
 </script>
 
-<Dialog
-  bind:open={() => open, (next) => {
-    if (!next) close();
-  }}
+<FormDialog
+  {open}
+  onClose={close}
+  title={m.projects_ws_new_project()}
+  description={m.projects_ws_new_project_desc()}
+  submit={m.projects_create_project_title()}
+  onSubmit={submit}
+  pending={request.pending}
+  disabled={!name.trim() || ticketKey.length < 2}
+  error={errors.server}
 >
-  <DialogContent class="sm:max-w-md">
-    <form onsubmit={submit} class="flex flex-col gap-4">
-      <DialogHeader>
-        <DialogTitle>{m.projects_ws_new_project()}</DialogTitle>
-        <DialogDescription>{m.projects_ws_new_project_desc()}</DialogDescription>
-      </DialogHeader>
-      <div class="flex flex-col gap-1.5">
-        <Label for="ws-project-name">{m.projects_create_project_name()}</Label>
-        <Input
-          id="ws-project-name"
-          autofocus
-          bind:value={() => name, (v) => {
-            name = v;
-            errors = {};
-          }}
-          maxlength={100}
-          placeholder={m.projects_ws_project_name_placeholder()}
-          aria-invalid={errors.name ? true : undefined}
-        />
-        {#if errors.name}<p class="text-sm text-destructive">{errors.name}</p>{/if}
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for="ws-project-key">{m.projects_create_project_key()}</Label>
-        <Input
-          id="ws-project-key"
-          value={ticketKey}
-          oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
-            ticketKey = event.currentTarget.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
-            errors = {};
-            // Controlled: write the result back even when the
-            // state did not change (a rejected keystroke leaves ticketKey as is).
-            event.currentTarget.value = ticketKey;
-          }}
-          placeholder={'MOB'}
-          aria-invalid={errors.ticketKey ? true : undefined}
-          aria-describedby="ws-project-key-hint"
-          class="font-mono"
-        />
-        <p id="ws-project-key-hint" class="text-sm text-muted-foreground">
-          {m.projects_create_project_key_hint()}
-        </p>
-        {#if errors.ticketKey}<p class="text-sm text-destructive">{errors.ticketKey}</p>{/if}
-      </div>
-      <div class="flex flex-col gap-1.5">
-        <Label for="ws-project-template">{m.projects_template()}</Label>
-        <TemplateSelect
-          id="ws-project-template"
-          templates={templates.current}
-          value={templateId}
-          onChange={(id) => (templateId = id)}
-        />
-      </div>
-      {#if errors.server}<p class="text-sm text-destructive">{errors.server}</p>{/if}
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={close}>{m.common_cancel()}</Button>
-        <Button type="submit" pending={request.pending} disabled={!name.trim() || ticketKey.length < 2}>
-          {m.projects_create_project_title()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+  <div class="flex flex-col gap-1.5">
+    <Label for="ws-project-name">{m.projects_create_project_name()}</Label>
+    <Input
+      id="ws-project-name"
+      autofocus
+      bind:value={() => name, (v) => {
+        name = v;
+        errors = {};
+      }}
+      maxlength={100}
+      placeholder={m.projects_ws_project_name_placeholder()}
+      aria-invalid={errors.name ? true : undefined}
+    />
+    {#if errors.name}<p class="text-sm text-destructive">{errors.name}</p>{/if}
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <Label for="ws-project-key">{m.projects_create_project_key()}</Label>
+    <Input
+      id="ws-project-key"
+      value={ticketKey}
+      oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
+        ticketKey = event.currentTarget.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
+        errors = {};
+        // Controlled: write the result back even when the
+        // state did not change (a rejected keystroke leaves ticketKey as is).
+        event.currentTarget.value = ticketKey;
+      }}
+      placeholder={'MOB'}
+      aria-invalid={errors.ticketKey ? true : undefined}
+      aria-describedby="ws-project-key-hint"
+      class="font-mono"
+    />
+    <p id="ws-project-key-hint" class="text-sm text-muted-foreground">
+      {m.projects_create_project_key_hint()}
+    </p>
+    {#if errors.ticketKey}<p class="text-sm text-destructive">{errors.ticketKey}</p>{/if}
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <Label for="ws-project-template">{m.projects_template()}</Label>
+    <TemplateSelect
+      id="ws-project-template"
+      templates={templates.current}
+      value={templateId}
+      onChange={(id) => (templateId = id)}
+    />
+  </div>
+</FormDialog>

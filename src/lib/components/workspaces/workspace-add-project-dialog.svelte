@@ -7,17 +7,9 @@
 
   import type { EligibleProject } from '@/lib/workspace-types';
   import { addProjectToWorkspace } from '@/lib/actions/workspaces';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
     open,
@@ -43,8 +35,7 @@
     onClose();
   }
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
+  async function submit() {
     if (!projectId) return;
     const done = await request.run(
       () => addProjectToWorkspace({ workspaceId, projectId }),
@@ -56,59 +47,46 @@
   }
 </script>
 
-<Dialog
-  bind:open={() => open, (next) => {
-    if (!next) close();
-  }}
+<FormDialog
+  {open}
+  onClose={close}
+  title={m.projects_ws_add_project()}
+  description={m.projects_ws_add_project_desc()}
+  submit={m.projects_ws_add_project()}
+  onSubmit={submit}
+  pending={request.pending}
+  disabled={!projectId}
+  {error}
 >
-  <DialogContent class="sm:max-w-md">
-    <form onsubmit={submit} class="flex flex-col gap-4">
-      <DialogHeader>
-        <DialogTitle>{m.projects_ws_add_project()}</DialogTitle>
-        <DialogDescription>
-          {m.projects_ws_add_project_desc()}
-        </DialogDescription>
-      </DialogHeader>
-      {#if eligible.length === 0}
-        <p class="text-sm text-muted-foreground">{m.projects_ws_no_eligible()}</p>
-      {:else}
-        <Select {items} bind:value={projectId}>
-          <SelectTrigger class="w-full" aria-label={m.common_project()}>
-            <SelectValue placeholder={m.projects_choose_project()}>
-              {#snippet children()}
-                {#if selected}
-                  <span class="font-mono text-xs text-muted-foreground">{selected.ticketKey}</span>
-                  {selected.name}
-                {:else}
-                  {m.projects_choose_project()}
-                {/if}
-              {/snippet}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {#each eligible as project (project.id)}
-              <SelectItem value={project.id} label={project.name}>
-                <span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>
-                {project.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
-      {/if}
-      {#if selected?.currentWorkspace}
-        <p class="text-sm text-muted-foreground">
-          {#each m.projects_ws_will_leave({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong class="text-foreground">{selected.currentWorkspace}</strong>{/if}{part}{/each}
-        </p>
-      {/if}
-      {#if error}
-        <p role="alert" class="text-sm text-destructive">{error}</p>
-      {/if}
-      <DialogFooter>
-        <Button type="button" variant="outline" onclick={close}>{m.common_cancel()}</Button>
-        <Button type="submit" pending={request.pending} disabled={!projectId}>
-          {m.projects_ws_add_project()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+  {#if eligible.length === 0}
+    <p class="text-sm text-muted-foreground">{m.projects_ws_no_eligible()}</p>
+  {:else}
+    <Select {items} bind:value={projectId}>
+      <SelectTrigger class="w-full" aria-label={m.common_project()}>
+        <SelectValue placeholder={m.projects_choose_project()}>
+          {#snippet children()}
+            {#if selected}
+              <span class="font-mono text-xs text-muted-foreground">{selected.ticketKey}</span>
+              {selected.name}
+            {:else}
+              {m.projects_choose_project()}
+            {/if}
+          {/snippet}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {#each eligible as project (project.id)}
+          <SelectItem value={project.id} label={project.name}>
+            <span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>
+            {project.name}
+          </SelectItem>
+        {/each}
+      </SelectContent>
+    </Select>
+  {/if}
+  {#if selected?.currentWorkspace}
+    <p class="text-sm text-muted-foreground">
+      {#each m.projects_ws_will_leave({ name: NAME_MARK }).split(NAME_MARK) as part, i (i)}{#if i > 0}<strong class="text-foreground">{selected.currentWorkspace}</strong>{/if}{part}{/each}
+    </p>
+  {/if}
+</FormDialog>

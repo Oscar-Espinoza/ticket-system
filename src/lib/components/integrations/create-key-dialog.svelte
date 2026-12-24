@@ -5,17 +5,9 @@
 
   import { createApiKey, type ApiKeyView } from '@/lib/actions/api-keys';
   import Field from '@/lib/components/settings/field.svelte';
-  import { Button } from '@/lib/components/ui/button';
-  import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-  } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import FormDialog from '@/lib/components/form-dialog.svelte';
 
   let {
     onClose,
@@ -29,8 +21,7 @@
   let error = $state<string>();
   const request = new ActionRunner();
 
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
+  async function submit() {
     const result = await request.run(
       () => createApiKey({ name }),
       (failure) => {
@@ -42,38 +33,29 @@
   }
 </script>
 
-<Dialog
-  bind:open={() => true, (open) => {
-    if (!open) onClose();
-  }}
+<FormDialog
+  {onClose}
+  title={m.settings_int_create_key_title()}
+  description={m.settings_int_create_key_desc()}
+  submit={m.settings_int_create_key()}
+  onSubmit={submit}
+  pending={request.pending}
+  disabled={!name.trim()}
+  settings
 >
-  <DialogContent>
-    <form onsubmit={submit} novalidate class="flex flex-col gap-5">
-      <DialogHeader>
-        <DialogTitle>{m.settings_int_create_key_title()}</DialogTitle>
-        <DialogDescription>{m.settings_int_create_key_desc()}</DialogDescription>
-      </DialogHeader>
-      <Field id="api-key-name" label={m.common_name()} hint={m.settings_int_key_name_hint()} {error}>
-        <Input
-          id="api-key-name"
-          bind:value={() => name, (v) => {
-            name = v;
-            error = undefined;
-          }}
-          maxlength={60}
-          autofocus
-          autocomplete="off"
-          aria-invalid={!!error}
-          aria-describedby={error ? 'api-key-name-error' : undefined}
-        />
-      </Field>
-      {#if !name.trim()}<p class="text-xs text-muted-foreground">{m.common_required_name()}</p>{/if}
-      <DialogFooter>
-        <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" pending={request.pending} disabled={!name.trim()}>
-          {m.settings_int_create_key()}
-        </Button>
-      </DialogFooter>
-    </form>
-  </DialogContent>
-</Dialog>
+  <Field id="api-key-name" label={m.common_name()} hint={m.settings_int_key_name_hint()} {error}>
+    <Input
+      id="api-key-name"
+      bind:value={() => name, (v) => {
+        name = v;
+        error = undefined;
+      }}
+      maxlength={60}
+      autofocus
+      autocomplete="off"
+      aria-invalid={!!error}
+      aria-describedby={error ? 'api-key-name-error' : undefined}
+    />
+  </Field>
+  {#if !name.trim()}<p class="text-xs text-muted-foreground">{m.common_required_name()}</p>{/if}
+</FormDialog>
