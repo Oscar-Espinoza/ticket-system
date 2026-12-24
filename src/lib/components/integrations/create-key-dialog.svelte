@@ -1,7 +1,6 @@
 <!-- Name a new API key. Mounted while open. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { createApiKey, type ApiKeyView } from '@/lib/actions/api-keys';
@@ -16,6 +15,7 @@
     DialogTitle,
   } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     onClose,
@@ -27,22 +27,18 @@
 
   let name = $state('');
   let error = $state<string>();
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    try {
-      const result = await createApiKey({ name });
-      if (!result) throw new Error();
-      if (result.ok) onCreated(result.apiKey, result.key);
-      else if (result.field) error = result.error;
-      else toast.error(result.error);
-    } catch {
-      error = m.common_error_generic();
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(
+      () => createApiKey({ name }),
+      (failure) => {
+        if (failure.field) error = failure.error;
+        else toast.error(failure.error);
+      },
+    );
+    if (result) onCreated(result.apiKey, result.key);
   }
 </script>
 
@@ -74,8 +70,7 @@
       {#if !name.trim()}<p class="text-xs text-muted-foreground">{m.common_required_name()}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={pending || !name.trim()}>
-          {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!name.trim()}>
           {m.settings_int_create_key()}
         </Button>
       </DialogFooter>

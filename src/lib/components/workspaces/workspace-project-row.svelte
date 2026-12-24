@@ -19,6 +19,7 @@
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
   import { LabelChip } from '@/lib/components/ui-icons';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { WorkspaceTeamRow } from './workspace-project-types';
 
   let {
@@ -33,36 +34,20 @@
     canRemove: boolean;
   } = $props();
 
-  let isPending = $state(false);
-  let joining = $state(false);
+  const request = new ActionRunner();
+  const joining = new ActionRunner();
   const isMember = $derived(project.viewerRole !== null);
 
   async function join() {
-    joining = true;
-    try {
-      const result = await joinWorkspaceProject({ workspaceId, projectId: project.id });
-      if (!result) return;
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success(m.projects_ws_joined({ name: project.name }));
-      void goto(`/dashboard/projects/${project.id}`);
-    } finally {
-      joining = false;
-    }
+    const done = await joining.run(() => joinWorkspaceProject({ workspaceId, projectId: project.id }));
+    if (!done) return;
+    toast.success(m.projects_ws_joined({ name: project.name }));
+    void goto(`/dashboard/projects/${project.id}`);
   }
 
   async function remove() {
-    isPending = true;
-    try {
-      const result = await removeProjectFromWorkspace({ workspaceId, projectId: project.id });
-      if (!result) return;
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_ws_project_left({ name: project.name }));
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(() => removeProjectFromWorkspace({ workspaceId, projectId: project.id }));
+    if (done) toast.success(m.projects_ws_project_left({ name: project.name }));
   }
 </script>
 
@@ -103,19 +88,19 @@
       variant="outline"
       size="sm"
       class="h-7 w-16 shrink-0"
-      disabled={joining}
+      disabled={joining.pending}
       onclick={join}
       aria-label={m.projects_ws_join_aria({ name: project.name })}
     >
-      {#if joining}<LoaderCircleIcon class="animate-spin" />{:else}{m.projects_ws_join_short()}{/if}
+      {#if joining.pending}<LoaderCircleIcon class="animate-spin" />{:else}{m.projects_ws_join_short()}{/if}
     </Button>
   {/if}
   {#if canRemove}
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="icon-sm" aria-label={m.projects_ws_member_actions({ name: project.name })} disabled={isPending}>
-            {#if isPending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
+          <Button {...props} variant="ghost" size="icon-sm" aria-label={m.projects_ws_member_actions({ name: project.name })} disabled={request.pending}>
+            {#if request.pending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
           </Button>
         {/snippet}
       </DropdownMenuTrigger>

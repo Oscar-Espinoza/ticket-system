@@ -1,8 +1,6 @@
 <!-- Form half of dashboard-details-dialog.svelte (mounted only while the dialog is open, so it starts fresh). -->
 <script lang="ts">
-  import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import { goto } from '$app/navigation';
-  import { toast } from 'svelte-sonner';
 
   import { createDashboard, updateDashboard } from '@/lib/actions/dashboards';
   import { m } from '@/lib/i18n';
@@ -13,6 +11,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { dashboardHref } from '@/lib/widget-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   const ALL = '__all';
 
@@ -34,7 +33,7 @@
   let description = $state(dashboard?.description ?? '');
   // svelte-ignore state_referenced_locally
   let scope = $state(defaultProjectId ?? ALL);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   const scopeItems = $derived([
     { value: ALL, label: m.editor_dash_scope_personal() },
@@ -42,20 +41,14 @@
   ]);
 
   async function submit() {
-    pending = true;
-    try {
-      const result = dashboard
-        ? await updateDashboard({ id: dashboard.id, name, description })
-        : await createDashboard({ name, description, projectId: scope === ALL ? null : scope });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      onDone();
-      if (!dashboard) await goto(dashboardHref(result.id));
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(() =>
+      dashboard
+        ? updateDashboard({ id: dashboard.id, name, description })
+        : createDashboard({ name, description, projectId: scope === ALL ? null : scope }),
+    );
+    if (!result) return;
+    onDone();
+    if (!dashboard) await goto(dashboardHref(result.id));
   }
 </script>
 
@@ -113,8 +106,7 @@
     />
   </div>
   <DialogFooter>
-    <Button type="submit" disabled={pending || !name.trim()}>
-      {#if pending}<LoaderIcon class="animate-spin" />{/if}
+    <Button type="submit" pending={request.pending} disabled={!name.trim()}>
       {dashboard ? m.common_save() : m.editor_dash_create()}
     </Button>
   </DialogFooter>

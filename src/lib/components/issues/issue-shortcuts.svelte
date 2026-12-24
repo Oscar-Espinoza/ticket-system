@@ -370,44 +370,13 @@
   {/await}
 {/if}
 
-{#if trashIssue !== null}
-  {#await import('@/lib/components/ui/alert-dialog') then {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  }}
-    <AlertDialog
-      open
-      onOpenChange={(next: boolean) => {
-        if (!next) trashId = null;
-      }}
-    >
-      <AlertDialogContent size="sm">
-        <AlertDialogHeader>
-          <AlertDialogTitle>{m.issues_trash_confirm_one({ key: trashIssue?.key ?? '' })}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {m.issues_trash_restore_one({ title: trashIssue?.title ?? '' })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onclick={() => {
-              if (trashIssue) mutations.remove(trashIssue);
-              trashId = null;
-            }}
-          >
-            {m.issues_move_to_trash()}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+{#if trashIssue}
+  {#await import('./confirm-trash-dialog.svelte') then { default: ConfirmTrashDialog }}
+    <ConfirmTrashDialog
+      issues={[trashIssue]}
+      onOpenChange={(open) => !open && (trashId = null)}
+      onConfirm={() => mutations.remove(trashIssue)}
+    />
   {/await}
 {/if}
 

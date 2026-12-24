@@ -1,6 +1,5 @@
 <!-- Rename / re-describe / (un)share a saved view. -->
 <script lang="ts">
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { updateView } from '@/lib/actions/views';
@@ -18,6 +17,7 @@
   import { Switch } from '@/lib/components/ui/switch';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { m } from '@/lib/i18n';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { ViewListItem } from './view-list.svelte';
 
   let { view, onClose }: { view: ViewListItem; onClose: () => void } = $props();
@@ -31,28 +31,23 @@
   // svelte-ignore state_referenced_locally
   let shared = $state(view.shared);
   let error = $state<string | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function save() {
-    pending = true;
-    try {
-      const result = await updateView({
+    const done = await request.run(
+      () => updateView({
         id: view.id,
         name,
         description,
         // Only send `shared` when it changed — sharing needs write access.
         ...(shared !== view.shared && { shared }),
-      });
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.editor_view_updated());
-      // The action wrapper already refreshed the page data.
-      onClose();
-    } finally {
-      pending = false;
-    }
+      }),
+      (failure) => (error = failure.error),
+    );
+    if (!done) return;
+    toast.success(m.editor_view_updated());
+    // The action wrapper already refreshed the page data.
+    onClose();
   }
 </script>
 
@@ -97,8 +92,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={pending || !name.trim()}>
-          {#if pending}<Loader2Icon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!name.trim()}>
           {m.common_save()}
         </Button>
       </DialogFooter>

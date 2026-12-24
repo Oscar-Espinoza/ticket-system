@@ -15,7 +15,6 @@
   import Access from '@/lib/components/settings/access-link.svelte';
   import { m, dateFormat } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { actionErrorText } from '@/lib/action-errors';
@@ -32,6 +31,7 @@
     UPCOMING_CYCLES,
     WEEKDAYS,
   } from '@/lib/cycle-utils';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -48,7 +48,7 @@
   // useState(initial): seeded once.
   let values = $state<PlanningSettings>(untrack(() => ({ ...initial })));
   let saved = $state<PlanningSettings>(untrack(() => ({ ...initial })));
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   const set = <K extends keyof PlanningSettings>(key: K, value: PlanningSettings[K]) => {
     values[key] = value;
@@ -62,7 +62,7 @@
         values.startWeekday !== saved.startWeekday ||
         values.cooldownWeeks !== saved.cooldownWeeks),
   );
-  const disabled = $derived(!canEdit || pending);
+  const disabled = $derived(!canEdit || request.pending);
 
   const durationItems = CYCLE_DURATIONS.map((weeks) => ({
     value: String(weeks),
@@ -85,22 +85,17 @@
     event.preventDefault();
     failure = undefined;
     forbidden = false;
-    pending = true;
-    try {
-      const snapshot = { ...values };
-      const result = await updatePlanningSettings({ projectId, ...snapshot });
-      if (!result.ok) {
-        forbidden = result.error === 'Forbidden';
-        failure = actionErrorText(result.error, m.projects_automations_admins_only());
-        return;
-      }
-      saved = snapshot;
-      toast.success(m.projects_planning_saved());
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+    const snapshot = { ...values };
+    const done = await request.run(
+      () => updatePlanningSettings({ projectId, ...snapshot }),
+      (refused) => {
+        forbidden = refused.error === 'Forbidden';
+        failure = actionErrorText(refused.error, m.projects_automations_admins_only());
+      },
+    );
+    if (!done) return;
+    saved = snapshot;
+    toast.success(m.projects_planning_saved());
   }
 </script>
 
@@ -233,8 +228,7 @@
       {:else if !dirty}
         <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
       {/if}
-      <Button type="submit" disabled={pending || !dirty}>
-        {#if pending}<LoaderCircle class="animate-spin" />{/if}
+      <Button type="submit" pending={request.pending} disabled={!dirty}>
         {m.common_save_changes()}
       </Button>
     </div>

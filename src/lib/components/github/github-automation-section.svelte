@@ -12,6 +12,7 @@
     defaultPrMergeState,
     defaultPrOpenState,
   } from '@/lib/vcs/automation-state';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import GithubStateSelect, { DEFAULT_VALUE } from './github-state-select.svelte';
   import type { GithubSettingsProps } from './github-types';
 
@@ -30,33 +31,23 @@
 
   let open = $state(untrack(() => toValue(known(prOpenStateId))));
   let merge = $state(untrack(() => toValue(known(prMergeStateId))));
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function save(next: { open: string; merge: string }) {
     const previous = { open, merge };
-    open = next.open;
-    merge = next.merge;
-    pending = true;
-    try {
-      const result = await updateGithubAutomation({
-        projectId,
-        prOpenStateId: fromValue(next.open),
-        prMergeStateId: fromValue(next.merge),
-      });
-      if (result.ok) {
-        toast.success(m.settings_github_automation_updated());
-      } else {
-        open = previous.open;
-        merge = previous.merge;
-        toast.error(result.error);
-      }
-    } catch {
-      open = previous.open;
-      merge = previous.merge;
-      toast.error(m.common_error_generic());
-    } finally {
-      pending = false;
-    }
+    ({ open, merge } = next);
+    const done = await request.run(
+      () =>
+        updateGithubAutomation({
+          projectId,
+          prOpenStateId: fromValue(next.open),
+          prMergeStateId: fromValue(next.merge),
+        }),
+      undefined,
+      m.common_error_generic(),
+    );
+    if (done) toast.success(m.settings_github_automation_updated());
+    else ({ open, merge } = previous);
   }
 </script>
 
@@ -76,7 +67,7 @@
       onChange={(value) => save({ open: value, merge })}
       {states}
       fallback={defaultPrOpenState(states)}
-      disabled={!canEdit || pending}
+      disabled={!canEdit || request.pending}
     />
   </Field>
   <Field
@@ -90,7 +81,7 @@
       onChange={(value) => save({ open, merge: value })}
       {states}
       fallback={defaultPrMergeState(states)}
-      disabled={!canEdit || pending}
+      disabled={!canEdit || request.pending}
     />
   </Field>
 </section>

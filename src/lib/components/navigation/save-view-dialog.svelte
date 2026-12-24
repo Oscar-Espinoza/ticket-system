@@ -4,7 +4,6 @@
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { createView } from '@/lib/actions/views';
@@ -22,6 +21,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { Textarea } from '@/lib/components/ui/textarea';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     open,
@@ -49,33 +49,28 @@
   let description = $state('');
   let shared = $state(false);
   let error = $state<string | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit() {
     if (!name.trim()) {
       error = m.editor_view_name_required();
       return;
     }
-    pending = true;
-    try {
-      const result = await createView({
+    const result = await request.run(
+      () => createView({
         projectId,
         name,
         description,
         shared: canShare && shared,
         filters,
         display,
-      });
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.editor_view_saved({ name: name.trim() }));
-      onOpenChange(false);
-      await goto(`/dashboard/projects/${result.projectId}/views/${result.id}`);
-    } finally {
-      pending = false;
-    }
+      }),
+      (failure) => (error = failure.error),
+    );
+    if (!result) return;
+    toast.success(m.editor_view_saved({ name: name.trim() }));
+    onOpenChange(false);
+    await goto(`/dashboard/projects/${result.projectId}/views/${result.id}`);
   }
 </script>
 
@@ -127,8 +122,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => onOpenChange(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={pending}>
-          {#if pending}<Loader2Icon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending}>
           {m.editor_view_save_title()}
         </Button>
       </DialogFooter>

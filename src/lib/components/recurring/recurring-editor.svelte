@@ -40,6 +40,7 @@
     type RecurringIssue,
     type RecurringSchedule,
   } from '@/lib/recurring-schedule';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import { defaultsToPatch } from './recurring-defaults';
 
   const PREVIEW_RUNS = 5;
@@ -89,7 +90,7 @@
   let properties = $state<IssuePatch>(seed ? defaultsToPatch(seed.data, data) : {});
   let dueInDays = $state(seed?.data.dueInDays != null ? String(seed.data.dueInDays) : '');
   let error = $state<{ field?: string; message: string } | null>(null);
-  let saving = $state(false);
+  const request = new ActionRunner();
 
   const schedule: RecurringSchedule = $derived({
     freq,
@@ -124,21 +125,16 @@
         dueInDays: due,
       },
     };
-    saving = true;
-    try {
-      const result = item
-        ? await updateRecurringIssue({ ...input, id: item.id })
-        : await createRecurringIssue(input);
-      if (!result.ok) {
-        error = { field: result.field, message: result.error };
-        if (!result.field) toast.error(result.error);
-        return;
-      }
-      toast.success(item ? m.projects_recurring_updated() : m.projects_recurring_created());
-      onClose();
-    } finally {
-      saving = false;
-    }
+    const done = await request.run(
+      () => (item ? updateRecurringIssue({ ...input, id: item.id }) : createRecurringIssue(input)),
+      (failure) => {
+        error = { field: failure.field, message: failure.error };
+        if (!failure.field) toast.error(failure.error);
+      },
+    );
+    if (!done) return;
+    toast.success(item ? m.projects_recurring_updated() : m.projects_recurring_created());
+    onClose();
   }
 </script>
 
@@ -297,7 +293,7 @@
 
       <DialogFooter>
         <Button type="button" variant="outline" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={saving || !title.trim() || !parsed.ok}>
+        <Button type="submit" disabled={request.pending || !title.trim() || !parsed.ok}>
           {item ? m.common_save() : m.projects_recurring_create()}
         </Button>
       </DialogFooter>

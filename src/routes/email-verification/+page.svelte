@@ -16,7 +16,6 @@
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
   import Wordmark from '@/lib/components/wordmark.svelte';
@@ -169,8 +168,7 @@
               />
             </div>
             {#if formError}<p role="alert" class="text-destructive text-sm">{formError}</p>{/if}
-            <Button type="submit" class="w-full" disabled={loading}>
-              {#if loading}<Loader2Icon class="animate-spin" />{/if}
+            <Button type="submit" class="w-full" pending={loading}>
               {loading ? m.auth_verify_verifying() : m.auth_verify_sign_in_and_verify()}
             </Button>
           </form>

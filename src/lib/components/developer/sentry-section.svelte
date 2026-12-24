@@ -7,6 +7,7 @@
   import Field from '@/lib/components/settings/field.svelte';
   import SectionHeading from '@/lib/components/settings/section-heading.svelte';
   import { Button } from '@/lib/components/ui/button';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import CopyField from './copy-field.svelte';
   import type { SentryIntegrationView } from './developer-types';
   import DisconnectButton from './disconnect-button.svelte';
@@ -26,18 +27,12 @@
   } = $props();
 
   let editing = $state(false);
-  let pending = $state(false);
+  const request = new ActionRunner();
   const webhookUrl = $derived(sentry?.webhookUrl ?? sentryWebhookUrl);
 
   async function disconnect() {
-    pending = true;
-    try {
-      const result = await disconnectIntegration({ projectId, provider: 'sentry' });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.settings_dev_sentry_disconnected_toast());
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(() => disconnectIntegration({ projectId, provider: 'sentry' }));
+    if (done) toast.success(m.settings_dev_sentry_disconnected_toast());
   }
 </script>
 
@@ -68,14 +63,14 @@
       </Field>
       {#if canEdit}
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onclick={() => (editing = true)} disabled={pending}>
+          <Button variant="outline" size="sm" onclick={() => (editing = true)} disabled={request.pending}>
             {m.settings_dev_replace_secret()}
           </Button>
           <DisconnectButton
             name="Sentry"
             description={m.settings_dev_sentry_disconnect_desc()}
-            disabled={pending}
-            {pending}
+            disabled={request.pending}
+            pending={request.pending}
             onConfirm={disconnect}
           />
         </div>

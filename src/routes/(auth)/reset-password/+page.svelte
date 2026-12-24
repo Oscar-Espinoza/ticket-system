@@ -237,8 +237,7 @@
               <Input id="confirm-password" type="password" autocomplete="new-password" bind:value={confirm} />
             </div>
             {#if formError}<p role="alert" class="text-destructive text-sm">{formError}</p>{/if}
-            <Button type="submit" class="w-full" disabled={loading || !token || (preview?.claim && !acknowledged)}>
-              {#if loading}<Loader2Icon class="animate-spin" />{/if}
+            <Button type="submit" class="w-full" pending={loading} disabled={!token || (preview?.claim && !acknowledged)}>
               {loading ? m.common_saving() : preview?.claim ? m.auth_reset_secure_and_set() : m.auth_reset_set()}
             </Button>
           </form>

@@ -2,7 +2,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   // saveWorkspaceSso refreshes the page data after it resolves.
@@ -13,6 +12,7 @@
   import { Input } from '@/lib/components/ui/input';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import SetupNotes from './setup-notes.svelte';
   import type { Protocol, SsoProviderView, SsoUrls } from './sso-types';
 
@@ -53,7 +53,7 @@
     oidcClientSecret: '',
   });
   let error = $state<{ field?: SecurityField; message: string } | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   type ValueKey = keyof typeof values;
 
@@ -91,19 +91,16 @@
     // Read before the await: the wrapper refreshes page data before resolving,
     // so `provider` would already be the newly saved one (keep the render-time value).
     const wasConfigured = !!provider;
-    pending = true;
-    try {
-      const result = await saveWorkspaceSso(input);
-      if (result.ok) {
-        toast.success(wasConfigured ? m.settings_sec_sso_updated_toast() : m.settings_sec_sso_set_up_toast());
-        onSaved();
-      } else {
-        error = { field: result.field, message: result.error };
-        if (!result.field) toast.error(result.error);
-      }
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(
+      () => saveWorkspaceSso(input),
+      (failure) => {
+        error = { field: failure.field, message: failure.error };
+        if (!failure.field) toast.error(failure.error);
+      },
+    );
+    if (!done) return;
+    toast.success(wasConfigured ? m.settings_sec_sso_updated_toast() : m.settings_sec_sso_set_up_toast());
+    onSaved();
   }
 
   const domainPreview = $derived(domain.trim().replace(/^@/, '') || suggestedDomain || 'acme.com');
@@ -293,8 +290,7 @@
     {#if onCancel}
       <Button type="button" variant="ghost" onclick={onCancel}>{m.common_cancel()}</Button>
     {/if}
-    <Button type="submit" disabled={pending}>
-      {#if pending}<Loader2Icon class="animate-spin" />{/if}
+    <Button type="submit" pending={request.pending}>
       {provider ? m.common_save_changes() : m.settings_sec_save_turn_on()}
     </Button>
   </div>

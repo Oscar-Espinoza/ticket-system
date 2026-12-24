@@ -14,7 +14,6 @@
 
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { fetchShortcutStoriesAction, listShortcutSourcesAction } from '@/lib/actions/import';
@@ -179,8 +178,7 @@
         }}
         disabled={pending}
       />
-      <Button variant="outline" disabled={!parsed || pending} onclick={fetchStories}>
-        {#if pending}<Loader2Icon class="animate-spin" />{/if}
+      <Button variant="outline" {pending} disabled={!parsed} onclick={fetchStories}>
         {m.auth_import_fetch_stories()}
       </Button>
     </div>

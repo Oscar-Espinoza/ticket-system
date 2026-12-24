@@ -9,12 +9,16 @@
     WithElementRef<HTMLAnchorAttributes> & {
       variant?: ButtonVariant | null
       size?: ButtonSize | null
+      /** Its action is running: shows a spinner before the label and can't be pressed. */
+      pending?: boolean
       /** asChild replacement: render your own element and spread `props` onto it. */
       child?: Snippet<[{ props: Record<string, unknown> }]>
     }
 </script>
 
 <script lang="ts">
+  import LoaderCircleIcon from "@lucide/svelte/icons/loader-circle"
+
   import { cn } from "@/lib/utils"
   import { buttonVariants } from "./button-variants"
 
@@ -25,6 +29,7 @@
     ref = $bindable(null),
     href = undefined,
     type,
+    pending = false,
     disabled,
     child,
     children,
@@ -32,6 +37,7 @@
     ...restProps
   }: ButtonProps = $props()
 
+  const blocked = $derived(pending || disabled)
   const classes = $derived(cn(buttonVariants({ variant, size }), className))
 </script>
 
@@ -44,7 +50,7 @@
       class: classes,
       href,
       type,
-      disabled,
+      disabled: blocked,
       autofocus,
       ...restProps,
     },
@@ -75,11 +81,12 @@
     data-size={size}
     class={classes}
     {type}
-    {disabled}
+    disabled={blocked}
     {autofocus}
     {@attach autofocus ? focusOnMount : undefined}
     {...restProps}
   >
+    {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
     {@render children?.()}
   </button>
 {/if}

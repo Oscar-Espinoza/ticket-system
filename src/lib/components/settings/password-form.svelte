@@ -1,6 +1,5 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { Button } from '@/lib/components/ui/button';
@@ -86,8 +85,7 @@
     />
   </Field>
   <div>
-    <Button type="submit" variant="outline" disabled={pending}>
-      {#if pending}<Loader2Icon class="animate-spin" />{/if}
+    <Button type="submit" variant="outline" {pending}>
       {m.settings_password_change()}
     </Button>
   </div>

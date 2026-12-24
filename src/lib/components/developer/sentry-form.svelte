@@ -1,6 +1,5 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { connectSentry } from '@/lib/actions/developer';
@@ -8,6 +7,7 @@
   import Field from '@/lib/components/settings/field.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -22,27 +22,21 @@
   let secret = $state('');
   let token = $state('');
   let error = $state<string | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     error = null;
-    pending = true;
-    try {
-      const result = await connectSentry({ projectId, clientSecret: secret, authToken: token });
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.settings_dev_sentry_connected_toast());
-      secret = '';
-      token = '';
-      onDone();
-    } catch {
-      error = m.common_error_generic();
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(
+      () => connectSentry({ projectId, clientSecret: secret, authToken: token }),
+      (failure) => (error = failure.error),
+      m.common_error_generic(),
+    );
+    if (!done) return;
+    toast.success(m.settings_dev_sentry_connected_toast());
+    secret = '';
+    token = '';
+    onDone();
   }
 </script>
 
@@ -58,7 +52,7 @@
       bind:value={secret}
       autocomplete="off"
       required
-      disabled={pending}
+      disabled={request.pending}
     />
   </Field>
   <Field
@@ -71,7 +65,7 @@
       type="password"
       bind:value={token}
       autocomplete="off"
-      disabled={pending}
+      disabled={request.pending}
     />
   </Field>
   {#if error}
@@ -79,12 +73,11 @@
   {/if}
   <div class="flex gap-2">
     {#if !secret.trim()}<p class="text-xs text-muted-foreground">{m.common_sentry_required()}</p>{/if}
-    <Button type="submit" disabled={pending || !secret.trim()}>
-      {#if pending}<Loader2Icon class="animate-spin" />{/if}
+    <Button type="submit" pending={request.pending} disabled={!secret.trim()}>
       {m.settings_dev_sentry_connect()}
     </Button>
     {#if onCancel}
-      <Button type="button" variant="ghost" onclick={onCancel} disabled={pending}>{m.common_cancel()}</Button>
+      <Button type="button" variant="ghost" onclick={onCancel} disabled={request.pending}>{m.common_cancel()}</Button>
     {/if}
   </div>
 </form>

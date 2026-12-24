@@ -13,7 +13,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { updateProfile, type ProfileState } from '@/lib/actions/profile';
@@ -120,8 +119,7 @@
     {#if form.networkError || form.state.errors?.server}
       <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
     {/if}
-    <Button type="submit" disabled={form.pending}>
-      {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
+    <Button type="submit" pending={form.pending}>
       {m.common_save_changes()}
     </Button>
   </div>

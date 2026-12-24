@@ -7,16 +7,6 @@
 
   import { revokeApiKey, type ApiKeyView } from '@/lib/actions/api-keys';
   import { relativeTime } from '@/lib/relative-time';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -28,6 +18,7 @@
   } from '@/lib/components/ui/dialog';
   import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/lib/components/ui/table';
   import { EmptyState } from '@/lib/components/ui-icons';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import CopyField from './copy-field.svelte';
   import CreateKeyDialog from './create-key-dialog.svelte';
 
@@ -142,29 +133,11 @@
     </DialogContent>
   </Dialog>
 
-  <AlertDialog
-    bind:open={() => !!revoking, (open) => {
-      if (!open) revoking = null;
-    }}
-  >
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.settings_int_revoke_title({ name: revoking?.name ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.settings_int_revoke_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            if (revoking) void revoke(revoking);
-          }}
-        >
-          {m.settings_int_revoke()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => revoking !== null, (open) => !open && (revoking = null)}
+    title={m.settings_int_revoke_title({ name: revoking?.name ?? '' })}
+    description={m.settings_int_revoke_desc()}
+    confirm={m.settings_int_revoke()}
+    onConfirm={() => revoking && revoke(revoking)}
+  />
 </div>

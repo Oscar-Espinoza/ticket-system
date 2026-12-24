@@ -1,7 +1,6 @@
 <!-- "Add link" form of SectionAttachments. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { parseLinkUrl } from '@/lib/attachment-utils';
   import { Button } from '@/lib/components/ui/button';
@@ -45,8 +44,7 @@
   />
   <Input aria-label={m.issues_attachment_link_title()} placeholder={m.issues_attachment_title_optional()} bind:value={title} maxlength={255} class="h-7" />
   {#if invalid}<p class="text-xs text-destructive">{m.issues_attachment_invalid_url()}</p>{/if}
-  <Button type="submit" size="sm" class="self-end" disabled={busy || !url.trim()}>
-    {#if busy}<Loader2Icon class="animate-spin" />{/if}
+  <Button type="submit" size="sm" class="self-end" pending={busy} disabled={!url.trim()}>
     {m.issues_attachment_add_link()}
   </Button>
 </form>

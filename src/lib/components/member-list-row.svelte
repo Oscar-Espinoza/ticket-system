@@ -8,16 +8,7 @@
 
   import { Avatar, LabelChip } from '@/lib/components/ui-icons';
   import { Button } from '@/lib/components/ui/button';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import {
     DropdownMenu,
     DropdownMenuContent,
@@ -29,6 +20,7 @@
   import { removeMember, transferOwnership, updateMemberRole } from '@/lib/actions/members';
   import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
   import { PROJECT_ROLE_DESCRIPTION, PROJECT_ROLE_LABEL, type ProjectRole } from '@/lib/roles';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { MemberListMember } from './member-list-types';
 
   let {
@@ -42,9 +34,7 @@
   } = $props();
 
   const perms = useProjectPermissions();
-  // In-flight counter: one pending flag for every action of this row.
-  let running = $state(0);
-  const isPending = $derived(running > 0);
+  const request = new ActionRunner();
   let dialog = $state<'remove' | 'transfer' | null>(null);
 
   const canManage = $derived(!isSelf && perms.canManage(member.role));
@@ -54,40 +44,27 @@
   // Placeholder swapped for the member's name in bold (messages can't hold markup).
   const NAME_MARK = '\u0001';
 
-  async function transition(task: () => Promise<void>) {
-    running++;
-    try {
-      await task();
-    } finally {
-      running--;
-    }
+  async function changeRole(next: string) {
+    const role = next as ProjectRole;
+    const done = await request.run(() => updateMemberRole({ projectId, memberId: member.id, role }));
+    if (!done) return;
+    toast.success(m.projects_member_now_role({ name: member.name, role: PROJECT_ROLE_LABEL[role].toLowerCase() }));
   }
 
-  function changeRole(role: string) {
-    void transition(async () => {
-      const result = await updateMemberRole({ projectId, memberId: member.id, role: role as ProjectRole });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_member_now_role({ name: member.name, role: PROJECT_ROLE_LABEL[role as ProjectRole].toLowerCase() }));
+  async function remove() {
+    const formData = new FormData();
+    formData.set('projectId', projectId);
+    formData.set('memberId', member.id);
+    const done = await request.run(async () => {
+      const error = (await removeMember({}, formData)).errors?.server;
+      return error ? { ok: false as const, error } : { ok: true as const };
     });
+    if (done) toast.success(m.projects_member_removed({ name: member.name }));
   }
 
-  function remove() {
-    void transition(async () => {
-      const formData = new FormData();
-      formData.set('projectId', projectId);
-      formData.set('memberId', member.id);
-      const result = await removeMember({}, formData);
-      if (result.errors?.server) toast.error(result.errors.server);
-      else toast.success(m.projects_member_removed({ name: member.name }));
-    });
-  }
-
-  function transfer() {
-    void transition(async () => {
-      const result = await transferOwnership({ projectId, memberId: member.id });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_member_now_owns({ name: member.name }));
-    });
+  async function transfer() {
+    const done = await request.run(() => transferOwnership({ projectId, memberId: member.id }));
+    if (done) toast.success(m.projects_member_now_owns({ name: member.name }));
   }
 </script>
 
@@ -114,7 +91,7 @@
     <Select
       items={roleItems}
       bind:value={() => member.role, (v) => v && v !== member.role && changeRole(v)}
-      disabled={isPending}
+      disabled={request.pending}
     >
       <SelectTrigger size="sm" class="w-28" aria-label={m.projects_member_role_of({ name: member.name })}>
         <SelectValue />
@@ -142,7 +119,7 @@
             variant="ghost"
             size="icon-sm"
             aria-label={m.projects_member_more_actions({ name: member.name })}
-            disabled={isPending}
+            disabled={request.pending}
           >
             <MoreHorizontalIcon />
           </Button>
@@ -168,33 +145,21 @@
     <span class="size-7 shrink-0" aria-hidden="true"></span>
   {/if}
 
-  <AlertDialog open={dialog !== null} onOpenChange={(open) => !open && (dialog = null)}>
-    <AlertDialogContent>
-      {#if dialog === 'transfer'}
-        <AlertDialogHeader>
-          <AlertDialogTitle>{m.projects_transfer_title()}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {@render boldName(m.projects_transfer_desc({ name: NAME_MARK }))}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-          <AlertDialogAction onclick={transfer} disabled={isPending}>{m.projects_transfer_ownership()}</AlertDialogAction>
-        </AlertDialogFooter>
-      {:else}
-        <AlertDialogHeader>
-          <AlertDialogTitle>{m.projects_remove_member_title()}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {@render boldName(m.projects_remove_member_desc({ name: NAME_MARK }))}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onclick={remove} disabled={isPending}>
-            {m.projects_remove_member()}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      {/if}
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => dialog !== null, (open) => !open && (dialog = null)}
+    title={dialog === 'transfer' ? m.projects_transfer_title() : m.projects_remove_member_title()}
+    confirm={dialog === 'transfer' ? m.projects_transfer_ownership() : m.projects_remove_member()}
+    onConfirm={() => (dialog === 'transfer' ? transfer() : remove())}
+    variant={dialog === 'transfer' ? 'default' : 'destructive'}
+    size="default"
+    pending={request.pending}
+  >
+    {#snippet description()}
+      {@render boldName(
+        dialog === 'transfer'
+          ? m.projects_transfer_desc({ name: NAME_MARK })
+          : m.projects_remove_member_desc({ name: NAME_MARK }),
+      )}
+    {/snippet}
+  </ConfirmDialog>
 </li>

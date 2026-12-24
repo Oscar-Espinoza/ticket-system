@@ -5,13 +5,13 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import StarIcon from '@lucide/svelte/icons/star';
-  import { toast } from 'svelte-sonner';
 
   import { isFavorited, toggleFavorite } from '@/lib/actions/favorites';
   import { Button } from '@/lib/components/ui/button';
   import type { FavoriteTarget } from '@/lib/favorite-targets';
   import { cn } from '@/lib/utils';
   import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     targetType,
@@ -28,7 +28,7 @@
   // useState(initial ?? false): seeded once.
   // svelte-ignore state_referenced_locally
   let favorited = $state(initial ?? false);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   loadWithPage(() => [targetType, targetId], (_keys, isCurrent) => {
     if (initial !== undefined) return;
@@ -40,18 +40,8 @@
   async function toggle() {
     const optimistic = !favorited;
     favorited = optimistic;
-    pending = true;
-    try {
-      const result = await toggleFavorite({ targetType, targetId });
-      if (!result.ok) {
-        favorited = !optimistic;
-        toast.error(result.error);
-      } else {
-        favorited = result.favorited;
-      }
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(() => toggleFavorite({ targetType, targetId }));
+    favorited = result ? result.favorited : !optimistic;
   }
 
   const label = $derived(favorited ? m.editor_fav_remove() : m.editor_fav_add());
@@ -63,7 +53,7 @@
   aria-label={label}
   aria-pressed={favorited}
   title={label}
-  disabled={pending}
+  disabled={request.pending}
   onclick={toggle}
   class={className}
 >

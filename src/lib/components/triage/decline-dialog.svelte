@@ -1,7 +1,6 @@
 <!-- Decline a triage issue (optional reason). -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 
   import { Button } from '@/lib/components/ui/button';
   import {
@@ -75,8 +74,7 @@
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" variant="destructive" disabled={pending}>
-          {#if pending}<LoaderCircle class="animate-spin" />{/if}
+        <Button type="submit" variant="destructive" {pending}>
           {m.issues_triage_decline()}
         </Button>
       </DialogFooter>

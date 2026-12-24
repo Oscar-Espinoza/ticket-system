@@ -1,14 +1,14 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
-  import { createLabel, updateLabel, type LabelActionResult } from '@/lib/actions/labels';
+  import { createLabel, updateLabel } from '@/lib/actions/labels';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { LABEL_DESCRIPTION_MAX, LABEL_NAME_MAX } from '@/lib/label-model';
   import type { ProjectLabel } from '@/lib/project-data-types';
+  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
   import ColorPicker, { PRESET_COLORS } from '../workflow/color-picker.svelte';
 
   let {
@@ -29,29 +29,27 @@
     ),
   );
   let description = $state(untrack(() => label?.description ?? ''));
-  let error = $state<Extract<LabelActionResult, { ok: false }> | null>(null);
-  let isPending = $state(false);
+  let error = $state<ActionFailure | null>(null);
+  const request = new ActionRunner();
   const focusOnMount = (node: HTMLElement) => node.focus();
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    isPending = true;
-    try {
-      const result = label
-        ? await updateLabel({ projectId, id: label.id, name, color, description })
-        : await createLabel({ projectId, name, color, description });
-      if (!result.ok) {
-        error = result;
-        if (!result.field) toast.error(result.error);
-        return;
-      }
-      toast.success(
-        label ? m.settings_labels_updated_toast() : m.settings_labels_created_toast({ name: name.trim() }),
-      );
-      onDone();
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(
+      () =>
+        label
+          ? updateLabel({ projectId, id: label.id, name, color, description })
+          : createLabel({ projectId, name, color, description }),
+      (failure) => {
+        error = failure;
+        if (!failure.field) toast.error(failure.error);
+      },
+    );
+    if (!done) return;
+    toast.success(
+      label ? m.settings_labels_updated_toast() : m.settings_labels_created_toast({ name: name.trim() }),
+    );
+    onDone();
   }
 </script>
 
@@ -92,8 +90,7 @@
     </div>
     <div class="flex justify-end gap-1.5">
       <Button type="button" variant="ghost" size="sm" onclick={onDone}>{m.common_cancel()}</Button>
-      <Button type="submit" size="sm" disabled={isPending || !name.trim()}>
-        {#if isPending}<Loader2Icon class="animate-spin" />{/if}
+      <Button type="submit" size="sm" pending={request.pending} disabled={!name.trim()}>
         {label ? m.common_save() : m.settings_labels_create()}
       </Button>
     </div>

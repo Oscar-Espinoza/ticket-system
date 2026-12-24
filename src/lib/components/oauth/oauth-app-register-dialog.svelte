@@ -3,7 +3,6 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { createOAuthApp } from '@/lib/actions/oauth-apps';
@@ -21,6 +20,7 @@
   import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { APP_NAME_MAX, REDIRECT_URIS_MAX, type OAuthAppView } from '@/lib/oauth-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     onClose,
@@ -36,19 +36,18 @@
   let logoUrl = $state('');
   let kind = $state<'confidential' | 'public'>('confidential');
   let errors = $state<Partial<Record<string, string>>>({});
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    try {
-      const result = await createOAuthApp({ name, redirectUris, homepageUrl, logoUrl, kind });
-      if (result.ok) onCreated(result.app, result.clientSecret);
-      else if (result.field) errors = { [result.field]: result.error };
-      else toast.error(result.error);
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(
+      () => createOAuthApp({ name, redirectUris, homepageUrl, logoUrl, kind }),
+      (failure) => {
+        if (failure.field) errors = { [failure.field]: failure.error };
+        else toast.error(failure.error);
+      },
+    );
+    if (result) onCreated(result.app, result.clientSecret);
   }
 
   const clear = (field: string) => (errors = { ...errors, [field]: undefined });
@@ -134,8 +133,7 @@
 
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={pending || !name.trim() || !redirectUris.trim()}>
-          {#if pending}<Loader2Icon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!name.trim() || !redirectUris.trim()}>
           {m.settings_oauth_register_app()}
         </Button>
       </DialogFooter>

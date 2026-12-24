@@ -6,7 +6,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
   import UsersIcon from '@lucide/svelte/icons/users';
   import { toast } from 'svelte-sonner';
@@ -15,16 +14,6 @@
   import { generateScimToken, revokeScimToken } from '@/lib/actions/security';
   import CopyField from '@/lib/components/integrations/copy-field.svelte';
   import Field from '@/lib/components/settings/field.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -35,6 +24,8 @@
     DialogTitle,
   } from '@/lib/components/ui/dialog';
   import { LabelChip } from '@/lib/components/ui-icons';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import ScimNotes from './scim-notes.svelte';
 
   let {
@@ -50,37 +41,20 @@
   let configured = $state(untrack(() => initialConfigured));
   let token = $state<string | null>(null);
   let confirm = $state<'rotate' | 'revoke' | null>(null);
-  // In-flight counter: one pending flag for both actions.
-  let running = $state(0);
-  const pending = $derived(running > 0);
+  const request = new ActionRunner();
 
-  async function transition(task: () => Promise<void>) {
-    running++;
-    try {
-      await task();
-    } finally {
-      running--;
-    }
+  async function generate() {
+    const result = await request.run(() => generateScimToken({ workspaceId }));
+    if (!result) return;
+    configured = true;
+    token = result.token;
   }
 
-  function generate() {
-    void transition(async () => {
-      const result = await generateScimToken({ workspaceId });
-      if (result.ok) {
-        configured = true;
-        token = result.token;
-      } else toast.error(result.error);
-    });
-  }
-
-  function revoke() {
-    void transition(async () => {
-      const result = await revokeScimToken({ workspaceId });
-      if (result.ok) {
-        configured = false;
-        toast.success(m.settings_sec_scim_revoked_toast());
-      } else toast.error(result.error);
-    });
+  async function revoke() {
+    const done = await request.run(() => revokeScimToken({ workspaceId }));
+    if (!done) return;
+    configured = false;
+    toast.success(m.settings_sec_scim_revoked_toast());
   }
 </script>
 
@@ -102,7 +76,7 @@
       </p>
     </div>
     {#if configured}
-      <Button variant="outline" size="sm" disabled={pending} onclick={() => (confirm = 'rotate')}>
+      <Button variant="outline" size="sm" disabled={request.pending} onclick={() => (confirm = 'rotate')}>
         <RefreshCwIcon />
         {m.settings_sec_rotate_token()}
       </Button>
@@ -110,14 +84,13 @@
         variant="ghost"
         size="sm"
         class="text-destructive hover:text-destructive"
-        disabled={pending}
+        disabled={request.pending}
         onclick={() => (confirm = 'revoke')}
       >
         {m.settings_sec_revoke()}
       </Button>
     {:else}
-      <Button size="sm" disabled={pending} onclick={generate}>
-        {#if pending}<Loader2Icon class="animate-spin" />{/if}
+      <Button size="sm" pending={request.pending} onclick={generate}>
         {m.settings_sec_generate_token()}
       </Button>
     {/if}
@@ -144,27 +117,12 @@
     </DialogContent>
   </Dialog>
 
-  <AlertDialog open={!!confirm} onOpenChange={(open) => !open && (confirm = null)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>
-          {confirm === 'rotate' ? m.settings_sec_scim_rotate_title() : m.settings_sec_scim_revoke_title()}
-        </AlertDialogTitle>
-        <AlertDialogDescription>
-          {confirm === 'rotate'
-            ? m.settings_sec_scim_rotate_desc()
-            : m.settings_sec_scim_revoke_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant={confirm === 'revoke' ? 'destructive' : 'default'}
-          onclick={() => (confirm === 'rotate' ? generate() : revoke())}
-        >
-          {confirm === 'rotate' ? m.settings_sec_rotate() : m.settings_sec_revoke()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => !!confirm, (open) => !open && (confirm = null)}
+    title={confirm === 'rotate' ? m.settings_sec_scim_rotate_title() : m.settings_sec_scim_revoke_title()}
+    description={confirm === 'rotate' ? m.settings_sec_scim_rotate_desc() : m.settings_sec_scim_revoke_desc()}
+    confirm={confirm === 'rotate' ? m.settings_sec_rotate() : m.settings_sec_revoke()}
+    onConfirm={() => (confirm === 'rotate' ? generate() : revoke())}
+    variant={confirm === 'revoke' ? 'destructive' : 'default'}
+  />
 </div>

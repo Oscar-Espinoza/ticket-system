@@ -8,7 +8,6 @@
   const NAME_MARK = '\u0001';
 
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import LogOutIcon from '@lucide/svelte/icons/log-out';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -34,6 +33,7 @@
   } from '@/lib/components/ui/dropdown-menu';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   type DialogKind = 'rename' | 'leave' | 'delete' | null;
 
@@ -42,7 +42,7 @@
   let dialog = $state<DialogKind>(null);
   let value = $state('');
   let error = $state<string | null>(null);
-  let isPending = $state(false);
+  const request = new ActionRunner();
   const isAdmin = $derived(workspaceRoleAllows(role, 'admin'));
 
   function open(kind: DialogKind) {
@@ -52,25 +52,20 @@
   }
 
   async function run() {
-    isPending = true;
-    try {
-      const result =
+    const id = workspace.id;
+    // Leave and delete redirect when they work, so only a rename gets past `done`.
+    const done = await request.run(
+      () =>
         dialog === 'rename'
-          ? await renameWorkspace({ workspaceId: workspace.id, name: value })
+          ? renameWorkspace({ workspaceId: id, name: value })
           : dialog === 'delete'
-            ? await deleteWorkspace({ workspaceId: workspace.id, confirm: value })
-            : await leaveWorkspace({ workspaceId: workspace.id });
-      // Leave/delete redirect on success: the wrapper navigates and resolves undefined.
-      if (!result) return;
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.projects_ws_renamed());
-      dialog = null;
-    } finally {
-      isPending = false;
-    }
+            ? deleteWorkspace({ workspaceId: id, confirm: value })
+            : leaveWorkspace({ workspaceId: id }),
+      (failure) => (error = failure.error),
+    );
+    if (!done) return;
+    toast.success(m.projects_ws_renamed());
+    dialog = null;
   }
 </script>
 
@@ -165,11 +160,9 @@
         <Button
           type="submit"
           variant={dialog === 'rename' ? 'default' : 'destructive'}
-          disabled={isPending ||
-            (dialog === 'delete' && value.trim() !== workspace.name) ||
-            (dialog === 'rename' && !value.trim())}
+          pending={request.pending}
+          disabled={(dialog === 'delete' && value.trim() !== workspace.name) || (dialog === 'rename' && !value.trim())}
         >
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{/if}
           {dialog === 'rename' ? m.common_save() : dialog === 'delete' ? m.projects_ws_delete() : m.projects_ws_leave()}
         </Button>
       </DialogFooter>

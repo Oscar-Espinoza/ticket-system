@@ -20,7 +20,6 @@
 
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { authClient } from '@/lib/svelte/auth-client';
@@ -113,8 +112,7 @@
         />
         <DialogFooter>
           <Button type="button" variant="ghost" onclick={() => onClose(false)}>{m.common_cancel()}</Button>
-          <Button type="submit" disabled={pending}>
-            {#if pending}<Loader2Icon class="animate-spin" />{/if}
+          <Button type="submit" {pending}>
             {m.common_continue()}
           </Button>
         </DialogFooter>
@@ -158,8 +156,7 @@
         </Field>
         <DialogFooter>
           <Button type="button" variant="ghost" onclick={() => onClose(false)}>{m.common_cancel()}</Button>
-          <Button type="submit" disabled={pending}>
-            {#if pending}<Loader2Icon class="animate-spin" />{/if}
+          <Button type="submit" {pending}>
             {m.settings_sec_verify_enable()}
           </Button>
         </DialogFooter>

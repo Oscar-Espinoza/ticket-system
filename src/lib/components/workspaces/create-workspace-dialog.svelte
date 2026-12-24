@@ -6,7 +6,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { slugify } from '@/lib/workspace-slug';
@@ -22,6 +21,7 @@
   } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     open = $bindable(false),
@@ -36,7 +36,7 @@
   let slug = $state('');
   let slugEdited = $state(false);
   let errors = $state<{ name?: string; slug?: string; server?: string }>({});
-  let isPending = $state(false);
+  const request = new ActionRunner();
   const effectiveSlug = $derived(slugEdited ? slug : slugify(name));
 
   function reset() {
@@ -53,22 +53,18 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    isPending = true;
-    try {
-      const result = await createWorkspace({ name, slug: effectiveSlug });
-      if (!result) return;
-      if (!result.ok) {
-        const field = result.field === 'name' || result.field === 'slug' ? result.field : 'server';
-        errors = { [field]: result.error };
-        return;
-      }
-      toast.success(m.projects_ws_created());
-      setOpen(false);
-      reset();
-      void goto(`/dashboard/workspaces/${result.slug}`);
-    } finally {
-      isPending = false;
-    }
+    const result = await request.run(
+      () => createWorkspace({ name, slug: effectiveSlug }),
+      (failure) => {
+        const field = failure.field === 'name' || failure.field === 'slug' ? failure.field : 'server';
+        errors = { [field]: failure.error };
+      },
+    );
+    if (!result) return;
+    toast.success(m.projects_ws_created());
+    setOpen(false);
+    reset();
+    void goto(`/dashboard/workspaces/${result.slug}`);
   }
 </script>
 
@@ -125,8 +121,7 @@
       {#if errors.server}<p class="text-sm text-destructive">{errors.server}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={isPending || !name.trim()}>
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!name.trim()}>
           {m.projects_ws_create()}
         </Button>
       </DialogFooter>

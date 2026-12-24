@@ -4,7 +4,6 @@
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
   import { untrack } from 'svelte';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { actionErrorText } from '@/lib/action-errors';
@@ -16,6 +15,7 @@
   import { Input } from '@/lib/components/ui/input';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { DAY_MS, cycleName, lastDay, toDateInput } from '@/lib/cycle-utils';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { EditableCycle } from './cycle-form-dialog.svelte';
 
   let {
@@ -49,7 +49,7 @@
   });
   let failure = $state<string>();
   let denied = $state(false);
-  let pending = $state(false);
+  const request = new ActionRunner();
   let name = $state(initial.name);
   let description = $state(initial.description);
   let startDate = $state(initial.startDate);
@@ -62,28 +62,21 @@
     errors = {};
     failure = undefined;
     denied = false;
-    pending = true;
-    try {
-      const input = { projectId, name, description, startDate, endDate };
-      const result = cycle
-        ? await updateCycle({ ...input, cycleId: cycle.id })
-        : await createCycle(input);
-      if (!result.ok) {
-        if (result.field) errors = { [result.field]: result.error };
+    const input = { projectId, name, description, startDate, endDate };
+    const result = await request.run(
+      () => (cycle ? updateCycle({ ...input, cycleId: cycle.id }) : createCycle(input)),
+      (refused) => {
+        if (refused.field) errors = { [refused.field]: refused.error };
         else {
-          denied = result.error === 'Forbidden';
-          failure = actionErrorText(result.error, m.projects_no_permission());
+          denied = refused.error === 'Forbidden';
+          failure = actionErrorText(refused.error, m.projects_no_permission());
         }
-        return;
-      }
-      toast.success(cycle ? m.projects_cycle_updated() : m.projects_cycle_created());
-      onDone();
-      if (!cycle) void goto(projectHref(projectId, `cycles/${result.cycleId}`));
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+      },
+    );
+    if (!result) return;
+    toast.success(cycle ? m.projects_cycle_updated() : m.projects_cycle_created());
+    onDone();
+    if (!cycle) void goto(projectHref(projectId, `cycles/${result.cycleId}`));
   }
 </script>
 
@@ -143,8 +136,7 @@
   {/if}
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onDone}>{m.common_cancel()}</Button>
-    <Button type="submit" disabled={pending}>
-      {#if pending}<LoaderCircle class="animate-spin" />{/if}
+    <Button type="submit" pending={request.pending}>
       {cycle ? m.common_save() : m.projects_cycle_create()}
     </Button>
   </DialogFooter>

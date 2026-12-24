@@ -1,7 +1,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import {
@@ -22,6 +21,7 @@
     SelectValue,
   } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { TemplateSourceProject, TemplateWorkspaceOption } from './template-types';
   import { invalidateProjectTemplates } from './template-select-state.svelte.ts';
 
@@ -69,7 +69,7 @@
   let description = $state(initial.description);
   let workspaceId = $state(initial.workspaceId);
   let errors = $state<Errors>({});
-  let pending = $state(false);
+  const request = new ActionRunner();
   // Svelte's autofocus only works when nothing has focus; focus on mount instead.
   const focusOnMount = (node: HTMLElement) => node.focus();
 
@@ -83,28 +83,19 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    pending = true;
-    try {
-      const shared = workspaceId === PRIVATE ? null : workspaceId;
-      let result: ProjectTemplateResult;
-      try {
-        result = template
-          ? await updateProjectTemplate({ id: template.id, name, description, workspaceId: shared })
-          : await createProjectTemplate({ projectId, name, description, workspaceId: shared });
-      } catch {
-        errors = { server: m.common_error_generic() };
-        return;
-      }
-      if (!result.ok) {
-        errors = { [result.field ?? 'server']: result.error };
-        return;
-      }
-      invalidateProjectTemplates();
-      toast.success(editing ? m.projects_template_updated() : m.projects_template_saved({ name: name.trim() }));
-      onDone(result.template);
-    } finally {
-      pending = false;
-    }
+    const shared = workspaceId === PRIVATE ? null : workspaceId;
+    const result = await request.run(
+      () =>
+        template
+          ? updateProjectTemplate({ id: template.id, name, description, workspaceId: shared })
+          : createProjectTemplate({ projectId, name, description, workspaceId: shared }),
+      (failure) => (errors = { [failure.field ?? 'server']: failure.error }),
+      m.common_error_generic(),
+    );
+    if (!result) return;
+    invalidateProjectTemplates();
+    toast.success(editing ? m.projects_template_updated() : m.projects_template_saved({ name: name.trim() }));
+    onDone(result.template);
   }
 </script>
 
@@ -210,8 +201,7 @@
 
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onCancel}>{m.common_cancel()}</Button>
-    <Button type="submit" disabled={pending || !name.trim() || (!editing && !projectId)}>
-      {#if pending}<Loader2Icon class="animate-spin" />{/if}
+    <Button type="submit" pending={request.pending} disabled={!name.trim() || (!editing && !projectId)}>
       {editing ? m.common_save() : m.projects_template_save()}
     </Button>
   </DialogFooter>

@@ -23,6 +23,7 @@
   } from '@/lib/components/ui/dropdown-menu';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Avatar, LabelChip } from '@/lib/components/ui-icons';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     workspaceId,
@@ -41,36 +42,22 @@
     { value: 'member', label: m.projects_role_member() },
   ];
 
-  let isPending = $state(false);
+  const request = new ActionRunner();
   const canChangeRole = $derived(canChangeMemberRole(viewerRole, member.role, isSelf));
   const canRemove = $derived(canRemoveMember(viewerRole, member.role, isSelf));
 
   async function changeRole(role: string) {
-    isPending = true;
-    try {
-      const result = await updateWorkspaceMemberRole({
-        workspaceId,
-        userId: member.userId,
-        role: role as 'admin' | 'member',
-      });
-      if (!result) return;
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_ws_member_now({ name: member.name, role: role === 'admin' ? m.projects_role_admin() : m.projects_role_member() }));
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(() => updateWorkspaceMemberRole({
+      workspaceId,
+      userId: member.userId,
+      role: role as 'admin' | 'member',
+    }));
+    if (done) toast.success(m.projects_ws_member_now({ name: member.name, role: role === 'admin' ? m.projects_role_admin() : m.projects_role_member() }));
   }
 
   async function remove() {
-    isPending = true;
-    try {
-      const result = await removeWorkspaceMember({ workspaceId, userId: member.userId });
-      if (!result) return;
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_member_removed({ name: member.name }));
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(() => removeWorkspaceMember({ workspaceId, userId: member.userId }));
+    if (done) toast.success(m.projects_member_removed({ name: member.name }));
   }
 </script>
 
@@ -89,7 +76,7 @@
   </a>
   {#if canChangeRole}
     <!-- Strictly controlled: shows the server role until the refresh lands. -->
-    <Select items={ROLE_ITEMS} bind:value={() => member.role, (v) => changeRole(v)} disabled={isPending}>
+    <Select items={ROLE_ITEMS} bind:value={() => member.role, (v) => changeRole(v)} disabled={request.pending}>
       <SelectTrigger size="sm" class="w-28" aria-label={m.projects_ws_role_of({ name: member.name })}>
         <SelectValue />
       </SelectTrigger>
@@ -107,8 +94,8 @@
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="icon-sm" aria-label={m.projects_ws_member_actions({ name: member.name })} disabled={isPending}>
-            {#if isPending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
+          <Button {...props} variant="ghost" size="icon-sm" aria-label={m.projects_ws_member_actions({ name: member.name })} disabled={request.pending}>
+            {#if request.pending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
           </Button>
         {/snippet}
       </DropdownMenuTrigger>

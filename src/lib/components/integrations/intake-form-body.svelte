@@ -3,7 +3,6 @@
   import { m } from '@/lib/i18n';
   import { tick } from 'svelte';
   import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
 
   import { submitIntakeRequest, type IntakeField, type IntakeFormState } from '@/lib/actions/intake';
   import Field from '@/lib/components/settings/field.svelte';
@@ -123,8 +122,7 @@
     {/if}
 
     <div>
-      <Button type="submit" disabled={pending}>
-        {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
+      <Button type="submit" {pending}>
         {m.settings_int_intake_send()}
       </Button>
     </div>

@@ -3,7 +3,6 @@
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { changeProjectKey, type ProjectSettingsState } from '@/lib/actions/project-settings';
   import { Button } from '@/lib/components/ui/button';
@@ -71,8 +70,7 @@
       {#if form.networkError || form.state.errors?.server}
         <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
       {/if}
-      <Button type="submit" variant="outline" disabled={form.pending || !changed}>
-        {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
+      <Button type="submit" variant="outline" pending={form.pending} disabled={!changed}>
         {m.settings_project_change_key()}
       </Button>
     </div>

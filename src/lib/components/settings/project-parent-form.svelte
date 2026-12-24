@@ -1,7 +1,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { updateProjectParent, type ProjectSettingsState } from '@/lib/actions/project-settings';
   import { Button } from '@/lib/components/ui/button';
@@ -75,9 +74,9 @@
       <Button
         type="submit"
         variant="outline"
-        disabled={form.pending || value === (parentId ?? NO_PARENT)}
+        pending={form.pending}
+        disabled={value === (parentId ?? NO_PARENT)}
       >
-        {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
         {m.settings_project_save_parent()}
       </Button>
     </div>

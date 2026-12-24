@@ -10,19 +10,10 @@
 
   import { revokeOAuthConsent } from '@/lib/actions/oauth-apps';
   import { relativeTime } from '@/lib/relative-time';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { describeScope, safeHref, type AuthorizedAppView } from '@/lib/oauth-model';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import AppIcon from './app-icon.svelte';
 
   let { apps: initial }: { apps: AuthorizedAppView[] } = $props();
@@ -99,20 +90,11 @@
     </ul>
   {/if}
 
-  <AlertDialog open={!!revoking} onOpenChange={(open) => !open && (revoking = null)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.settings_oauth_revoke_title({ name: revoking?.name ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.settings_oauth_revoke_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" onclick={() => revoking && revoke(revoking)}>
-          {m.settings_oauth_revoke()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => !!revoking, (open) => !open && (revoking = null)}
+    title={m.settings_oauth_revoke_title({ name: revoking?.name ?? '' })}
+    description={m.settings_oauth_revoke_desc()}
+    confirm={m.settings_oauth_revoke()}
+    onConfirm={() => revoking && revoke(revoking)}
+  />
 </section>

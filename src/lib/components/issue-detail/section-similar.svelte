@@ -41,6 +41,7 @@
   import type { IssueRow } from '@/lib/issue-model';
   import { loadWithPage } from '@/lib/svelte/load-with-page.svelte';
   import type { SimilarIssue } from '@/lib/similarity';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let { issue, mutations }: { issue: IssueRow; mutations: IssueMutations } = $props();
 
@@ -49,7 +50,7 @@
   // Tagged with the issue it belongs to, so switching issues never shows stale rows.
   let loaded = $state.raw<{ issueId: string; similar: SimilarIssue[] } | null>(null);
   let dismissed = $state.raw<{ issueId: string; ids: string[] } | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   // Title edits change what "similar" means; the saved title arrives with the page's data.
   loadWithPage(() => [issue.projectId, issue.id], ([projectId, issueId], isCurrent) => {
@@ -82,28 +83,17 @@
     const projectId = issue.projectId;
     const issueId = issue.id;
     const key = issue.key;
-    pending = true;
-    try {
-      const result = await addIssueRelation({
-        projectId,
-        ticketId: issueId,
-        relatedTicketId: other.id,
-        kind: 'duplicate_of',
-      });
-      if (!result.ok) {
-        toast.error(actionErrorText(result.error));
-        return;
-      }
-      if (result.warning) toast.warning(result.warning);
-      else toast.success(m.issues_relations_marked_duplicate({ key, other: other.key }));
-      // It's related now, so it no longer belongs in this list.
-      if (loaded && loaded.issueId === issueId) {
-        loaded = { issueId, similar: loaded.similar.filter((s) => s.issue.id !== other.id) };
-      }
-    } catch {
-      toast.error(m.issues_similar_failed());
-    } finally {
-      pending = false;
+    const result = await request.run(
+      () => addIssueRelation({ projectId, ticketId: issueId, relatedTicketId: other.id, kind: 'duplicate_of' }),
+      (failure) => toast.error(actionErrorText(failure.error)),
+      m.issues_similar_failed(),
+    );
+    if (!result) return;
+    if (result.warning) toast.warning(result.warning);
+    else toast.success(m.issues_relations_marked_duplicate({ key, other: other.key }));
+    // It's related now, so it no longer belongs in this list.
+    if (loaded && loaded.issueId === issueId) {
+      loaded = { issueId, similar: loaded.similar.filter((s) => s.issue.id !== other.id) };
     }
   }
 
@@ -126,7 +116,7 @@
               <Button
                 variant="ghost"
                 size="xs"
-                disabled={pending}
+                disabled={request.pending}
                 onclick={() => void markDuplicate(other)}
                 aria-label={m.issues_similar_mark_aria({ key: issue.key, other: other.key })}
                 class="gap-1 text-xs font-normal text-muted-foreground opacity-0 group-hover/ref:opacity-100 focus-visible:opacity-100"

@@ -33,16 +33,6 @@
   import PropertyRow from '@/lib/components/issue-detail/property-row.svelte';
   import FavoriteButton from '@/lib/components/navigation/favorite-button.svelte';
   import Timeline, { ZOOMS, type Zoom } from '@/lib/components/roadmap/timeline.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -61,6 +51,7 @@
     type InitiativeEpic,
     type InitiativeRow,
   } from '@/lib/initiative-model';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import AddEpicPicker from './add-epic-picker.svelte';
   import InitiativeDescription from './initiative-description.svelte';
   import InitiativeName from './initiative-name.svelte';
@@ -374,18 +365,12 @@
     {@render sidebar()}
   </div>
 
-  <AlertDialog bind:open={confirmDelete}>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.projects_initiative_delete_title({ name: initiative.name })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.projects_initiative_delete_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" onclick={remove}>{m.common_delete()}</AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={confirmDelete}
+    title={m.projects_initiative_delete_title({ name: initiative.name })}
+    description={m.projects_initiative_delete_desc()}
+    confirm={m.common_delete()}
+    onConfirm={remove}
+    size="default"
+  />
 </div>

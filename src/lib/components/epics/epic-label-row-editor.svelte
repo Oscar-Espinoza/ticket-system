@@ -9,6 +9,7 @@
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { EPIC_LABEL_NAME_MAX, type EpicLabelRow } from '@/lib/epic-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import ColorButton from './epic-label-color-button.svelte';
 
   let {
@@ -24,28 +25,12 @@
   // useDraft: a local draft that resets whenever the saved name changes.
   let draft = $derived(label.name);
   let confirming = $state(false);
-  let running = 0;
-  let pending = $state(false);
+  const request = new ActionRunner();
 
-  async function transition(fn: () => Promise<void>) {
-    running += 1;
-    pending = true;
-    try {
-      await fn();
-    } finally {
-      running -= 1;
-      if (running === 0) pending = false;
-    }
+  async function update(patch: { name?: string; color?: string }) {
+    const done = await request.run(() => updateEpicLabel({ projectId, id: label.id, ...patch }));
+    if (!done) draft = label.name;
   }
-
-  const update = (patch: { name?: string; color?: string }) =>
-    transition(async () => {
-      const result = await updateEpicLabel({ projectId, id: label.id, ...patch });
-      if (!result.ok) {
-        toast.error(result.error);
-        draft = label.name;
-      }
-    });
 
   const commitName = () => {
     const next = draft.trim();
@@ -53,12 +38,10 @@
     else if (next !== label.name) void update({ name: next });
   };
 
-  const remove = () =>
-    transition(async () => {
-      const result = await deleteEpicLabel({ projectId, id: label.id });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_label_deleted({ name: label.name }));
-    });
+  async function remove() {
+    const done = await request.run(() => deleteEpicLabel({ projectId, id: label.id }));
+    if (done) toast.success(m.projects_label_deleted({ name: label.name }));
+  }
 </script>
 
 <li class="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-accent/40">
@@ -67,7 +50,7 @@
     aria-label={m.projects_label_rename({ name: label.name })}
     bind:value={draft}
     maxlength={EPIC_LABEL_NAME_MAX}
-    disabled={pending}
+    disabled={request.pending}
     onblur={commitName}
     onkeydown={(e) => {
       if (e.key === 'Enter') {
@@ -86,7 +69,7 @@
   </span>
   {#if confirming}
     <span class="flex shrink-0 items-center gap-1">
-      <Button size="xs" variant="destructive" disabled={pending} onclick={remove}>
+      <Button size="xs" variant="destructive" disabled={request.pending} onclick={remove}>
         <CheckIcon />
         {m.common_delete()}
       </Button>

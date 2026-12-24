@@ -7,18 +7,9 @@
   import { toast } from 'svelte-sonner';
 
   import { deleteTemplate, type IssueTemplate } from '@/lib/actions/templates';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import TemplateEditor from './template-editor.svelte';
   import TemplateRow from './template-row.svelte';
   import { setCachedTemplates } from './templates-store.svelte';
@@ -92,26 +83,11 @@
     />
   {/key}
 
-  <AlertDialog bind:open={() => deleting !== null, (open) => !open && (deleting = null)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.issues_tpl_delete_title({ name: deleting?.name ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.issues_tpl_delete_description()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            if (deleting) void confirmDelete(deleting);
-            deleting = null;
-          }}
-        >
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
+    title={m.issues_tpl_delete_title({ name: deleting?.name ?? '' })}
+    description={m.issues_tpl_delete_description()}
+    confirm={m.common_delete()}
+    onConfirm={() => deleting && confirmDelete(deleting)}
+  />
 </div>

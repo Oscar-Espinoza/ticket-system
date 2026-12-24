@@ -2,7 +2,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { createWorkspaceProject } from '@/lib/actions/workspaces';
@@ -18,6 +17,7 @@
   } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     open,
@@ -34,7 +34,7 @@
   let templateId = $state('');
   const templates = useProjectTemplates(() => open);
   let errors = $state<{ name?: string; ticketKey?: string; server?: string }>({});
-  let isPending = $state(false);
+  const request = new ActionRunner();
 
   function close() {
     name = '';
@@ -46,26 +46,22 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    isPending = true;
-    try {
-      const result = await createWorkspaceProject({
+    const result = await request.run(
+      () => createWorkspaceProject({
         workspaceId,
         name,
         ticketKey,
         templateId: templateId || undefined,
-      });
-      if (!result) return;
-      if (!result.ok) {
-        const field = result.field === 'name' || result.field === 'ticketKey' ? result.field : 'server';
-        errors = { [field]: result.error };
-        return;
-      }
-      toast.success(m.projects_create_project_created());
-      close();
-      if (result.projectId) void goto(`/dashboard/projects/${result.projectId}`);
-    } finally {
-      isPending = false;
-    }
+      }),
+      (failure) => {
+        const field = failure.field === 'name' || failure.field === 'ticketKey' ? failure.field : 'server';
+        errors = { [field]: failure.error };
+      },
+    );
+    if (!result) return;
+    toast.success(m.projects_create_project_created());
+    close();
+    if (result.projectId) void goto(`/dashboard/projects/${result.projectId}`);
   }
 </script>
 
@@ -129,8 +125,7 @@
       {#if errors.server}<p class="text-sm text-destructive">{errors.server}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={close}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={isPending || !name.trim() || ticketKey.length < 2}>
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!name.trim() || ticketKey.length < 2}>
           {m.projects_create_project_title()}
         </Button>
       </DialogFooter>

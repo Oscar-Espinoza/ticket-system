@@ -15,20 +15,12 @@
 
   // The wrappers refresh the page data after they resolve (router refresh).
   import { removeWorkspaceSso, setSsoEnforced } from '@/lib/actions/security';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { EmptyState, LabelChip } from '@/lib/components/ui-icons';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import SsoForm from './workspace-sso-form.svelte';
   import type { SsoProviderView, SsoUrls } from './sso-types';
 
@@ -59,40 +51,20 @@
   let editing = $state(false);
   let removing = $state(false);
   let enforced = $state(untrack(() => initialEnforced));
-  // In-flight counter: one pending flag for both actions.
-  let running = $state(0);
-  const pending = $derived(running > 0);
+  const request = new ActionRunner();
 
-  async function transition(task: () => Promise<void>) {
-    running++;
-    try {
-      await task();
-    } finally {
-      running--;
-    }
-  }
-
-  function toggleEnforced(next: boolean) {
+  async function toggleEnforced(next: boolean) {
     enforced = next;
-    void transition(async () => {
-      const result = await setSsoEnforced({ workspaceId, enforced: next });
-      if (result.ok) {
-        toast.success(next ? m.settings_sec_sso_required_toast() : m.settings_sec_sso_not_required_toast());
-      } else {
-        enforced = !next;
-        toast.error(result.error);
-      }
-    });
+    const done = await request.run(() => setSsoEnforced({ workspaceId, enforced: next }));
+    if (done) toast.success(next ? m.settings_sec_sso_required_toast() : m.settings_sec_sso_not_required_toast());
+    else enforced = !next;
   }
 
-  function remove() {
-    void transition(async () => {
-      const result = await removeWorkspaceSso({ workspaceId });
-      if (result.ok) {
-        toast.success(m.settings_sec_sso_removed_toast());
-        enforced = false;
-      } else toast.error(result.error);
-    });
+  async function remove() {
+    const done = await request.run(() => removeWorkspaceSso({ workspaceId }));
+    if (!done) return;
+    toast.success(m.settings_sec_sso_removed_toast());
+    enforced = false;
   }
 
   const showForm = $derived(editing || !provider);
@@ -145,7 +117,7 @@
           {m.settings_sec_require_sso_desc({ domain: provider.domain })}
         </p>
       </div>
-      <Switch id="sso-enforced" bind:checked={() => enforced, toggleEnforced} disabled={pending} />
+      <Switch id="sso-enforced" bind:checked={() => enforced, toggleEnforced} disabled={request.pending} />
     </div>
 
     {#if unverifiedDomainMemberCount > 0}
@@ -186,18 +158,11 @@
     />
   {/if}
 
-  <AlertDialog bind:open={removing}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.settings_sec_sso_remove_title()}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.settings_sec_sso_remove_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" onclick={remove}>{m.common_remove()}</AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={removing}
+    title={m.settings_sec_sso_remove_title()}
+    description={m.settings_sec_sso_remove_desc()}
+    confirm={m.common_remove()}
+    onConfirm={remove}
+  />
 </div>

@@ -3,8 +3,6 @@
   import { m } from '@/lib/i18n';
   // Placeholder swapped for the workspace name in bold (messages can't hold markup).
   const NAME_MARK = '\u0001';
-
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import type { EligibleProject } from '@/lib/workspace-types';
@@ -19,6 +17,7 @@
     DialogTitle,
   } from '@/lib/components/ui/dialog';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     open,
@@ -34,7 +33,7 @@
 
   let projectId = $state('');
   let error = $state<string | null>(null);
-  let isPending = $state(false);
+  const request = new ActionRunner();
   const selected = $derived(eligible.find((project) => project.id === projectId));
   const items = $derived(eligible.map((p) => ({ value: p.id, label: p.name })));
 
@@ -47,19 +46,13 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!projectId) return;
-    isPending = true;
-    try {
-      const result = await addProjectToWorkspace({ workspaceId, projectId });
-      if (!result) return;
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.projects_ws_project_added({ name: selected?.name ?? m.common_project() }));
-      close();
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(
+      () => addProjectToWorkspace({ workspaceId, projectId }),
+      (failure) => (error = failure.error),
+    );
+    if (!done) return;
+    toast.success(m.projects_ws_project_added({ name: selected?.name ?? m.common_project() }));
+    close();
   }
 </script>
 
@@ -112,8 +105,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={close}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={isPending || !projectId}>
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!projectId}>
           {m.projects_ws_add_project()}
         </Button>
       </DialogFooter>

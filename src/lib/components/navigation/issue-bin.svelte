@@ -28,20 +28,11 @@
   import { purgeIssue } from '@/lib/actions/tickets';
   import { useIssueMutations } from '@/lib/components/issues/use-issue-mutations.svelte';
   import { useProjectPermission, useProjectData } from '@/lib/components/project/project-data.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { m } from '@/lib/i18n';
   import { Input } from '@/lib/components/ui/input';
   import { EmptyState } from '@/lib/components/ui-icons';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import NavList from './list-navigation.svelte';
   import NavIssueRow from './nav-issue-row.svelte';
 
@@ -153,21 +144,13 @@
       </NavList>
     {/if}
 
-    <AlertDialog open={confirm !== null} onOpenChange={(open) => !open && (confirm = null)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{m.editor_bin_purge_title({ key: confirm?.key ?? '' })}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {m.editor_bin_purge_body({ title: confirm?.title ?? '' })}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onclick={() => confirm && purge(confirm)}>
-            {m.editor_bin_purge()}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      bind:open={() => confirm !== null, (open) => !open && (confirm = null)}
+      title={m.editor_bin_purge_title({ key: confirm?.key ?? '' })}
+      description={m.editor_bin_purge_body({ title: confirm?.title ?? '' })}
+      confirm={m.editor_bin_purge()}
+      onConfirm={() => confirm && purge(confirm)}
+      size="default"
+    />
   </div>
 {/if}

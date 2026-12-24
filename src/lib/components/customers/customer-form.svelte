@@ -5,7 +5,7 @@
   import { toast } from 'svelte-sonner';
 
   import { m } from '@/lib/i18n';
-  import { createCustomer, updateCustomer } from '@/lib/actions/customers';
+  import { createCustomer, updateCustomer, type CustomerActionResult } from '@/lib/actions/customers';
   import MemberPicker from '@/lib/components/epics/member-picker.svelte';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
@@ -25,6 +25,7 @@
     type CustomerRow,
     type CustomerStatus,
   } from '@/lib/customer-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import { STATUS_DOT_CLASS } from './customer-glyphs';
 
   type Field = 'name' | 'domains' | 'tier' | 'revenue' | 'size' | 'ownerId';
@@ -70,13 +71,13 @@
   // svelte-ignore state_referenced_locally
   let ownerId = $state<string | null>(customer ? (customer.owner?.id ?? null) : data.viewer.id);
   let error = $state<{ message: string; field?: Field } | null>(null);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   const owner = $derived(data.members.find((m) => m.id === ownerId) ?? customer?.owner ?? null);
 
   async function submit(event?: Event) {
     event?.preventDefault();
-    if (!name.trim() || pending) return;
+    if (!name.trim() || request.pending) return;
     const revenueValue = parseAmount(revenue);
     const sizeValue = parseAmount(size);
     if (Number.isNaN(revenueValue)) {
@@ -97,31 +98,17 @@
       ownerId,
     };
     const projectId = data.project.id;
-    pending = true;
-    try {
-      if (customer) {
-        const result = await updateCustomer({ projectId, id: customer.id, patch: input });
-        if (!result) return;
-        if (!result.ok) {
-          error = { message: result.error, field: result.field as Field | undefined };
-          return;
-        }
-        toast.success(m.auth_customers_updated());
-        onDone();
-        return;
-      }
-      const result = await createCustomer({ projectId, ...input });
-      if (!result) return;
-      if (!result.ok) {
-        error = { message: result.error, field: result.field as Field | undefined };
-        return;
-      }
-      toast.success(m.auth_customers_created({ name: name.trim() }));
-      onDone();
-      if (openAfterCreate) void goto(customerPath(projectId, result.id));
-    } finally {
-      pending = false;
-    }
+    const result = await request.run<CustomerActionResult<{ id?: string }>>(
+      () =>
+        customer
+          ? updateCustomer({ projectId, id: customer.id, patch: input })
+          : createCustomer({ projectId, ...input }),
+      (failure) => (error = { message: failure.error, field: failure.field as Field | undefined }),
+    );
+    if (!result) return;
+    toast.success(customer ? m.auth_customers_updated() : m.auth_customers_created({ name: name.trim() }));
+    onDone();
+    if (openAfterCreate && result.id) void goto(customerPath(projectId, result.id));
   }
 
   const invalid = (field: Field) => (error?.field === field ? true : undefined);
@@ -267,7 +254,7 @@
   {/if}
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onDone}>{m.common_cancel()}</Button>
-    <Button type="submit" disabled={!name.trim() || pending}>
+    <Button type="submit" disabled={!name.trim() || request.pending}>
       {customer ? m.common_save() : m.auth_customers_create()}
     </Button>
   </DialogFooter>

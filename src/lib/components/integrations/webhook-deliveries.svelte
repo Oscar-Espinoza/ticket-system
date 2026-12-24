@@ -143,8 +143,7 @@
       >
         {#snippet icon()}<HistoryIcon />{/snippet}
         {#snippet action()}
-          <Button variant="outline" disabled={testing} onclick={test}>
-            {#if testing}<LoaderCircleIcon class="animate-spin" />{/if}
+          <Button variant="outline" pending={testing} onclick={test}>
             {m.settings_wh_send_test()}
           </Button>
         {/snippet}

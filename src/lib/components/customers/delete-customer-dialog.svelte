@@ -7,16 +7,8 @@
   import type { CustomerRow } from '@/lib/customer-model';
   import { deleteCustomer } from '@/lib/actions/customers';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   let {
     customer,
@@ -30,47 +22,25 @@
   } = $props();
 
   const data = useProjectData();
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function remove() {
-    if (!customer || pending) return;
+    if (!customer || request.pending) return;
     const target = customer;
-    pending = true;
-    try {
-      const result = await deleteCustomer({ projectId: data.project.id, id: target.id });
-      if (!result) return;
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success(m.auth_customers_deleted({ name: target.name }));
-      onOpenChange(false);
-      onDeleted?.();
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(() => deleteCustomer({ projectId: data.project.id, id: target.id }));
+    if (!done) return;
+    toast.success(m.auth_customers_deleted({ name: target.name }));
+    onOpenChange(false);
+    onDeleted?.();
   }
 </script>
 
-<!-- Strictly controlled: open exactly while `customer` is set. -->
-<AlertDialog bind:open={() => customer !== null, (next) => onOpenChange(next)}>
-  <AlertDialogContent size="sm">
-    <AlertDialogHeader>
-      <AlertDialogTitle>{m.auth_customers_delete_title({ name: customer?.name ?? '' })}</AlertDialogTitle>
-      <AlertDialogDescription>{m.auth_customers_delete_description()}</AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-      <AlertDialogAction
-        variant="destructive"
-        disabled={pending}
-        onclick={(event) => {
-          event.preventDefault();
-          void remove();
-        }}
-      >
-        {m.auth_customers_delete_confirm()}
-      </AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>
+<ConfirmDialog
+  bind:open={() => customer !== null, onOpenChange}
+  title={m.auth_customers_delete_title({ name: customer?.name ?? '' })}
+  description={m.auth_customers_delete_description()}
+  confirm={m.auth_customers_delete_confirm()}
+  onConfirm={remove}
+  pending={request.pending}
+  keepOpen
+/>

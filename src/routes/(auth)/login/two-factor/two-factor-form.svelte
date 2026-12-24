@@ -5,7 +5,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { goto } from '$app/navigation';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { authClient } from '@/lib/svelte/auth-client';
   import { Button } from '@/lib/components/ui/button';
@@ -134,8 +133,7 @@
         <Label for="trust-device" class="font-normal">{m.auth_2fa_trust()}</Label>
       </div>
 
-      <Button type="submit" class="w-full" disabled={loading}>
-        {#if loading}<Loader2Icon class="animate-spin" />{/if}
+      <Button type="submit" class="w-full" pending={loading}>
         {loading ? m.auth_2fa_verifying() : m.auth_2fa_verify()}
       </Button>
       <div class="flex items-center justify-between text-sm">

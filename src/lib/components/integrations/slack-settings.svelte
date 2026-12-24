@@ -11,6 +11,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { SLACK_EVENTS, SLACK_URL_PREFIX, type SlackEventKind } from '@/lib/integrations/event-types';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -30,41 +31,25 @@
   // svelte-ignore state_referenced_locally
   let events = $state.raw<SlackEventKind[]>(savedUrl ? savedEvents : SLACK_EVENTS.map((e) => e.kind));
   let error = $state<string>();
-  let saving = $state(false);
-  let testing = $state(false);
+  const saving = new ActionRunner();
+  const testing = new ActionRunner();
 
   async function save(nextUrl = url) {
-    saving = true;
-    try {
-      const result = await saveSlackSettings({ projectId, url: nextUrl, events });
-      if (!result) throw new Error();
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      error = undefined;
-      connected = result.connected;
-      if (!result.connected) url = '';
-      toast.success(result.connected ? m.settings_int_slack_saved_toast() : m.settings_int_slack_disconnected_toast());
-    } catch {
-      error = m.common_error_generic();
-    } finally {
-      saving = false;
-    }
+    const result = await saving.run(
+      () => saveSlackSettings({ projectId, url: nextUrl, events }),
+      (failure) => (error = failure.error),
+      m.common_error_generic(),
+    );
+    if (!result) return;
+    error = undefined;
+    connected = result.connected;
+    if (!result.connected) url = '';
+    toast.success(result.connected ? m.settings_int_slack_saved_toast() : m.settings_int_slack_disconnected_toast());
   }
 
   async function test() {
-    testing = true;
-    try {
-      const result = await sendSlackTest({ projectId });
-      if (!result) throw new Error();
-      if (result.ok) toast.success(m.settings_int_slack_test_sent_toast());
-      else toast.error(result.error);
-    } catch {
-      error = m.common_error_generic();
-    } finally {
-      testing = false;
-    }
+    const done = await testing.run(() => sendSlackTest({ projectId }), undefined, m.common_error_generic());
+    if (done) toast.success(m.settings_int_slack_test_sent_toast());
   }
 
   const postParts = $derived(m.settings_int_slack_post_desc({ link: '\u0000' }).split('\u0000'));
@@ -126,13 +111,12 @@
 
     <div class="flex flex-wrap items-center gap-2">
       {#if !url.trim()}<p class="text-xs text-muted-foreground">{m.common_enter_webhook()}</p>{/if}
-      <Button type="submit" disabled={saving || !url.trim()}>
-        {#if saving}<LoaderCircleIcon class="animate-spin" />{/if}
+      <Button type="submit" pending={saving.pending} disabled={!url.trim()}>
         {connected ? m.common_save_changes() : m.settings_int_connect_slack()}
       </Button>
       {#if connected}
-        <Button type="button" variant="outline" onclick={test} disabled={testing}>
-          {#if testing}<LoaderCircleIcon class="animate-spin" />{:else}<SendIcon />{/if}
+        <Button type="button" variant="outline" onclick={test} disabled={testing.pending}>
+          {#if testing.pending}<LoaderCircleIcon class="animate-spin" />{:else}<SendIcon />{/if}
           {m.settings_int_send_test()}
         </Button>
         <Button
@@ -140,7 +124,7 @@
           variant="ghost"
           class="text-muted-foreground"
           onclick={() => save('')}
-          disabled={saving}
+          disabled={saving.pending}
         >
           {m.settings_int_disconnect()}
         </Button>

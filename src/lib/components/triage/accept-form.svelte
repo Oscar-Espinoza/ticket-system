@@ -4,7 +4,6 @@
   import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
@@ -143,8 +142,7 @@
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onCancel}>{m.common_cancel()}</Button>
     <!-- svelte-ignore a11y_autofocus -->
-    <Button type="submit" disabled={pending || !stateId} autofocus>
-      {#if pending}<LoaderCircle class="animate-spin" />{/if}
+    <Button type="submit" {pending} disabled={!stateId} autofocus>
       {m.issues_triage_accept()}
     </Button>
   </DialogFooter>

@@ -4,7 +4,6 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { Button } from '@/lib/components/ui/button';
   import {
@@ -68,8 +67,7 @@
       />
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={pending}>
-          {#if pending}<Loader2Icon class="animate-spin" />{/if}
+        <Button type="submit" variant={destructive ? 'destructive' : 'default'} {pending}>
           {confirmLabel}
         </Button>
       </DialogFooter>

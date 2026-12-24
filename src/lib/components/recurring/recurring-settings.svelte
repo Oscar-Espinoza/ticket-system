@@ -17,20 +17,11 @@
     runRecurringIssueNow,
     setRecurringIssueEnabled,
   } from '@/lib/actions/recurring';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { issuePath } from '@/lib/issue-links';
   import type { RecurringIssue } from '@/lib/recurring-schedule';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import RecurringEditor from './recurring-editor.svelte';
   import RecurringRow from './recurring-row.svelte';
 
@@ -126,29 +117,17 @@
     />
   {/key}
 
-  <AlertDialog bind:open={() => deleting !== null, (open) => !open && (deleting = null)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.projects_recurring_delete_title({ title: deleting?.title ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.projects_recurring_delete_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            const item = deleting;
-            deleting = null;
-            if (item) {
-              void act(() => deleteRecurringIssue({ projectId, id: item.id }), m.projects_recurring_deleted());
-            }
-          }}
-        >
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
+    title={m.projects_recurring_delete_title({ title: deleting?.title ?? '' })}
+    description={m.projects_recurring_delete_desc()}
+    confirm={m.common_delete()}
+    onConfirm={() => {
+      const item = deleting;
+      deleting = null;
+      if (item) {
+        void act(() => deleteRecurringIssue({ projectId, id: item.id }), m.projects_recurring_deleted());
+      }
+    }}
+  />
 </div>

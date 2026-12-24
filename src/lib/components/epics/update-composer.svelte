@@ -13,6 +13,7 @@
     isHealth,
     type Health,
   } from '@/lib/epic-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import HealthDot from './health-dot.svelte';
   import RichTextEditor from './rich-text-editor.svelte';
 
@@ -30,22 +31,14 @@
   // svelte-ignore state_referenced_locally
   let health = $state<Health>(initialHealth);
   let body = $state('');
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit() {
-    if (!body.trim() || pending) return;
-    pending = true;
-    try {
-      const result = await postEpicUpdate({ projectId, epicId, health, body });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      body = '';
-      toast.success(m.projects_update_posted());
-    } finally {
-      pending = false;
-    }
+    if (!body.trim() || request.pending) return;
+    const done = await request.run(() => postEpicUpdate({ projectId, epicId, health, body }));
+    if (!done) return;
+    body = '';
+    toast.success(m.projects_update_posted());
   }
 </script>
 
@@ -81,7 +74,7 @@
   />
   <div class="flex items-center gap-2">
     <span class="text-xs text-muted-foreground">{m.projects_update_shortcut()}</span>
-    <Button type="submit" size="sm" class="ml-auto" disabled={!body.trim() || pending}>
+    <Button type="submit" size="sm" class="ml-auto" disabled={!body.trim() || request.pending}>
       {m.projects_post_update()}
     </Button>
   </div>

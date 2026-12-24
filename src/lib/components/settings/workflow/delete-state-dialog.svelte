@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { deleteWorkflowState } from '@/lib/actions/workflow-states';
@@ -22,6 +21,7 @@
   } from '@/lib/components/ui/select';
   import { STATE_TYPE_LABEL, type WorkflowState } from '@/lib/issue-model';
   import { m } from '@/lib/i18n';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -42,7 +42,7 @@
   const others = $derived(states.filter((s) => s.id !== workflowState?.id));
   const sameType = $derived(others.filter((s) => s.type === workflowState?.type));
   let picked = $state<string | null>(null);
-  let isPending = $state(false);
+  const request = new ActionRunner();
   // Default: a sibling of the same type, else the first other state.
   const replacementId = $derived(picked ?? sameType[0]?.id ?? others[0]?.id ?? '');
   const replacement = $derived(others.find((s) => s.id === replacementId));
@@ -69,18 +69,10 @@
   async function confirm() {
     const target = workflowState;
     if (!target || !replacementId) return;
-    isPending = true;
-    try {
-      const result = await deleteWorkflowState({ projectId, id: target.id, replacementId });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success(m.settings_workflow_deleted_toast({ name: target.name }));
-      close();
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(() => deleteWorkflowState({ projectId, id: target.id, replacementId }));
+    if (!done) return;
+    toast.success(m.settings_workflow_deleted_toast({ name: target.name }));
+    close();
   }
 </script>
 
@@ -133,8 +125,7 @@
         {blocked ? m.common_close() : m.common_cancel()}
       </Button>
       {#if !blocked}
-        <Button variant="destructive" onclick={confirm} disabled={isPending || !replacementId}>
-          {#if isPending}<Loader2Icon class="animate-spin" />{/if}
+        <Button variant="destructive" onclick={confirm} pending={request.pending} disabled={!replacementId}>
           {count > 0 ? m.settings_workflow_move_delete() : m.settings_workflow_delete_state()}
         </Button>
       {/if}

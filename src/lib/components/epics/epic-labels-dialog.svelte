@@ -1,7 +1,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import { toast } from 'svelte-sonner';
 
   import { createEpicLabel } from '@/lib/actions/epic-labels';
   import { Button } from '@/lib/components/ui/button';
@@ -14,6 +13,7 @@
   } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { EPIC_COLORS, EPIC_LABEL_NAME_MAX, type EpicLabelRow } from '@/lib/epic-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import ColorButton from './epic-label-color-button.svelte';
   import EpicLabelRowEditor from './epic-label-row-editor.svelte';
 
@@ -36,22 +36,14 @@
 
   let name = $state('');
   let color = $state(EPIC_COLORS[0]);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function create() {
     if (!name.trim()) return;
-    pending = true;
-    try {
-      const result = await createEpicLabel({ projectId, name, color });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      name = '';
-      color = randomColor();
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(() => createEpicLabel({ projectId, name, color }));
+    if (!done) return;
+    name = '';
+    color = randomColor();
   }
 </script>
 
@@ -96,7 +88,7 @@
         maxlength={EPIC_LABEL_NAME_MAX}
         class="h-8"
       />
-      <Button type="submit" size="sm" disabled={pending || !name.trim()}>
+      <Button type="submit" size="sm" disabled={request.pending || !name.trim()}>
         <PlusIcon />
         {m.common_add()}
       </Button>

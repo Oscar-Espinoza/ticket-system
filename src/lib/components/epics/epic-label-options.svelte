@@ -28,6 +28,7 @@
     CommandList,
   } from '@/lib/components/ui/command';
   import { EPIC_COLORS, EPIC_LABEL_NAME_MAX } from '@/lib/epic-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   const CREATE = '__create';
   const randomColor = () => EPIC_COLORS[Math.floor(Math.random() * EPIC_COLORS.length)];
@@ -37,7 +38,7 @@
   let search = $state('');
   // Created here but not yet in the (revalidating) props.
   let created = $state.raw<EpicLabelRow[]>([]);
-  let creating = $state(false);
+  const request = new ActionRunner();
   const all = $derived([...labels, ...created.filter((c) => !labels.some((l) => l.id === c.id))]);
   const selected = $derived(new Set(value));
 
@@ -48,20 +49,13 @@
   const exact = $derived(all.some((l) => l.name.toLowerCase() === name.toLowerCase()));
 
   async function create() {
-    creating = true;
-    try {
-      const result = await createEpicLabel({ projectId, name, color: randomColor() });
-      if (!result.ok || !result.label) {
-        toast.error(result.ok ? m.projects_label_create_failed() : result.error);
-        return;
-      }
-      const label = result.label;
-      created = [...created, label];
-      search = '';
-      onChange([...value, label.id]);
-    } finally {
-      creating = false;
-    }
+    const result = await request.run(() => createEpicLabel({ projectId, name, color: randomColor() }));
+    if (!result) return;
+    const label = result.label;
+    if (!label) return void toast.error(m.projects_label_create_failed());
+    created = [...created, label];
+    search = '';
+    onChange([...value, label.id]);
   }
 </script>
 
@@ -86,7 +80,7 @@
         </CommandItem>
       {/each}
       {#if canCreate && name && !exact}
-        <CommandItem value={CREATE} forceMount disabled={creating} onSelect={create}>
+        <CommandItem value={CREATE} forceMount disabled={request.pending} onSelect={create}>
           <PlusIcon />
           <span class="truncate">{m.projects_label_create({ name: name.slice(0, EPIC_LABEL_NAME_MAX) })}</span>
         </CommandItem>

@@ -27,6 +27,7 @@
   } from '@/lib/components/ui/dropdown-menu';
   import { LabelChip } from '@/lib/components/ui-icons';
   import { announceSent, copyText } from '@/lib/components/invite-toasts';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     workspaceId,
@@ -38,34 +39,25 @@
     viewerRole: WorkspaceRole;
   } = $props();
 
-  let isPending = $state(false);
+  const request = new ActionRunner();
   // Rendered from a server snapshot; "expired" is recomputed whenever the row re-renders.
   const expiresAt = $derived(new Date(invitation.expiresAt));
   const expired = $derived(expiresAt.getTime() <= Date.now());
   const manageable = $derived(canManageRole(viewerRole, invitation.role));
 
   async function resend() {
-    isPending = true;
-    try {
-      const result = await resendWorkspaceInvitation({ workspaceId, invitationId: invitation.id });
-      if (!result) return;
-      if (!result.ok) toast.error(result.error);
-      else announceSent(invitation.email, result);
-    } finally {
-      isPending = false;
-    }
+    const result = await request.run(
+      () => resendWorkspaceInvitation({ workspaceId, invitationId: invitation.id }),
+    );
+    if (!result) return;
+    announceSent(invitation.email, result);
   }
 
   async function revoke() {
-    isPending = true;
-    try {
-      const result = await revokeWorkspaceInvitation({ workspaceId, invitationId: invitation.id });
-      if (!result) return;
-      if (!result.ok) toast.error(result.error);
-      else toast.success(m.projects_invitation_revoked({ email: invitation.email }));
-    } finally {
-      isPending = false;
-    }
+    const done = await request.run(
+      () => revokeWorkspaceInvitation({ workspaceId, invitationId: invitation.id }),
+    );
+    if (done) toast.success(m.projects_invitation_revoked({ email: invitation.email }));
   }
 </script>
 
@@ -90,9 +82,9 @@
           variant="ghost"
           size="icon-sm"
           aria-label={m.projects_invite_actions({ email: invitation.email })}
-          disabled={isPending}
+          disabled={request.pending}
         >
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
+          {#if request.pending}<LoaderCircleIcon class="animate-spin" />{:else}<EllipsisIcon />{/if}
         </Button>
       {/snippet}
     </DropdownMenuTrigger>

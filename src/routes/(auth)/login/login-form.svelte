@@ -325,8 +325,7 @@
 
         {#if formError}<p role="alert" class="text-destructive text-sm" data-form-error>{formError}</p>{/if}
 
-        <Button type="submit" class="w-full" disabled={loading}>
-          {#if loading}<Loader2Icon class="animate-spin" />{/if}
+        <Button type="submit" class="w-full" pending={loading}>
           {loading ? m.auth_signing_in() : m.auth_sign_in()}
         </Button>
       </form>

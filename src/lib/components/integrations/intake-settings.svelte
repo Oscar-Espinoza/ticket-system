@@ -7,20 +7,11 @@
 
   import { customersPath } from '@/lib/customer-model';
   import { rotateIntakeToken, setIntakeEnabled } from '@/lib/actions/intake';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import CopyField from './copy-field.svelte';
 
   let {
@@ -38,25 +29,14 @@
   // svelte-ignore state_referenced_locally
   let url = $state(initialUrl);
   let failure = $state<string>();
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function run(task: () => ReturnType<typeof rotateIntakeToken>, success: string) {
     failure = undefined;
-    pending = true;
-    try {
-      const result = await task();
-      if (!result) throw new Error();
-      if (!result.ok) {
-        failure = result.error;
-        return;
-      }
-      url = result.url;
-      toast.success(success);
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(task, (refused) => (failure = refused.error));
+    if (!result) return;
+    url = result.url;
+    toast.success(success);
   }
 
   const customersParts = $derived(m.settings_int_intake_customers({ link: '\u0000' }).split('\u0000'));
@@ -79,7 +59,7 @@
           () => setIntakeEnabled({ projectId, enabled: on }),
           on ? m.settings_int_intake_enabled_toast() : m.settings_int_intake_off_toast(),
         )}
-      disabled={!canEdit || pending}
+      disabled={!canEdit || request.pending}
       class="mt-0.5"
     />
     <div>
@@ -103,30 +83,20 @@
           {m.settings_int_open_form()}
         </Button>
         {#if canEdit}
-          <AlertDialog>
-            <AlertDialogTrigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="ghost" size="sm" disabled={pending}>
-                  {#if pending}<LoaderCircleIcon class="animate-spin" />{:else}<RefreshCwIcon />{/if}
-                  {m.settings_int_rotate_link()}
-                </Button>
-              {/snippet}
-            </AlertDialogTrigger>
-            <AlertDialogContent size="sm">
-              <AlertDialogHeader>
-                <AlertDialogTitle>{m.settings_int_rotate_title()}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {m.settings_int_rotate_desc()}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-                <AlertDialogAction onclick={() => run(() => rotateIntakeToken({ projectId }), m.settings_int_new_link_toast())}>
-                  {m.settings_int_rotate_link()}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <ConfirmDialog
+            title={m.settings_int_rotate_title()}
+            description={m.settings_int_rotate_desc()}
+            confirm={m.settings_int_rotate_link()}
+            onConfirm={() => run(() => rotateIntakeToken({ projectId }), m.settings_int_new_link_toast())}
+            variant="default"
+          >
+            {#snippet trigger({ props })}
+              <Button {...props} variant="ghost" size="sm" disabled={request.pending}>
+                {#if request.pending}<LoaderCircleIcon class="animate-spin" />{:else}<RefreshCwIcon />{/if}
+                {m.settings_int_rotate_link()}
+              </Button>
+            {/snippet}
+          </ConfirmDialog>
         {/if}
       </div>
     </div>

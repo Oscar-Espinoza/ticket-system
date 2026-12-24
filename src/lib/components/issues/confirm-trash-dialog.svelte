@@ -4,17 +4,8 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import type { IssueRow } from '@/lib/issue-model';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   let {
     issues,
@@ -30,19 +21,12 @@
   const one = $derived(issues.length === 1 ? issues[0] : null);
 </script>
 
-<AlertDialog open={issues.length > 0} {onOpenChange}>
-  <AlertDialogContent size="sm">
-    <AlertDialogHeader>
-      <AlertDialogTitle>
-        {one ? m.issues_trash_confirm_one({ key: one.key }) : m.issues_trash_confirm_many({ count: issues.length })}
-      </AlertDialogTitle>
-      <AlertDialogDescription>
-        {one ? m.issues_trash_restore_one({ title: one.title }) : m.issues_trash_restore_many()}
-      </AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-      <AlertDialogAction variant="destructive" onclick={onConfirm}>{m.issues_move_to_trash()}</AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>
+<ConfirmDialog
+  bind:open={() => issues.length > 0, onOpenChange}
+  title={one
+    ? m.issues_trash_confirm_one({ key: one.key })
+    : m.issues_trash_confirm_many({ count: issues.length })}
+  description={one ? m.issues_trash_restore_one({ title: one.title }) : m.issues_trash_restore_many()}
+  confirm={m.issues_move_to_trash()}
+  {onConfirm}
+/>

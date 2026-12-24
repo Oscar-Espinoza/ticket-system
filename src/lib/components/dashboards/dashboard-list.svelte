@@ -12,16 +12,6 @@
   import { toast } from 'svelte-sonner';
 
   import { deleteDashboard, duplicateDashboard } from '@/lib/actions/dashboards';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -35,6 +25,7 @@
   import { formatDate, m } from '@/lib/i18n';
   import { dashboardHref } from '@/lib/widget-model';
   import { relativeTime } from '@/lib/relative-time';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   let { dashboards }: { dashboards: DashboardSummary[] } = $props();
 
@@ -164,32 +155,12 @@
 {:else}
   {@render section('dashboards-mine', m.editor_dash_yours(), mine)}
   {@render section('dashboards-shared', m.editor_dash_shared_with_you(), shared)}
-  <AlertDialog
-    open={deleting !== null}
-    onOpenChange={(open) => {
-      if (!open) deleting = null;
-    }}
-  >
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.editor_dash_delete_title({ name: deleting?.name ?? '' })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {deleting?.shared ? m.editor_dash_delete_body_shared() : m.editor_dash_delete_body()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            const target = deleting;
-            if (!target) return;
-            remove(target);
-          }}
-        >
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
+    title={m.editor_dash_delete_title({ name: deleting?.name ?? '' })}
+    description={deleting?.shared ? m.editor_dash_delete_body_shared() : m.editor_dash_delete_body()}
+    confirm={m.common_delete()}
+    onConfirm={() => deleting && remove(deleting)}
+    size="default"
+  />
 {/if}

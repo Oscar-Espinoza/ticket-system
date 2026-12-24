@@ -27,7 +27,6 @@
   import { goto } from '$app/navigation';
   // lucide 1.17 dropped the `Github` brand icon; GitBranch stands in.
   import GitBranchIcon from '@lucide/svelte/icons/git-branch';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { MAX_NAME_LENGTH, MIN_PASSWORD_LENGTH } from '@/lib/auth-rules';
   import { authClient } from '@/lib/svelte/auth-client';
@@ -211,8 +210,7 @@
 
       {#if formError}<p class="text-destructive text-sm">{formError}</p>{/if}
 
-      <Button type="submit" class="w-full" disabled={loading}>
-        {#if loading}<Loader2Icon class="animate-spin" />{/if}
+      <Button type="submit" class="w-full" pending={loading}>
         {loading ? m.auth_signup_creating() : m.auth_signup_title()}
       </Button>
     </form>

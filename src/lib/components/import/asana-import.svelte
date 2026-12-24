@@ -4,7 +4,6 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import {
@@ -176,8 +175,7 @@
         }}
         disabled={pending}
       />
-      <Button variant="outline" disabled={!project || pending} onclick={fetchTasks}>
-        {#if pending}<Loader2Icon class="animate-spin" />{/if}
+      <Button variant="outline" {pending} disabled={!project} onclick={fetchTasks}>
         {m.auth_import_fetch_tasks()}
       </Button>
     </div>

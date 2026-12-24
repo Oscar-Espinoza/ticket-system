@@ -21,7 +21,6 @@
   import { DATE_MEDIUM_LOCAL_FORMAT } from '@/lib/format';
   import { untrack } from 'svelte';
   import LaptopIcon from '@lucide/svelte/icons/laptop';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
   import { toast } from 'svelte-sonner';
 
@@ -30,13 +29,14 @@
   import { Button } from '@/lib/components/ui/button';
   import { LabelChip } from '@/lib/components/ui-icons';
   import { describeUserAgent, isMobileUserAgent } from '@/lib/components/security/user-agent';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let { sessions: initial, currentId }: { sessions: SessionView[]; currentId: string } = $props();
 
   // useState(initial): seeded once, then local.
   let sessions = $state(untrack(() => initial));
   let pendingId = $state<string | null>(null);
-  let pendingAll = $state(false);
+  const pendingAll = new ActionRunner();
   const others = $derived(sessions.filter((s) => s.id !== currentId));
 
   async function revoke(id: string) {
@@ -50,16 +50,10 @@
   }
 
   async function revokeAll() {
-    pendingAll = true;
-    try {
-      const result = await revokeOtherSessions();
-      if (result.ok) {
-        sessions = sessions.filter((s) => s.id === currentId);
-        toast.success(m.settings_sec_all_signed_out_toast());
-      } else toast.error(result.error);
-    } finally {
-      pendingAll = false;
-    }
+    const done = await pendingAll.run(() => revokeOtherSessions());
+    if (!done) return;
+    sessions = sessions.filter((s) => s.id === currentId);
+    toast.success(m.settings_sec_all_signed_out_toast());
   }
 </script>
 
@@ -91,10 +85,9 @@
           <Button
             variant="ghost"
             size="sm"
-            disabled={pendingId === session.id}
+            pending={pendingId === session.id}
             onclick={() => revoke(session.id)}
           >
-            {#if pendingId === session.id}<Loader2Icon class="animate-spin" />{/if}
             {m.settings_sec_sign_out()}
           </Button>
         {/if}
@@ -104,8 +97,7 @@
   <div class="flex items-center justify-between gap-4">
     <p class="text-xs text-muted-foreground">{m.settings_sec_sessions_note()}</p>
     {#if others.length > 0}
-      <Button variant="outline" size="sm" disabled={pendingAll} onclick={revokeAll}>
-        {#if pendingAll}<Loader2Icon class="animate-spin" />{/if}
+      <Button variant="outline" size="sm" pending={pendingAll.pending} onclick={revokeAll}>
         {m.settings_sec_sign_out_others()}
       </Button>
     {/if}

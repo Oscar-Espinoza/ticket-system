@@ -3,18 +3,8 @@
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import UnplugIcon from '@lucide/svelte/icons/unplug';
 
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   let {
     name,
@@ -31,23 +21,17 @@
   } = $props();
 </script>
 
-<AlertDialog>
-  <AlertDialogTrigger>
-    {#snippet child({ props })}
-      <Button {...props} variant="ghost" size="sm" {disabled}>
-        {#if pending}<Loader2Icon class="animate-spin" />{:else}<UnplugIcon />{/if}
-        {m.settings_dev_disconnect()}
-      </Button>
-    {/snippet}
-  </AlertDialogTrigger>
-  <AlertDialogContent>
-    <AlertDialogHeader>
-      <AlertDialogTitle>{m.settings_dev_disconnect_title({ name })}</AlertDialogTitle>
-      <AlertDialogDescription>{description}</AlertDialogDescription>
-    </AlertDialogHeader>
-    <AlertDialogFooter>
-      <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-      <AlertDialogAction variant="destructive" onclick={onConfirm}>{m.settings_dev_disconnect()}</AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialog>
+<ConfirmDialog
+  title={m.settings_dev_disconnect_title({ name })}
+  {description}
+  confirm={m.settings_dev_disconnect()}
+  {onConfirm}
+  size="default"
+>
+  {#snippet trigger({ props })}
+    <Button {...props} variant="ghost" size="sm" {disabled}>
+      {#if pending}<Loader2Icon class="animate-spin" />{:else}<UnplugIcon />{/if}
+      {m.settings_dev_disconnect()}
+    </Button>
+  {/snippet}
+</ConfirmDialog>

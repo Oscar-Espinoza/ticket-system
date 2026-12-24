@@ -18,6 +18,7 @@
   import { createLabel } from '@/lib/actions/labels';
   import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/lib/components/ui/command';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import { keywordFilter, LABEL_COLORS } from './picker-utils';
 
   let { value, onChange }: LabelOptionsProps = $props();
@@ -25,7 +26,7 @@
   const data = useProjectData();
   const canCreate = useProjectPermission('write');
   let search = $state('');
-  let creating = $state(false);
+  const request = new ActionRunner();
   const selected = $derived(new Set(value));
 
   const toggle = (id: string) =>
@@ -35,19 +36,12 @@
   const exact = $derived(data.labels.some((l) => l.name.toLowerCase() === name.toLowerCase()));
 
   async function create() {
-    creating = true;
-    try {
-      const color = LABEL_COLORS[Math.floor(Math.random() * LABEL_COLORS.length)];
-      const result = await createLabel({ projectId: data.project.id, name, color });
-      if (!result.ok || !result.label) {
-        toast.error(result.ok ? m.issues_label_create_failed() : result.error);
-        return;
-      }
-      search = '';
-      onChange([...value, result.label.id]);
-    } finally {
-      creating = false;
-    }
+    const color = LABEL_COLORS[Math.floor(Math.random() * LABEL_COLORS.length)];
+    const result = await request.run(() => createLabel({ projectId: data.project.id, name, color }));
+    if (!result) return;
+    if (!result.label) return void toast.error(m.issues_label_create_failed());
+    search = '';
+    onChange([...value, result.label.id]);
   }
 </script>
 
@@ -69,7 +63,7 @@
       {/each}
       {#if canCreate.current && name && !exact}
         <!-- forceMount: keep it visible whatever the filter says. -->
-        <CommandItem value={CREATE} forceMount disabled={creating} onSelect={() => void create()}>
+        <CommandItem value={CREATE} forceMount disabled={request.pending} onSelect={() => void create()}>
           <PlusIcon />
           <span class="truncate">
             {m.issues_label_create({ name })}

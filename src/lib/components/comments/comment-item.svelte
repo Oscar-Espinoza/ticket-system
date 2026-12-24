@@ -25,16 +25,6 @@
   import { toast } from 'svelte-sonner';
 
   import { Markdown } from '@/lib/components/editor';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -46,6 +36,7 @@
   import { Avatar } from '@/lib/components/ui-icons';
   import { m } from '@/lib/i18n';
   import { cn } from '@/lib/utils';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import CommentComposer from './comment-composer.svelte';
   import ReactionBar from './reaction-bar.svelte';
   import ReactionPicker from './reaction-picker.svelte';
@@ -175,22 +166,12 @@
     {/if}
   </div>
 
-  <AlertDialog open={confirming} onOpenChange={(open) => (confirming = open)}>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.editor_comment_delete_title()}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {reply
-            ? m.editor_comment_delete_reply_body()
-            : m.editor_comment_delete_body()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" onclick={() => void handlers.onDelete(comment)}>
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={confirming}
+    title={m.editor_comment_delete_title()}
+    description={reply ? m.editor_comment_delete_reply_body() : m.editor_comment_delete_body()}
+    confirm={m.common_delete()}
+    onConfirm={() => void handlers.onDelete(comment)}
+    size="default"
+  />
 </article>

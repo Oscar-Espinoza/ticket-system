@@ -5,22 +5,11 @@
 <script lang="ts">
   import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
 
   import { actionErrorText } from '@/lib/action-errors';
   import { applySlaPolicyToOpenIssues, updateSlaPolicy } from '@/lib/actions/sla';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
@@ -28,6 +17,8 @@
   import { PriorityIcon } from '@/lib/components/ui-icons';
   import { PRIORITY_LABEL } from '@/lib/issue-model';
   import { SLA_MAX_HOURS, SLA_PRIORITIES, type SlaPolicy, type SlaPriority } from '@/lib/sla';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
 
   type Unit = 'hours' | 'days';
   type Row = { amount: string; unit: Unit };
@@ -81,11 +72,11 @@
   let rows = $state.raw<Rows>(untrack(() => toRows(initial)));
   let saved = $state.raw<SlaPolicy>(untrack(() => initial));
   let confirming = $state(false);
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   const parsed = $derived(toPolicy(rows));
   const dirty = $derived('policy' in parsed ? !samePolicy(parsed.policy, saved) : true);
-  const disabled = $derived(!canEdit || pending);
+  const disabled = $derived(!canEdit || request.pending);
   const hasTargets = $derived(SLA_PRIORITIES.some((p) => saved[p] !== undefined));
 
   const set = (priority: SlaPriority, patch: Partial<Row>) => {
@@ -104,37 +95,25 @@
       failure = current.error;
       return;
     }
-    pending = true;
-    try {
-      const result = await updateSlaPolicy({ projectId, policy: current.policy });
-      if (!result.ok) {
-        forbidden = result.error === 'Forbidden';
-        failure = actionErrorText(result.error, m.projects_sla_admins_only());
-        return;
-      }
-      saved = result.policy;
-      toast.success(m.projects_sla_saved());
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(
+      () => updateSlaPolicy({ projectId, policy: current.policy }),
+      (refused) => {
+        forbidden = refused.error === 'Forbidden';
+        failure = actionErrorText(refused.error, m.projects_sla_admins_only());
+      },
+    );
+    if (!result) return;
+    saved = result.policy;
+    toast.success(m.projects_sla_saved());
   }
 
   async function apply() {
-    pending = true;
-    try {
-      const result = await applySlaPolicyToOpenIssues({ projectId });
-      if (!result.ok) {
-        toast.error(actionErrorText(result.error, m.projects_sla_admins_only()));
-        return;
-      }
-      toast.success(m.projects_sla_updated({ count: result.updated }));
-    } catch {
-      toast.error(m.common_error_generic());
-    } finally {
-      pending = false;
-    }
+    const result = await request.run(
+      () => applySlaPolicyToOpenIssues({ projectId }),
+      (refused) => toast.error(actionErrorText(refused.error, m.projects_sla_admins_only())),
+      m.common_error_generic(),
+    );
+    if (result) toast.success(m.projects_sla_updated({ count: result.updated }));
   }
 </script>
 
@@ -195,8 +174,7 @@
       {:else if !dirty}
         <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
       {/if}
-      <Button type="submit" disabled={pending || !dirty}>
-          {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
+      <Button type="submit" pending={request.pending} disabled={!dirty}>
           {m.common_save_changes()}
         </Button>
       </div>
@@ -216,7 +194,7 @@
       <Button
         variant="outline"
         size="sm"
-        disabled={pending || dirty}
+        disabled={request.pending || dirty}
         title={dirty ? m.projects_sla_save_first() : undefined}
         onclick={() => (confirming = true)}
       >
@@ -225,25 +203,12 @@
     </section>
   {/if}
 
-  <AlertDialog open={confirming} onOpenChange={(open: boolean) => (confirming = open)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.projects_sla_apply_title()}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {hasTargets ? m.projects_sla_apply_confirm_targets() : m.projects_sla_apply_confirm_none()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          onclick={() => {
-            confirming = false;
-            void apply();
-          }}
-        >
-          {m.projects_sla_apply()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={confirming}
+    title={m.projects_sla_apply_title()}
+    description={hasTargets ? m.projects_sla_apply_confirm_targets() : m.projects_sla_apply_confirm_none()}
+    confirm={m.projects_sla_apply()}
+    onConfirm={apply}
+    variant="default"
+  />
 </div>

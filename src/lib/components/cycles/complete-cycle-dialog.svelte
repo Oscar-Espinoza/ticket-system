@@ -4,7 +4,6 @@
   import Next from '@/lib/components/settings/next-step.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { actionErrorText } from '@/lib/action-errors';
@@ -21,6 +20,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { RadioGroup, RadioGroupItem } from '@/lib/components/ui/radio-group';
   import { cycleName } from '@/lib/cycle-utils';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { EditableCycle } from './cycle-form-dialog.svelte';
 
   let {
@@ -49,32 +49,27 @@
 
   let failure = $state<string>();
   let denied = $state(false);
-  let pending = $state(false);
+  const request = new ActionRunner();
   // Seeded once; the caller remounts this dialog per open ({#key}) to reset it.
   let choice = $state<'next' | 'keep'>(untrack(() => (nextCycleName ? 'next' : 'keep')));
 
   async function complete() {
     failure = undefined;
     denied = false;
-    pending = true;
-    try {
-      const result = await completeCycleAction({
+    const result = await request.run(
+      () => completeCycleAction({
         projectId,
         cycleId: cycle.id,
         rollover: choice === 'next' && !!nextCycleName,
-      });
-      if (!result.ok) {
-        denied = result.error === 'Forbidden';
-        failure = actionErrorText(result.error, m.projects_no_permission());
-        return;
-      }
-      toast.success(result.message ?? m.projects_complete_cycle_done({ name: cycleName(cycle) }));
-      setOpen(false);
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+      }),
+      (refused) => {
+        denied = refused.error === 'Forbidden';
+        failure = actionErrorText(refused.error, m.projects_no_permission());
+      },
+    );
+    if (!result) return;
+    toast.success(result.message ?? m.projects_complete_cycle_done({ name: cycleName(cycle) }));
+    setOpen(false);
   }
 </script>
 
@@ -116,8 +111,7 @@
     {/if}
     <DialogFooter>
       <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-      <Button onclick={complete} disabled={pending}>
-        {#if pending}<LoaderCircle class="animate-spin" />{/if}
+      <Button onclick={complete} pending={request.pending}>
         {m.projects_complete_cycle()}
       </Button>
     </DialogFooter>

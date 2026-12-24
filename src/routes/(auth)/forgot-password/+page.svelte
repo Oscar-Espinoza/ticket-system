@@ -7,7 +7,6 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import Wordmark from '@/lib/components/wordmark.svelte';
   import { authClient } from '@/lib/svelte/auth-client';
@@ -69,8 +68,7 @@
             <Input id="email" type="email" autocomplete="email" placeholder={m.auth_email_placeholder()} bind:value={email} />
           </div>
           {#if formError}<p role="alert" class="text-destructive text-sm">{formError}</p>{/if}
-          <Button type="submit" class="w-full" disabled={loading}>
-            {#if loading}<Loader2Icon class="animate-spin" />{/if}
+          <Button type="submit" class="w-full" pending={loading}>
             {loading ? m.auth_forgot_sending() : m.auth_forgot_send()}
           </Button>
         </form>

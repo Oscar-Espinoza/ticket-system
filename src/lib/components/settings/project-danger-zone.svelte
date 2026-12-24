@@ -1,6 +1,5 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { deleteProject, type ProjectSettingsState } from '@/lib/actions/project-settings';
   import {
@@ -69,9 +68,9 @@
           <Button
             type="submit"
             variant="destructive"
-            disabled={form.pending || confirm.trim() !== name}
+            pending={form.pending}
+            disabled={confirm.trim() !== name}
           >
-            {#if form.pending}<Loader2Icon class="animate-spin" />{/if}
             {m.settings_project_delete_title()}
           </Button>
         </AlertDialogFooter>

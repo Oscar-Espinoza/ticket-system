@@ -29,6 +29,7 @@
     epicPath,
     type EpicStatus,
   } from '@/lib/epic-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import Chip from './chip-button.svelte';
   import ColorSwatches from './color-swatches.svelte';
   import DatePicker from './date-picker.svelte';
@@ -47,7 +48,7 @@
 
   const data = useProjectData();
   const uid = $props.id();
-  let pending = $state(false);
+  const request = new ActionRunner();
   let name = $state('');
   let description = $state('');
   let status = $state<EpicStatus>('planned');
@@ -77,31 +78,17 @@
 
   async function submit(event?: Event, openAfter = false) {
     event?.preventDefault();
-    if (!name.trim() || pending) return;
-    pending = true;
-    try {
-      const projectId = data.project.id;
-      const result = await createEpic({
-        projectId,
-        name,
-        description,
-        status,
-        leadId,
-        startDate,
-        targetDate,
-        color,
-      });
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.projects_epic_created({ name: name.trim() }));
-      reset();
-      setOpen(false);
-      if (openAfter && result.id) void goto(epicPath(projectId, result.id));
-    } finally {
-      pending = false;
-    }
+    if (!name.trim() || request.pending) return;
+    const projectId = data.project.id;
+    const result = await request.run(
+      () => createEpic({ projectId, name, description, status, leadId, startDate, targetDate, color }),
+      (failure) => (error = failure.error),
+    );
+    if (!result) return;
+    toast.success(m.projects_epic_created({ name: name.trim() }));
+    reset();
+    setOpen(false);
+    if (openAfter && result.id) void goto(epicPath(projectId, result.id));
   }
 </script>
 
@@ -223,12 +210,12 @@
         <Button
           type="button"
           variant="outline"
-          disabled={!name.trim() || pending}
+          disabled={!name.trim() || request.pending}
           onclick={() => void submit(undefined, true)}
         >
           {m.projects_create_and_open()}
         </Button>
-        <Button type="submit" disabled={!name.trim() || pending}>{m.projects_epic_create()}</Button>
+        <Button type="submit" disabled={!name.trim() || request.pending}>{m.projects_epic_create()}</Button>
       </DialogFooter>
     </form>
   </DialogContent>

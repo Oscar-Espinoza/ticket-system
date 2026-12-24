@@ -16,16 +16,6 @@
   import { deleteOAuthApp, rotateOAuthAppSecret } from '@/lib/actions/oauth-apps';
   import CopyField from '@/lib/components/integrations/copy-field.svelte';
   import Field from '@/lib/components/settings/field.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -44,6 +34,7 @@
   } from '@/lib/components/ui/dropdown-menu';
   import { EmptyState } from '@/lib/components/ui-icons';
   import type { OAuthAppView } from '@/lib/oauth-model';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import AppIcon from './app-icon.svelte';
   import OAuthAppRegisterDialog from './oauth-app-register-dialog.svelte';
 
@@ -228,33 +219,18 @@
     </DialogContent>
   </Dialog>
 
-  <AlertDialog open={!!confirm} onOpenChange={(open) => !open && (confirm = null)}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>
-          {confirm?.kind === 'rotate'
-            ? m.settings_oauth_rotate_title()
-            : m.settings_oauth_delete_title({ name: confirm?.app.name ?? '' })}
-        </AlertDialogTitle>
-        <AlertDialogDescription>
-          {confirm?.kind === 'rotate'
-            ? m.settings_oauth_rotate_desc()
-            : m.settings_oauth_delete_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant={confirm?.kind === 'delete' ? 'destructive' : 'default'}
-          onclick={() => {
-            if (!confirm) return;
-            if (confirm.kind === 'rotate') void rotate(confirm.app);
-            else void remove(confirm.app);
-          }}
-        >
-          {confirm?.kind === 'rotate' ? m.settings_oauth_rotate() : m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => !!confirm, (open) => !open && (confirm = null)}
+    title={confirm?.kind === 'rotate'
+      ? m.settings_oauth_rotate_title()
+      : m.settings_oauth_delete_title({ name: confirm?.app.name ?? '' })}
+    description={confirm?.kind === 'rotate' ? m.settings_oauth_rotate_desc() : m.settings_oauth_delete_desc()}
+    confirm={confirm?.kind === 'rotate' ? m.settings_oauth_rotate() : m.common_delete()}
+    onConfirm={() => {
+      if (!confirm) return;
+      if (confirm.kind === 'rotate') void rotate(confirm.app);
+      else void remove(confirm.app);
+    }}
+    variant={confirm?.kind === 'delete' ? 'destructive' : 'default'}
+  />
 </section>

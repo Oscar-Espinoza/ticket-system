@@ -1,23 +1,14 @@
 <!-- One installed Slack workspace: where unlinked Asks land, uninstall. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { setSlackDefaultProject, uninstallSlack } from '@/lib/actions/settings-slack';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import type { SlackAdminProject, SlackWorkspace } from './slack-types';
 
   const NONE = '__none';
@@ -28,8 +19,8 @@
   // svelte-ignore state_referenced_locally
   let value = $state(workspace.defaultProject?.id ?? NONE);
   let confirming = $state(false);
-  let saving = $state(false);
-  let removing = $state(false);
+  const saving = new ActionRunner();
+  const removing = new ActionRunner();
 
   // Keep the current default selectable even when the viewer doesn't admin it.
   const options = $derived.by((): (SlackAdminProject & { disabled?: boolean })[] => {
@@ -46,35 +37,15 @@
   async function change(next: string) {
     const previous = value;
     value = next;
-    saving = true;
-    try {
-      const result = await setSlackDefaultProject({
-        teamId: workspace.teamId,
-        projectId: next === NONE ? null : next,
-      });
-      if (!result) return;
-      if (result.ok) toast.success(
-          next === NONE ? m.settings_slack_asks_linked_only_toast() : m.settings_slack_default_updated_toast(),
-        );
-      else {
-        value = previous;
-        toast.error(result.error);
-      }
-    } finally {
-      saving = false;
-    }
+    const projectId = next === NONE ? null : next;
+    const done = await saving.run(() => setSlackDefaultProject({ teamId: workspace.teamId, projectId }));
+    if (done) toast.success(projectId ? m.settings_slack_default_updated_toast() : m.settings_slack_asks_linked_only_toast());
+    else value = previous;
   }
 
   async function uninstall() {
-    removing = true;
-    try {
-      const result = await uninstallSlack({ teamId: workspace.teamId });
-      if (!result) return;
-      if (result.ok) toast.success(m.settings_slack_removed_toast({ name: workspace.teamName }));
-      else toast.error(result.error);
-    } finally {
-      removing = false;
-    }
+    const done = await removing.run(() => uninstallSlack({ teamId: workspace.teamId }));
+    if (done) toast.success(m.settings_slack_removed_toast({ name: workspace.teamName }));
   }
 
   const selectId = $derived(`slack-default-${workspace.teamId}`);
@@ -96,7 +67,7 @@
       <span class="text-xs text-muted-foreground">{m.settings_slack_unlinked_go_to()}</span>
     {/if}
     {#if workspace.canManage}
-      <Select {items} bind:value={() => value, (next) => change(next)} disabled={saving}>
+      <Select {items} bind:value={() => value, (next) => change(next)} disabled={saving.pending}>
         <SelectTrigger id={selectId} size="sm" class="w-48">
           <SelectValue />
         </SelectTrigger>
@@ -117,25 +88,17 @@
       variant="ghost"
       class="text-muted-foreground"
       onclick={() => (confirming = true)}
-      disabled={removing}
+      pending={removing.pending}
     >
-      {#if removing}<LoaderCircleIcon class="animate-spin" />{/if}
       {m.settings_slack_uninstall()}
     </Button>
   {/if}
 
-  <AlertDialog bind:open={confirming}>
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.settings_slack_uninstall_title({ name: workspace.teamName })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.settings_slack_uninstall_desc()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" onclick={uninstall}>{m.settings_slack_uninstall()}</AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={confirming}
+    title={m.settings_slack_uninstall_title({ name: workspace.teamName })}
+    description={m.settings_slack_uninstall_desc()}
+    confirm={m.settings_slack_uninstall()}
+    onConfirm={uninstall}
+  />
 </li>

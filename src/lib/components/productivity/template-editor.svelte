@@ -20,6 +20,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { Textarea } from '@/lib/components/ui/textarea';
   import type { IssuePatch } from '@/lib/issue-model';
+  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
   import PropertyChips from './property-chips.svelte';
   import { templateProps } from './templates-store.svelte';
 
@@ -45,26 +46,23 @@
   let description = $state(seed?.description ?? '');
   let properties = $state<IssuePatch>(seed ? templateProps(seed, data) : {});
   let errors = $state<{ field?: string; message: string } | null>(null);
-  let saving = $state(false);
+  const request = new ActionRunner();
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    saving = true;
-    try {
-      const input = { projectId, name, title, description, data: $state.snapshot(properties) };
-      const result = template
-        ? await updateTemplate({ ...input, id: template.id })
-        : await createTemplate(input);
-      if (!result.ok) {
-        errors = { field: result.field, message: result.error };
-        if (!result.field) toast.error(result.error);
-        return;
-      }
-      toast.success(template ? m.issues_tpl_updated() : m.issues_tpl_created({ name: result.template.name }));
-      onClose();
-    } finally {
-      saving = false;
-    }
+    const input = { projectId, name, title, description, data: $state.snapshot(properties) };
+    const result = await request.run(
+      () => (template ? updateTemplate({ ...input, id: template.id }) : createTemplate(input)),
+      showError,
+    );
+    if (!result) return;
+    toast.success(template ? m.issues_tpl_updated() : m.issues_tpl_created({ name: result.template.name }));
+    onClose();
+  }
+
+  function showError({ field, error }: ActionFailure) {
+    errors = { field, message: error };
+    if (!field) toast.error(error);
   }
 
   const fieldError = (field: string) => (errors?.field === field ? errors.message : undefined);
@@ -118,7 +116,7 @@
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={saving || !name.trim()}>
+        <Button type="submit" disabled={request.pending || !name.trim()}>
           {template ? m.common_save() : m.issues_tpl_create()}
         </Button>
       </DialogFooter>

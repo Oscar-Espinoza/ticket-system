@@ -3,7 +3,6 @@
   import Access from '@/lib/components/settings/access-link.svelte';
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { actionErrorText } from '@/lib/action-errors';
@@ -13,6 +12,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { relativeTime } from '@/lib/relative-time';
   import { AUTOMATION_MONTHS } from '@/lib/cycle-utils';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   const OFF = 'off';
 
@@ -36,7 +36,7 @@
   // useState(initial): seeded once.
   let values = $state<AutomationSettings>(untrack(() => ({ ...initial })));
   let saved = $state<AutomationSettings>(untrack(() => ({ ...initial })));
-  let pending = $state(false);
+  const request = new ActionRunner();
   const dirty = $derived(
     values.autoArchiveMonths !== saved.autoArchiveMonths ||
       values.autoCloseMonths !== saved.autoCloseMonths,
@@ -57,22 +57,17 @@
     event.preventDefault();
     failure = undefined;
     forbidden = false;
-    pending = true;
-    try {
-      const snapshot = { ...values };
-      const result = await updateAutomationSettings({ projectId, ...snapshot });
-      if (!result.ok) {
-        forbidden = result.error === 'Forbidden';
-        failure = actionErrorText(result.error, m.projects_automations_admins_only());
-        return;
-      }
-      saved = snapshot;
-      toast.success(m.projects_automations_saved());
-    } catch {
-      failure = m.common_save_offline();
-    } finally {
-      pending = false;
-    }
+    const snapshot = { ...values };
+    const done = await request.run(
+      () => updateAutomationSettings({ projectId, ...snapshot }),
+      (refused) => {
+        forbidden = refused.error === 'Forbidden';
+        failure = actionErrorText(refused.error, m.projects_automations_admins_only());
+      },
+    );
+    if (!done) return;
+    saved = snapshot;
+    toast.success(m.projects_automations_saved());
   }
 </script>
 
@@ -81,7 +76,7 @@
     items={monthItems}
     value={values[key] === null ? OFF : String(values[key])}
     onValueChange={(v: string) => (values[key] = v === OFF ? null : Number(v))}
-    disabled={!canEdit || pending}
+    disabled={!canEdit || request.pending}
   >
     <SelectTrigger {id} class="w-full max-w-xs">
       <SelectValue />
@@ -124,8 +119,7 @@
       {:else if !dirty}
         <p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>
       {/if}
-      <Button type="submit" disabled={pending || !dirty}>
-        {#if pending}<LoaderCircle class="animate-spin" />{/if}
+      <Button type="submit" pending={request.pending} disabled={!dirty}>
         {m.common_save_changes()}
       </Button>
     </div>

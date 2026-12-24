@@ -17,18 +17,8 @@
   } from '@/lib/actions/github';
   import Callout from '@/lib/components/settings/callout.svelte';
   import SectionHeading from '@/lib/components/settings/section-heading.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import GithubMark from './github-mark.svelte';
   import RepoPicker from './repo-picker.svelte';
   import type { GithubSettingsProps } from './github-types';
@@ -172,8 +162,7 @@
             <span>
               {m.settings_github_webhook_outdated()}
             </span>
-            <Button size="xs" variant="outline" onclick={health.update} disabled={health.updating}>
-              {#if health.updating}<Loader2Icon class="animate-spin" />{/if}
+            <Button size="xs" variant="outline" onclick={health.update} pending={health.updating}>
               {m.settings_github_update_webhook()}
             </Button>
           </span>
@@ -199,34 +188,24 @@
             {webhookRegistered ? m.settings_dev_reregister_webhook() : m.settings_dev_register_webhook()}
           </Button>
           {/if}
-          <AlertDialog>
-            <AlertDialogTrigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="ghost" size="sm" disabled={pending}>
-                  {#if pending && action === 'disconnect'}
-                    <Loader2Icon class="animate-spin" />
-                  {:else}
-                    <UnplugIcon />
-                  {/if}
-                  {m.settings_dev_disconnect()}
-                </Button>
-              {/snippet}
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{m.settings_dev_disconnect_title({ name: repo })}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {m.settings_github_disconnect_desc()}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onclick={disconnect}>
-                  {m.settings_dev_disconnect()}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <ConfirmDialog
+            title={m.settings_dev_disconnect_title({ name: repo })}
+            description={m.settings_github_disconnect_desc()}
+            confirm={m.settings_dev_disconnect()}
+            onConfirm={disconnect}
+            size="default"
+          >
+            {#snippet trigger({ props })}
+              <Button {...props} variant="ghost" size="sm" disabled={pending}>
+                {#if pending && action === 'disconnect'}
+                  <Loader2Icon class="animate-spin" />
+                {:else}
+                  <UnplugIcon />
+                {/if}
+                {m.settings_dev_disconnect()}
+              </Button>
+            {/snippet}
+          </ConfirmDialog>
         </div>
       {/if}
     </div>

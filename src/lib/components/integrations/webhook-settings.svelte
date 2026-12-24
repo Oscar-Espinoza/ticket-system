@@ -19,16 +19,6 @@
     type WebhookView,
   } from '@/lib/actions/integrations';
   import { relativeTime } from '@/lib/relative-time';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -48,6 +38,7 @@
   import { Switch } from '@/lib/components/ui/switch';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { cn } from '@/lib/utils';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import CopyField from './copy-field.svelte';
   import WebhookDeliveries from './webhook-deliveries.svelte';
   import WebhookDialog from './webhook-dialog.svelte';
@@ -284,29 +275,11 @@
     </DialogContent>
   </Dialog>
 
-  <AlertDialog
-    bind:open={() => !!deleting, (open) => {
-      if (!open) deleting = null;
-    }}
-  >
-    <AlertDialogContent size="sm">
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.settings_wh_delete_title()}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {m.settings_wh_delete_desc({ url: deleting?.url ?? '' })}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() => {
-            if (deleting) void remove(deleting);
-          }}
-        >
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={() => deleting !== null, (open) => !open && (deleting = null)}
+    title={m.settings_wh_delete_title()}
+    description={m.settings_wh_delete_desc({ url: deleting?.url ?? '' })}
+    confirm={m.common_delete()}
+    onConfirm={() => deleting && remove(deleting)}
+  />
 </section>

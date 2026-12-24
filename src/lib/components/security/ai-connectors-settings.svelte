@@ -11,26 +11,18 @@
   import { setAiConnectorsAllowed } from '@/lib/actions/security';
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let { workspaceId, allowed: initialAllowed }: { workspaceId: string; allowed: boolean } = $props();
 
   let allowed = $state(untrack(() => initialAllowed));
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function toggle(next: boolean) {
     allowed = next;
-    pending = true;
-    try {
-      const result = await setAiConnectorsAllowed({ workspaceId, allowed: next });
-      if (result.ok) {
-        toast.success(next ? m.settings_sec_ai_allowed_toast() : m.settings_sec_ai_blocked_toast());
-      } else {
-        allowed = !next;
-        toast.error(result.error);
-      }
-    } finally {
-      pending = false;
-    }
+    const done = await request.run(() => setAiConnectorsAllowed({ workspaceId, allowed: next }));
+    if (done) toast.success(next ? m.settings_sec_ai_allowed_toast() : m.settings_sec_ai_blocked_toast());
+    else allowed = !next;
   }
 </script>
 
@@ -47,5 +39,5 @@
       {/if}
     </p>
   </div>
-  <Switch id="ai-connectors" bind:checked={() => allowed, toggle} disabled={pending} />
+  <Switch id="ai-connectors" bind:checked={() => allowed, toggle} disabled={request.pending} />
 </div>

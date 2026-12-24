@@ -6,7 +6,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import GitBranchIcon from '@lucide/svelte/icons/git-branch';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { projectHref } from '@/lib/components/app-shell/routes';
@@ -17,6 +16,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { Switch } from '@/lib/components/ui/switch';
   import { GITHUB_IMPORT_CAP, type ImportRecord } from '@/lib/import/records';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import ImportProgress from './import-progress.svelte';
   import ImportResult from './import-result.svelte';
   import { useImportRunner } from './import-runner.svelte';
@@ -41,7 +41,7 @@
   let repo = $state('');
   let includeClosed = $state(false);
   let fetched = $state.raw<Fetched | null>(null);
-  let fetching = $state(false);
+  const fetching = new ActionRunner();
   const runner = useImportRunner(() => projectId);
   const repoId = $props.id();
   const closedId = `${repoId}-closed`;
@@ -72,19 +72,12 @@
   });
 
   async function fetchIssues() {
-    fetching = true;
-    try {
-      const res = await fetchGitHubIssues({ projectId, repo, includeClosed });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      fetched = { repo: repo.trim(), ...res };
-    } catch {
-      toast.error(m.common_error_generic());
-    } finally {
-      fetching = false;
-    }
+    const result = await fetching.run(
+      () => fetchGitHubIssues({ projectId, repo, includeClosed }),
+      undefined,
+      m.common_error_generic(),
+    );
+    if (result) fetched = { repo: repo.trim(), ...result };
   }
 </script>
 
@@ -126,7 +119,7 @@
           autocomplete="off"
           oninput={() => (fetched = null)}
           onkeydown={(e) => {
-            if (e.key === 'Enter' && repo.trim() && !fetching) void fetchIssues();
+            if (e.key === 'Enter' && repo.trim() && !fetching.pending) void fetchIssues();
           }}
         />
         <datalist id="{repoId}-list">
@@ -148,8 +141,7 @@
         />
         <Label for={closedId} class="font-normal">{m.auth_import_include_closed()}</Label>
       </div>
-      <Button variant="outline" disabled={!repo.trim() || fetching} onclick={fetchIssues}>
-        {#if fetching}<Loader2Icon class="animate-spin" />{/if}
+      <Button variant="outline" pending={fetching.pending} disabled={!repo.trim()} onclick={fetchIssues}>
         {m.auth_import_fetch_issues()}
       </Button>
     </div>
@@ -166,7 +158,7 @@
             {#if includeClosed}
               <Button variant="outline" onclick={() => document.getElementById(repoId)?.focus()}>{m.common_edit_repository()}</Button>
             {:else}
-              <Button variant="outline" disabled={fetching} onclick={() => { includeClosed = true; void fetchIssues(); }}>{m.auth_import_include_closed()}</Button>
+              <Button variant="outline" disabled={fetching.pending} onclick={() => { includeClosed = true; void fetchIssues(); }}>{m.auth_import_include_closed()}</Button>
             {/if}
           {/snippet}
         </EmptyState>

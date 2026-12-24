@@ -5,7 +5,6 @@
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
-  import { toast } from 'svelte-sonner';
 
   import { moveWorkflowState } from '@/lib/actions/workflow-states';
   import { StateIcon } from '@/lib/components/ui-icons';
@@ -19,6 +18,7 @@
   } from '@/lib/components/ui/dropdown-menu';
   import type { WorkflowState } from '@/lib/issue-model';
   import { m } from '@/lib/i18n';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -40,16 +40,10 @@
     onDelete: () => void;
   } = $props();
 
-  let isPending = $state(false);
+  const request = new ActionRunner();
 
   async function move(direction: 'up' | 'down') {
-    isPending = true;
-    try {
-      const result = await moveWorkflowState({ projectId, id: workflowState.id, direction });
-      if (!result.ok) toast.error(result.error);
-    } finally {
-      isPending = false;
-    }
+    await request.run(() => moveWorkflowState({ projectId, id: workflowState.id, direction }));
   }
 </script>
 
@@ -71,7 +65,7 @@
   </span>
   {#if canEdit}
     <div class="flex shrink-0 items-center gap-0.5">
-      {#if isPending}
+      {#if request.pending}
         <Loader2Icon class="size-3.5 animate-spin text-muted-foreground" aria-label={m.settings_workflow_saving()} />
       {:else}
         <Button

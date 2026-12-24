@@ -1,6 +1,5 @@
 <!-- Add / edit a webhook. Mounted while open. -->
 <script lang="ts">
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { createWebhook, updateWebhook, type WebhookView } from '@/lib/actions/integrations';
@@ -20,6 +19,7 @@
   import { Switch } from '@/lib/components/ui/switch';
   import { m } from '@/lib/i18n';
   import { WEBHOOK_EVENT_TYPES } from '@/lib/integrations/event-types';
+  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
 
   let {
     projectId,
@@ -34,37 +34,32 @@
   } = $props();
 
   // svelte-ignore state_referenced_locally
+  type WebhookResult = { ok: true; webhook: WebhookView; secret?: string } | ActionFailure;
+
+  // svelte-ignore state_referenced_locally
   let url = $state(hook?.url ?? '');
   // svelte-ignore state_referenced_locally
   let events = $state.raw<string[]>(hook?.events ?? []);
   // svelte-ignore state_referenced_locally
   let enabled = $state(hook?.enabled ?? true);
   let error = $state<string>();
-  let pending = $state(false);
+  const request = new ActionRunner();
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    try {
-      const result:
-        | { ok: true; webhook: WebhookView; secret?: string }
-        | { ok: false; error: string; field?: string }
-        | undefined = hook
-        ? await updateWebhook({ projectId, id: hook.id, url, events, enabled })
-        : await createWebhook({ projectId, url, events, enabled });
-      if (!result) throw new Error();
-      if (!result.ok) {
-        if (result.field === 'url') error = result.error;
-        else toast.error(result.error);
-        return;
-      }
-      toast.success(hook ? m.settings_wh_updated_toast() : m.settings_wh_created_toast());
-      onSaved(result.webhook, result.secret);
-    } catch {
-      error = m.common_error_generic();
-    } finally {
-      pending = false;
-    }
+    const result = await request.run<WebhookResult>(
+      () =>
+        hook
+          ? updateWebhook({ projectId, id: hook.id, url, events, enabled })
+          : createWebhook({ projectId, url, events, enabled }),
+      (failure) => {
+        if (failure.field === 'url') error = failure.error;
+        else toast.error(failure.error);
+      },
+    );
+    if (!result) return;
+    toast.success(hook ? m.settings_wh_updated_toast() : m.settings_wh_created_toast());
+    onSaved(result.webhook, result.secret);
   }
 
   const toggleEvent = (type: string, on: boolean) =>
@@ -131,8 +126,7 @@
       {#if !url.trim()}<p class="text-xs text-muted-foreground">{m.common_required_url()}</p>{/if}
       <DialogFooter>
         <Button type="button" variant="ghost" onclick={onClose}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={pending || !url.trim()}>
-          {#if pending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!url.trim()}>
           {hook ? m.common_save() : m.settings_wh_add()}
         </Button>
       </DialogFooter>

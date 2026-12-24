@@ -25,6 +25,7 @@
   import { normalizeIssueFilters } from '@/lib/issue-filtering';
   import type { IssueRow } from '@/lib/issue-model';
   import { roleAllows } from '@/lib/roles';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   type Json = Record<string, unknown>;
 
@@ -46,7 +47,7 @@
   const display = useDisplayOptions();
   let dialog = $state(0); // >0 = open; bumps remount the form
   let open = $state(false);
-  let saving = $state(false);
+  const saving = new ActionRunner();
 
   const openView = $derived(openViewRef.current);
   const shownView = $derived(shownViewRef.current ?? savedView ?? null);
@@ -75,18 +76,10 @@
   async function update() {
     const view = openView;
     if (!view) return;
-    saving = true;
-    try {
-      const result = await updateView({ id: view.id, ...current });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success(m.issues_view_updated({ name: view.name }));
-      // updateView's wrapper refreshes the page.
-    } finally {
-      saving = false;
-    }
+    const done = await saving.run(() => updateView({ id: view.id, ...current }));
+    if (!done) return;
+    toast.success(m.issues_view_updated({ name: view.name }));
+    // updateView's wrapper refreshes the page.
   }
 </script>
 
@@ -95,11 +88,11 @@
     <Button
       size="sm"
       variant={dirty ? 'secondary' : 'ghost'}
-      disabled={!dirty || saving}
+      disabled={!dirty || saving.pending}
       title={dirty ? m.issues_view_update_title() : m.issues_view_no_changes()}
       onclick={update}
     >
-      {#if saving}<LoaderCircleIcon class="animate-spin" />{:else}<SaveIcon />{/if}
+      {#if saving.pending}<LoaderCircleIcon class="animate-spin" />{:else}<SaveIcon />{/if}
       {m.issues_view_update()}
     </Button>
   {/if}

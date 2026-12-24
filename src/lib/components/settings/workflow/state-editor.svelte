@@ -1,18 +1,17 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { untrack } from 'svelte';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import {
     createWorkflowState,
     updateWorkflowState,
-    type WorkflowStateResult,
   } from '@/lib/actions/workflow-states';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import type { StateType, WorkflowState } from '@/lib/issue-model';
   import { DEFAULT_WORKFLOW_STATES } from '@/lib/workflow';
+  import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
   import ColorPicker from './color-picker.svelte';
 
   const typeColor = (type: StateType) =>
@@ -34,31 +33,29 @@
   let name = $state(untrack(() => workflowState?.name ?? ''));
   let color = $state(untrack(() => workflowState?.color ?? typeColor(type)));
   let description = $state(untrack(() => workflowState?.description ?? ''));
-  let error = $state<Extract<WorkflowStateResult, { ok: false }> | null>(null);
-  let isPending = $state(false);
+  let error = $state<ActionFailure | null>(null);
+  const request = new ActionRunner();
   const focusOnMount = (node: HTMLElement) => node.focus();
 
   async function save(event?: SubmitEvent) {
     event?.preventDefault();
-    isPending = true;
-    try {
-      const result = workflowState
-        ? await updateWorkflowState({ projectId, id: workflowState.id, name, color, description })
-        : await createWorkflowState({ projectId, type, name, color, description });
-      if (!result.ok) {
-        error = result;
-        if (!result.field) toast.error(result.error);
-        return;
-      }
-      toast.success(
+    const done = await request.run(
+      () =>
         workflowState
-          ? m.settings_workflow_state_updated_toast()
-          : m.settings_workflow_added_toast({ name: name.trim() }),
-      );
-      onDone();
-    } finally {
-      isPending = false;
-    }
+          ? updateWorkflowState({ projectId, id: workflowState.id, name, color, description })
+          : createWorkflowState({ projectId, type, name, color, description }),
+      (failure) => {
+        error = failure;
+        if (!failure.field) toast.error(failure.error);
+      },
+    );
+    if (!done) return;
+    toast.success(
+      workflowState
+        ? m.settings_workflow_state_updated_toast()
+        : m.settings_workflow_added_toast({ name: name.trim() }),
+    );
+    onDone();
   }
 </script>
 
@@ -96,8 +93,7 @@
     </div>
     <div class="flex justify-end gap-1.5">
       <Button type="button" variant="ghost" size="sm" onclick={onDone}>{m.common_cancel()}</Button>
-      <Button type="submit" size="sm" disabled={isPending || !name.trim()}>
-        {#if isPending}<Loader2Icon class="animate-spin" />{/if}
+      <Button type="submit" size="sm" pending={request.pending} disabled={!name.trim()}>
         {workflowState ? m.common_save() : m.settings_workflow_add_state()}
       </Button>
     </div>

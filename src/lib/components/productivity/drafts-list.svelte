@@ -20,19 +20,9 @@
   import { deleteDraft, discardAllDrafts } from '@/lib/actions/drafts';
   import { projectHref } from '@/lib/components/app-shell/routes';
   import { relativeTime } from '@/lib/relative-time';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState } from '@/lib/components/ui-icons';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import { DRAFT_PARAM } from './new-issue-bus.svelte';
 
   type Op = { type: 'delete'; id: string } | { type: 'clear' };
@@ -85,29 +75,20 @@
       <span class="text-sm tabular-nums text-muted-foreground">{list.length}</span>
     {/if}
     {#if list.length > 0}
-      <AlertDialog>
-        <AlertDialogTrigger>
-          {#snippet child({ props })}
-            <Button {...props} variant="ghost" size="sm" class="ml-auto text-muted-foreground">
-              {m.issues_drafts_discard_all()}
-            </Button>
-          {/snippet}
-        </AlertDialogTrigger>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{m.issues_drafts_discard_all_title()}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {list.length === 1 ? m.issues_drafts_deleted_one() : m.issues_drafts_deleted_many({ count: list.length })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onclick={() => void clear()}>
-              {m.issues_drafts_discard_all()}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        title={m.issues_drafts_discard_all_title()}
+        description={list.length === 1
+          ? m.issues_drafts_deleted_one()
+          : m.issues_drafts_deleted_many({ count: list.length })}
+        confirm={m.issues_drafts_discard_all()}
+        onConfirm={() => void clear()}
+      >
+        {#snippet trigger({ props })}
+          <Button {...props} variant="ghost" size="sm" class="ml-auto text-muted-foreground">
+            {m.issues_drafts_discard_all()}
+          </Button>
+        {/snippet}
+      </ConfirmDialog>
     {/if}
   </div>
 

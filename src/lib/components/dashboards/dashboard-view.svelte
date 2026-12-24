@@ -24,16 +24,6 @@
   import { deleteDashboard } from '@/lib/remote/dashboards.remote';
   import { m } from '@/lib/i18n';
   import FavoriteButton from '@/lib/components/navigation/favorite-button.svelte';
-  import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-  } from '@/lib/components/ui/alert-dialog';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -62,6 +52,7 @@
     type Widget,
     type WidgetType,
   } from '@/lib/widget-model';
+  import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import DashboardDetailsDialog from './dashboard-details-dialog.svelte';
   import WidgetBody from './widget-body.svelte';
   import WidgetEditor from './widget-editor.svelte';
@@ -370,35 +361,24 @@
     <DashboardDetailsDialog bind:open={details} {dashboard} />
   {/if}
 
-  <AlertDialog bind:open={confirmDelete}>
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{m.editor_dash_delete_title({ name: dashboard.name })}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {shared ? m.editor_dash_delete_body_shared() : m.editor_dash_delete_body()}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
-        <AlertDialogAction
-          variant="destructive"
-          onclick={() =>
-            transition(async () => {
-              const out = await deleteDashboard([{ id: dashboard.id }]);
-              if (!out.ok) {
-                await goto(out.redirect, { refreshAll: true });
-                return;
-              }
-              if (!out.value.ok) toast.error(out.value.error);
-              else {
-                toast.success(m.editor_dash_deleted());
-                await goto('/dashboard/dashboards', { refreshAll: true });
-              }
-            })}
-        >
-          {m.common_delete()}
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    bind:open={confirmDelete}
+    title={m.editor_dash_delete_title({ name: dashboard.name })}
+    description={shared ? m.editor_dash_delete_body_shared() : m.editor_dash_delete_body()}
+    confirm={m.common_delete()}
+    onConfirm={() =>
+      transition(async () => {
+        const out = await deleteDashboard([{ id: dashboard.id }]);
+        if (!out.ok) {
+          await goto(out.redirect, { refreshAll: true });
+          return;
+        }
+        if (!out.value.ok) toast.error(out.value.error);
+        else {
+          toast.success(m.editor_dash_deleted());
+          await goto('/dashboard/dashboards', { refreshAll: true });
+        }
+      })}
+    size="default"
+  />
 </div>

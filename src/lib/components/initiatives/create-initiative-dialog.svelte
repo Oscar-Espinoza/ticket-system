@@ -31,6 +31,7 @@
     initiativesPath,
     type InitiativeStatus,
   } from '@/lib/initiative-model';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import InitiativeStatusIcon from './initiative-status-icon.svelte';
   import InitiativeStatusPicker from './initiative-status-picker.svelte';
 
@@ -51,7 +52,7 @@
   } = $props();
 
   const uid = $props.id();
-  let pending = $state(false);
+  const request = new ActionRunner();
   let name = $state('');
   let description = $state('');
   let status = $state<InitiativeStatus>('planned');
@@ -68,32 +69,27 @@
 
   async function submit(event?: Event) {
     event?.preventDefault();
-    if (!name.trim() || pending) return;
-    pending = true;
-    try {
-      const result = await createInitiative({
+    if (!name.trim() || request.pending) return;
+    const result = await request.run(
+      () => createInitiative({
         workspaceId,
         name,
         description,
         status,
         ownerId,
         targetDate,
-      });
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      toast.success(m.projects_initiative_created({ name: name.trim() }));
-      name = '';
-      description = '';
-      status = 'planned';
-      targetDate = null;
-      error = null;
-      setOpen(false);
-      if (result.id) void goto(initiativesPath(slug, result.id));
-    } finally {
-      pending = false;
-    }
+      }),
+      (failure) => (error = failure.error),
+    );
+    if (!result) return;
+    toast.success(m.projects_initiative_created({ name: name.trim() }));
+    name = '';
+    description = '';
+    status = 'planned';
+    targetDate = null;
+    error = null;
+    setOpen(false);
+    if (result.id) void goto(initiativesPath(slug, result.id));
   }
 </script>
 
@@ -185,7 +181,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={() => setOpen(false)}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={!name.trim() || pending}>{m.projects_initiative_create()}</Button>
+        <Button type="submit" disabled={!name.trim() || request.pending}>{m.projects_initiative_create()}</Button>
       </DialogFooter>
     </form>
   </DialogContent>

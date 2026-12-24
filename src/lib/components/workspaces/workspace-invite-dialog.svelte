@@ -1,7 +1,6 @@
 <!-- Invite by email to the workspace. -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import { toast } from 'svelte-sonner';
 
   import { workspaceRoleAllows, type WorkspaceRole } from '@/lib/workspace-types';
@@ -19,6 +18,7 @@
   import { Label } from '@/lib/components/ui/label';
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { announceSent } from '@/lib/components/invite-toasts';
+  import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
   let {
     open,
@@ -40,7 +40,7 @@
   let email = $state('');
   let role = $state<'admin' | 'member'>('member');
   let error = $state<string | null>(null);
-  let isPending = $state(false);
+  const request = new ActionRunner();
 
   function close() {
     email = '';
@@ -52,20 +52,14 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const value = email.trim();
-    isPending = true;
-    try {
-      const result = await inviteWorkspaceMember({ workspaceId, email: value, role });
-      if (!result) return;
-      if (!result.ok) {
-        error = result.error;
-        return;
-      }
-      if (result.added) toast.success(m.projects_ws_invite_added());
-      else announceSent(value, result);
-      close();
-    } finally {
-      isPending = false;
-    }
+    const result = await request.run(
+      () => inviteWorkspaceMember({ workspaceId, email: value, role }),
+      (failure) => (error = failure.error),
+    );
+    if (!result) return;
+    if (result.added) toast.success(m.projects_ws_invite_added());
+    else announceSent(value, result);
+    close();
   }
 </script>
 
@@ -116,8 +110,7 @@
       {/if}
       <DialogFooter>
         <Button type="button" variant="outline" onclick={close}>{m.common_cancel()}</Button>
-        <Button type="submit" disabled={isPending || !email.trim()}>
-          {#if isPending}<LoaderCircleIcon class="animate-spin" />{/if}
+        <Button type="submit" pending={request.pending} disabled={!email.trim()}>
           {m.projects_ws_invite()}
         </Button>
       </DialogFooter>
