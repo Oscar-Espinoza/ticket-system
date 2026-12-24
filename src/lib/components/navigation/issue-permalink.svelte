@@ -30,5 +30,5 @@
 
 <div class="mx-auto w-full max-w-6xl">
   <IssueDetail {issue} {mutations} variant="page" />
-  <IssueShortcuts issues={mutations.issues} {mutations} selectedIssue={issue} />
+  <IssueShortcuts {mutations} selectedIssue={issue} />
 </div>

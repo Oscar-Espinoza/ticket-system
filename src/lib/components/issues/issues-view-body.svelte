@@ -335,7 +335,7 @@
         {/if}
       </div>
 
-      <IssueShortcuts issues={listed} {mutations} selectedIssue={selected} />
+      <IssueShortcuts {mutations} selectedIssue={selected} />
       <ListOverlay issues={listed} onOpen={selectIssue} />
       {@render bulkBar()}
 

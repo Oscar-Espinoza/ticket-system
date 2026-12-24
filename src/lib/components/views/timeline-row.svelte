@@ -1,8 +1,5 @@
 <!-- One timeline row: sticky name cell + the bar. -->
 <script module lang="ts">
-  export type DragMode = 'move' | 'start' | 'end';
-  export type TimelinePointerEvent = PointerEvent & { currentTarget: EventTarget & HTMLElement };
-
   export interface TimelineBar {
     left: number;
     width: number;
@@ -22,6 +19,7 @@
   } from '@/lib/components/issues/selection.svelte';
   import { rowAttr } from '@/lib/components/issues/issue-dom';
   import { isPendingIssue } from '@/lib/components/issues/use-issue-mutations.svelte';
+  import type { BarDrag } from '@/lib/components/timeline/bar-drag.svelte';
   import { StateIcon } from '@/lib/components/ui-icons';
   import type { IssueRow } from '@/lib/issue-model';
   import { cn } from '@/lib/utils';
@@ -36,22 +34,14 @@
     onSelect,
     bar,
     width,
-    onPointerDown,
-    onPointerMove,
-    onPointerUp,
-    onPointerCancel,
-    onBarKeyDown,
+    drag,
   }: {
     issue: IssueRow;
     active: boolean;
     onSelect?: (issue: IssueRow) => void;
     bar: TimelineBar;
     width: number;
-    onPointerDown: (event: TimelinePointerEvent, issue: IssueRow, mode: DragMode) => void;
-    onPointerMove: (event: TimelinePointerEvent) => void;
-    onPointerUp: (event: TimelinePointerEvent, issue: IssueRow) => void;
-    onPointerCancel: () => void;
-    onBarKeyDown: (event: KeyboardEvent, issue: IssueRow) => void;
+    drag: BarDrag<IssueRow>;
   } = $props();
 
   const selection = useIssueSelection();
@@ -112,11 +102,7 @@
       style:border-color={color}
       style:background-color={`color-mix(in oklab, ${color} ${bar.stub ? 10 : 22}%, transparent)`}
       style:touch-action="none"
-      onpointerdown={(e) => onPointerDown(e, issue, 'move')}
-      onpointermove={onPointerMove}
-      onpointerup={(e) => onPointerUp(e, issue)}
-      onpointercancel={onPointerCancel}
-      onkeydown={(e) => onBarKeyDown(e, issue)}
+      {...drag.bar(issue)}
     >
       <span class={cn('relative truncate px-2', closed && 'line-through')}>
         {bar.dragging || bar.width > 90 ? (bar.dragging ? bar.label : issue.title) : ''}
@@ -126,13 +112,13 @@
           aria-hidden="true"
           class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize opacity-0 group-hover:opacity-100"
           style:background-color={color}
-          onpointerdown={(e) => onPointerDown(e, issue, 'start')}
+          {...drag.edge(issue, 'start')}
         ></span>
         <span
           aria-hidden="true"
           class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize opacity-0 group-hover:opacity-100"
           style:background-color={color}
-          onpointerdown={(e) => onPointerDown(e, issue, 'end')}
+          {...drag.edge(issue, 'end')}
         ></span>
       {/if}
     </div>

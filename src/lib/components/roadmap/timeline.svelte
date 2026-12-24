@@ -47,16 +47,16 @@
 </script>
 
 <script lang="ts">
-  import { MONTH_SHORT_FORMAT } from '@/lib/format';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
 
   import EpicIcon from '@/lib/components/epics/epic-icon.svelte';
   import EpicStatusIcon from '@/lib/components/epics/epic-status-icon.svelte';
   import MilestoneGlyph from '@/lib/components/epics/milestone-glyph.svelte';
+  import { BarDrag, type DragMode } from '@/lib/components/timeline/bar-drag.svelte';
+  import { TimelineScale, shiftDate, type Dates } from '@/lib/components/timeline/scale';
   import { isClosedEpic, progressPercent } from '@/lib/epic-model';
   import { addDays, formatDueDate, fromDateString, toDateString } from '@/lib/dates';
-  import { DAY_MS } from '@/lib/time';
   import { cn } from '@/lib/utils';
 
   const PX_PER_DAY: Record<Zoom, number> = { weeks: 28, months: 8, quarters: 3 };
@@ -66,22 +66,6 @@
   const STUB_DAYS = 13; // one-sided dates render as a two-week stub
   const MARKER_KINDS = ['ok', 'conflict'] as const;
 
-  type DragMode = 'move' | 'start' | 'end';
-  interface Drag {
-    id: string;
-    mode: DragMode;
-    originX: number;
-    start: string;
-    end: string;
-    /** Current (snapped) preview. */
-    nextStart: string;
-    nextEnd: string;
-    moved: boolean;
-  }
-
-  const dayIndex = (origin: Date, date: string) =>
-    Math.round((fromDateString(date).getTime() - origin.getTime()) / DAY_MS);
-
   /** Nearest Monday (start) or Sunday (end) to `date`. */
   function snapToWeek(date: Date, edge: 'start' | 'end'): Date {
     const target = edge === 'start' ? 1 : 0;
@@ -90,27 +74,12 @@
   }
 
   /** Effective span; one-sided items get a stub. */
-  function spanOf(item: Pick<TimelineItem, 'startDate' | 'targetDate'>) {
-    if (item.startDate && item.targetDate) {
-      return { start: item.startDate, end: item.targetDate, partial: false };
-    }
-    if (item.startDate) {
-      return {
-        start: item.startDate,
-        end: toDateString(addDays(fromDateString(item.startDate), STUB_DAYS)),
-        partial: true,
-      };
-    }
-    if (item.targetDate) {
-      return {
-        start: toDateString(addDays(fromDateString(item.targetDate), -STUB_DAYS)),
-        end: item.targetDate,
-        partial: true,
-      };
-    }
-    return null;
+  function spanOf({ startDate, targetDate }: Pick<TimelineItem, 'startDate' | 'targetDate'>): Dates {
+    return {
+      start: startDate ?? shiftDate(targetDate!, -STUB_DAYS),
+      end: targetDate ?? shiftDate(startDate!, STUB_DAYS),
+    };
   }
-
 
   /** Curved when the target is comfortably to the right, else an elbow through the row gap. */
   function connectorPath(x1: number, y1: number, x2: number, y2: number) {
@@ -140,61 +109,32 @@
   } = $props();
 
   let scrollEl = $state<HTMLDivElement | null>(null);
-  // useState(() => …): fixed for the component's lifetime.
   const today = toDateString(new Date());
-  let drag = $state.raw<Drag | null>(null);
-  let dragRef: Drag | null = null;
   const uid = $props.id();
   const markerId = `dep-${uid.replace(/[^a-zA-Z0-9]/g, '')}`;
   const px = $derived(PX_PER_DAY[zoom]);
 
   const dated = $derived(items.filter((item) => item.startDate || item.targetDate));
 
-  // Range: whole months covering every item and today −1 / +3 months (+6 zoomed out).
-  const todayDate = fromDateString(today);
-  const range = $derived.by(() => {
-    let min = addDays(todayDate, -31);
-    let max = addDays(todayDate, zoom === 'quarters' ? 183 : 92);
-    for (const item of dated) {
-      const span = spanOf(item)!;
-      const s = fromDateString(span.start);
-      const e = fromDateString(span.end);
-      if (s < min) min = s;
-      if (e > max) max = e;
-    }
-    const origin = new Date(min.getFullYear(), min.getMonth(), 1);
-    const end = new Date(max.getFullYear(), max.getMonth() + 2, 0);
-    return { origin, end };
-  });
-  const origin = $derived(range.origin);
-  const end = $derived(range.end);
-  const totalDays = $derived(Math.round((end.getTime() - origin.getTime()) / DAY_MS) + 1);
-  const width = $derived(totalDays * px);
-  const todayIndex = $derived(dayIndex(origin, today));
+  // Every item and today −1 / +3 months (+6 zoomed out), with a month to spare.
+  const scale = $derived(new TimelineScale(
+    px,
+    dated.map(spanOf),
+    { start: shiftDate(today, -31), end: shiftDate(today, zoom === 'quarters' ? 183 : 92) },
+    1,
+  ));
+  const todayX = $derived(scale.middle(today));
 
-  const months = $derived.by(() => {
-    const list: { key: string; left: number; width: number; label: string }[] = [];
-    for (let m = new Date(origin); m <= end; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
-      const next = new Date(m.getFullYear(), m.getMonth() + 1, 1);
-      const left = dayIndex(origin, toDateString(m));
-      const days = Math.round((next.getTime() - m.getTime()) / DAY_MS);
-      const showYear = m.getMonth() === 0 || list.length === 0;
-      list.push({
-        key: toDateString(m),
-        left: left * px,
-        width: days * px,
-        label: `${MONTH_SHORT_FORMAT.format(m)}${showYear ? ` ${m.getFullYear()}` : ''}`,
-      });
-    }
-    return list;
+  const canEdit = (item: TimelineItem) => item.editable && Boolean(onChangeDates);
+  const drag = new BarDrag<TimelineItem>({
+    datesOf: spanOf,
+    editable: canEdit,
+    open: (item) => void goto(item.href),
+    save,
+    drag: dragDates,
+    step: 7,
+    minDays: 6,
   });
-
-  // Effective span per item, following an in-flight drag.
-  const liveSpan = (item: TimelineItem) => {
-    const span = spanOf(item)!;
-    const live = drag?.id === item.id ? drag : null;
-    return live ? { ...span, start: live.nextStart, end: live.nextEnd } : span;
-  };
 
   const connectors = $derived.by(() => {
     const rowOf = new Map(dated.map((item, index) => [item.id, index]));
@@ -204,8 +144,8 @@
       if (fromRow === undefined || toRow === undefined) return [];
       const blocker = dated[fromRow];
       const blocked = dated[toRow];
-      const from = liveSpan(blocker);
-      const to = liveSpan(blocked);
+      const from = drag.of(blocker) ?? spanOf(blocker);
+      const to = drag.of(blocked) ?? spanOf(blocked);
       // Only real dates can conflict (stubs are placeholders); live while dragging.
       const conflict = Boolean(blocker.targetDate && blocked.startDate) && to.start <= from.end;
       return [
@@ -214,9 +154,9 @@
           conflict,
           blockerName: blocker.name,
           path: connectorPath(
-            (dayIndex(origin, from.end) + 1) * px,
+            scale.x(from.end) + px,
             fromRow * ROW_HEIGHT + ROW_HEIGHT / 2,
-            dayIndex(origin, to.start) * px,
+            scale.x(to.start),
             toRow * ROW_HEIGHT + ROW_HEIGHT / 2,
           ),
         },
@@ -234,13 +174,10 @@
   const weeks = $derived.by(() => {
     const list: { key: string; left: number; label: string }[] = [];
     if (zoom !== 'quarters') {
-      for (let d = snapToWeek(origin, 'start'); d <= end; d = addDays(d, 7)) {
-        if (d < origin) continue;
-        list.push({
-          key: toDateString(d),
-          left: dayIndex(origin, toDateString(d)) * px,
-          label: String(d.getDate()),
-        });
+      for (let d = snapToWeek(scale.origin, 'start'); d <= scale.last; d = addDays(d, 7)) {
+        if (d < scale.origin) continue;
+        const key = toDateString(d);
+        list.push({ key, left: scale.x(key), label: String(d.getDate()) });
       }
     }
     return list;
@@ -253,141 +190,45 @@
     const el = scrollEl;
     if (!el) return;
     untrack(() => {
-      el.scrollLeft = Math.max(0, todayIndex * px - (el.clientWidth - ROADMAP_NAME_COLUMN) / 3);
+      el.scrollLeft = scale.scrollTo(today, el, ROADMAP_NAME_COLUMN);
     });
   });
 
-  const commit = (item: TimelineItem, start: string, endDate: string, mode: DragMode) => {
-    if (!onChangeDates) return;
-    const span = spanOf(item)!;
-    if (start === span.start && endDate === span.end) return;
+  function save(item: TimelineItem, { start, end }: Dates, mode: DragMode) {
+    const span = spanOf(item);
+    if (start === span.start && end === span.end) return;
     const dates: { startDate?: string; targetDate?: string } = {};
     // A move keeps one-sided items one-sided; an edge drag sets that edge.
     if (mode !== 'end' && (item.startDate || mode === 'start')) dates.startDate = start;
-    if (mode !== 'start' && (item.targetDate || mode === 'end')) dates.targetDate = endDate;
+    if (mode !== 'start' && (item.targetDate || mode === 'end')) dates.targetDate = end;
     if (mode === 'start' && !item.targetDate) dates.targetDate = span.end;
     if (mode === 'end' && !item.startDate) dates.startDate = span.start;
-    onChangeDates(item.id, dates);
-  };
+    onChangeDates?.(item.id, dates);
+  }
 
-  const preview = (current: Drag, dx: number): Drag => {
-    const s = fromDateString(current.start);
-    const e = fromDateString(current.end);
-    let nextStart = current.start;
-    let nextEnd = current.end;
-    if (current.mode === 'move') {
-      const weeksMoved = Math.round(dx / (px * 7)) * 7;
-      nextStart = toDateString(addDays(s, weeksMoved));
-      nextEnd = toDateString(addDays(e, weeksMoved));
-    } else if (current.mode === 'start') {
-      let candidate = snapToWeek(addDays(s, Math.round(dx / px)), 'start');
-      if (candidate > addDays(e, -6)) candidate = addDays(e, -6);
-      nextStart = toDateString(candidate);
-    } else {
-      let candidate = snapToWeek(addDays(e, Math.round(dx / px)), 'end');
-      if (candidate < addDays(s, 6)) candidate = addDays(s, 6);
-      nextEnd = toDateString(candidate);
+  /** Whole weeks: a move by weeks, an edge to the nearest Monday or Sunday, never under a week long. */
+  function dragDates({ start, end }: Dates, dx: number, mode: DragMode): Dates {
+    if (mode === 'move') {
+      const days = Math.round(dx / (px * 7)) * 7;
+      return { start: shiftDate(start, days), end: shiftDate(end, days) };
     }
-    return { ...current, nextStart, nextEnd, moved: current.moved || Math.abs(dx) > 3 };
-  };
-
-  const onPointerDown = (
-    event: PointerEvent & { currentTarget: EventTarget & HTMLElement },
-    item: TimelineItem,
-    mode: DragMode,
-  ) => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    const span = spanOf(item)!;
-    if (!item.editable || !onChangeDates) {
-      dragRef = {
-        id: item.id,
-        mode: 'move',
-        originX: event.clientX,
-        start: span.start,
-        end: span.end,
-        nextStart: span.start,
-        nextEnd: span.end,
-        moved: false,
-      };
-      return;
+    const days = Math.round(dx / px);
+    if (mode === 'start') {
+      const next = toDateString(snapToWeek(fromDateString(shiftDate(start, days)), 'start'));
+      const latest = shiftDate(end, -6);
+      return { start: next > latest ? latest : next, end };
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const next: Drag = {
-      id: item.id,
-      mode,
-      originX: event.clientX,
-      start: span.start,
-      end: span.end,
-      nextStart: span.start,
-      nextEnd: span.end,
-      moved: false,
-    };
-    dragRef = next;
-    drag = next;
-  };
-
-  const onPointerMove = (event: PointerEvent) => {
-    const current = dragRef;
-    if (!current || !drag) return;
-    const next = preview(current, event.clientX - current.originX);
-    dragRef = next;
-    drag = next;
-  };
-
-  const onPointerUp = (event: PointerEvent, item: TimelineItem) => {
-    const current = dragRef;
-    dragRef = null;
-    drag = null;
-    if (!current) return;
-    const moved = current.moved || Math.abs(event.clientX - current.originX) > 3;
-    if (!moved) {
-      void goto(item.href);
-      return;
-    }
-    commit(item, current.nextStart, current.nextEnd, current.mode);
-  };
-
-  // Esc cancels an in-flight drag.
-  $effect(() => {
-    if (!drag) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      dragRef = null;
-      drag = null;
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
-  const onBarKeyDown = (event: KeyboardEvent, item: TimelineItem) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void goto(item.href);
-      return;
-    }
-    if (!item.editable || !onChangeDates) return;
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const delta = event.key === 'ArrowLeft' ? -7 : 7;
-    const span = spanOf(item)!;
-    const s = fromDateString(span.start);
-    const e = fromDateString(span.end);
-    if (event.shiftKey) {
-      const nextEnd = addDays(e, delta);
-      if (nextEnd < addDays(s, 6)) return;
-      commit(item, span.start, toDateString(nextEnd), 'end');
-    } else {
-      commit(item, toDateString(addDays(s, delta)), toDateString(addDays(e, delta)), 'move');
-    }
-  };
+    const next = toDateString(snapToWeek(fromDateString(shiftDate(end, days)), 'end'));
+    const earliest = shiftDate(start, 6);
+    return { start, end: next < earliest ? earliest : next };
+  }
 </script>
 
 <div
   bind:this={scrollEl}
   class={cn('relative overflow-x-auto rounded-md border border-border', className)}
 >
-  <div class="relative" style="width: {ROADMAP_NAME_COLUMN + width}px">
+  <div class="relative" style="width: {ROADMAP_NAME_COLUMN + scale.width}px">
     <!-- Header -->
     <div class="sticky top-0 z-20 flex border-b border-border bg-background">
       <div
@@ -396,8 +237,8 @@
       >
         {m.projects_timeline_epic()}
       </div>
-      <div class="relative" style="width: {width}px; height: {zoom === 'quarters' ? 28 : 44}px">
-        {#each months as month (month.key)}
+      <div class="relative" style="width: {scale.width}px; height: {zoom === 'quarters' ? 28 : 44}px">
+        {#each scale.months as month (month.key)}
           <div
             class="absolute top-0 h-6 truncate border-l border-border px-1.5 text-xs leading-6 text-muted-foreground"
             style="left: {month.left}px; width: {month.width}px"
@@ -413,10 +254,10 @@
             {zoom === 'weeks' || px * 7 >= 40 ? week.label : ''}
           </div>
         {/each}
-        {#if todayIndex >= 0 && todayIndex < totalDays}
+        {#if todayX !== null}
           <div
             class="absolute bottom-0 z-10 -translate-x-1/2 rounded bg-primary px-1 text-[10px] leading-4 text-primary-foreground"
-            style="left: {todayIndex * px + px / 2}px"
+            style="left: {todayX}px"
           >
             {m.projects_timeline_today()}
           </div>
@@ -430,13 +271,13 @@
       <div
         aria-hidden="true"
         class="pointer-events-none absolute inset-y-0"
-        style="left: {ROADMAP_NAME_COLUMN}px; width: {width}px"
+        style="left: {ROADMAP_NAME_COLUMN}px; width: {scale.width}px"
       >
-        {#each months as month (month.key)}
+        {#each scale.months as month (month.key)}
           <div class="absolute inset-y-0 border-l border-border/60" style="left: {month.left}px"></div>
         {/each}
-        {#if todayIndex >= 0 && todayIndex < totalDays}
-          <div class="absolute inset-y-0 w-px bg-primary" style="left: {todayIndex * px + px / 2}px"></div>
+        {#if todayX !== null}
+          <div class="absolute inset-y-0 w-px bg-primary" style="left: {todayX}px"></div>
         {/if}
       </div>
 
@@ -445,7 +286,7 @@
         <svg
           aria-hidden="true"
           class="pointer-events-none absolute top-0 overflow-visible"
-          style="left: {ROADMAP_NAME_COLUMN}px; width: {width}px; height: {dated.length * ROW_HEIGHT}px"
+          style="left: {ROADMAP_NAME_COLUMN}px; width: {scale.width}px; height: {dated.length * ROW_HEIGHT}px"
         >
           <defs>
             {#each MARKER_KINDS as kind (kind)}
@@ -479,21 +320,18 @@
       {/if}
 
       {#each dated as item (item.id)}
-        {@const live = drag?.id === item.id ? drag : null}
-        {@const span = spanOf(item)!}
-        {@const start = live ? live.nextStart : span.start}
-        {@const endDate = live ? live.nextEnd : span.end}
+        {@const live = drag.of(item)}
+        {@const span = live ?? spanOf(item)}
         {@const blockers = conflictsOf.get(item.id)}
-        {@const left = dayIndex(origin, start) * px}
-        {@const barWidth = Math.max(px, (dayIndex(origin, endDate) - dayIndex(origin, start) + 1) * px)}
+        {@const bar = scale.bar(span)}
         {@const percent = progressPercent(item.progress)}
-        {@const editable = item.editable && Boolean(onChangeDates)}
+        {@const editable = canEdit(item)}
         {@const color = item.color ?? 'var(--color-primary)'}
         {@const muted = isClosedEpic(item.status)}
         {@const baseLabel = m.projects_timeline_item_label({
           name: item.name,
-          start: formatDueDate(start),
-          end: formatDueDate(endDate),
+          start: formatDueDate(span.start),
+          end: formatDueDate(span.end),
           percent,
         })}
         {@const label = blockers
@@ -520,7 +358,7 @@
             {/if}
             <EpicStatusIcon status={item.status} />
           </a>
-          <div class="relative" style="width: {width}px">
+          <div class="relative" style="width: {scale.width}px">
             <div
               role="button"
               tabindex="0"
@@ -536,18 +374,11 @@
                 'focus-visible:ring-2 focus-visible:ring-ring',
                 editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
                 muted && 'opacity-60',
-                span.partial && 'border border-dashed',
+                (!item.startDate || !item.targetDate) && 'border border-dashed',
                 blockers && 'ring-2 ring-destructive/70',
               )}
-              style="left: {left}px; width: {barWidth}px; border-color: {color}; background-color: color-mix(in oklab, {color} 22%, transparent); touch-action: none"
-              onpointerdown={(e) => onPointerDown(e, item, 'move')}
-              onpointermove={onPointerMove}
-              onpointerup={(e) => onPointerUp(e, item)}
-              onpointercancel={() => {
-                dragRef = null;
-                drag = null;
-              }}
-              onkeydown={(e) => onBarKeyDown(e, item)}
+              style="left: {bar.left}px; width: {bar.width}px; border-color: {color}; background-color: color-mix(in oklab, {color} 22%, transparent); touch-action: none"
+              {...drag.bar(item)}
             >
               <div
                 aria-hidden="true"
@@ -556,8 +387,8 @@
               ></div>
               <span class="relative truncate px-2 font-medium">
                 {live?.moved
-                  ? `${formatDueDate(live.nextStart)} – ${formatDueDate(live.nextEnd)}`
-                  : barWidth > 60
+                  ? `${formatDueDate(live.start)} – ${formatDueDate(live.end)}`
+                  : bar.width > 60
                     ? item.name
                     : ''}
               </span>
@@ -566,13 +397,13 @@
                   aria-hidden="true"
                   class="absolute inset-y-0 left-0 w-2 cursor-ew-resize opacity-0 group-hover:opacity-100"
                   style="background-color: {color}"
-                  onpointerdown={(e) => onPointerDown(e, item, 'start')}
+                  {...drag.edge(item, 'start')}
                 ></span>
                 <span
                   aria-hidden="true"
                   class="absolute inset-y-0 right-0 w-2 cursor-ew-resize opacity-0 group-hover:opacity-100"
                   style="background-color: {color}"
-                  onpointerdown={(e) => onPointerDown(e, item, 'end')}
+                  {...drag.edge(item, 'end')}
                 ></span>
               {/if}
             </div>
@@ -582,7 +413,7 @@
                 <span
                   title={`${milestone.name} · ${formatDueDate(milestone.targetDate)}`}
                   class="absolute top-1/2 z-[1] -translate-x-1/2 -translate-y-1/2 rounded-sm bg-background"
-                  style="left: {dayIndex(origin, milestone.targetDate) * px + px / 2}px"
+                  style="left: {scale.x(milestone.targetDate) + px / 2}px"
                 >
                   <MilestoneGlyph color={item.color} class="size-3.5" />
                 </span>

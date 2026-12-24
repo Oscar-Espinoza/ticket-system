@@ -143,9 +143,7 @@
           value={commonValue(selected, (i) => i.stateId) ?? null}
           onChange={(stateId) => apply({ stateId })}
         >
-          {#snippet children({ props })}
-            {@render barButton(CircleDashedIcon, m.common_status(), props)}
-          {/snippet}
+          {#snippet children({ props })}{@render barButton(CircleDashedIcon, m.common_status(), props)}{/snippet}
         </StatePicker>
 
         <PriorityPicker
@@ -153,9 +151,7 @@
           value={commonValue(selected, (i) => i.priority) ?? null}
           onChange={(priority) => apply({ priority })}
         >
-          {#snippet children({ props })}
-            {@render barButton(SignalHighIcon, m.common_priority(), props)}
-          {/snippet}
+          {#snippet children({ props })}{@render barButton(SignalHighIcon, m.common_priority(), props)}{/snippet}
         </PriorityPicker>
 
         <AssigneePicker
@@ -163,16 +159,12 @@
           value={commonValue(selected, (i) => i.assignee?.id ?? null)}
           onChange={(assigneeId) => apply({ assigneeId })}
         >
-          {#snippet children({ props })}
-            {@render barButton(UserRoundIcon, m.common_assignee(), props)}
-          {/snippet}
+          {#snippet children({ props })}{@render barButton(UserRoundIcon, m.common_assignee(), props)}{/snippet}
         </AssigneePicker>
 
         {#if data.labels.length > 0}
           <PickerPopover side="top" class="w-60">
-            {#snippet children({ props })}
-              {@render barButton(TagIcon, m.common_labels(), props)}
-            {/snippet}
+            {#snippet children({ props })}{@render barButton(TagIcon, m.common_labels(), props)}{/snippet}
             {#snippet content()}
               <LabelToggles issues={selected} {mutations} />
             {/snippet}
@@ -184,15 +176,11 @@
           value={commonValue(selected, (i) => i.estimate)}
           onChange={(estimate) => apply({ estimate })}
         >
-          {#snippet children({ props })}
-            {@render barButton(TriangleIcon, m.issues_estimate(), props)}
-          {/snippet}
+          {#snippet children({ props })}{@render barButton(TriangleIcon, m.issues_estimate(), props)}{/snippet}
         </EstimatePicker>
 
         <PickerPopover side="top" class="w-auto min-w-64">
-          {#snippet children({ props })}
-            {@render barButton(CalendarDaysIcon, m.common_due_date(), props)}
-          {/snippet}
+          {#snippet children({ props })}{@render barButton(CalendarDaysIcon, m.common_due_date(), props)}{/snippet}
           {#snippet content(close)}
             <DueDateOptions
               value={dueDate}
@@ -227,9 +215,7 @@
             value={commonValue(selected, (i) => i.cycleId)}
             onChange={(cycleId) => apply({ cycleId })}
           >
-            {#snippet children({ props })}
-              {@render barButton(RefreshCcwIcon, m.common_cycle(), props)}
-            {/snippet}
+            {#snippet children({ props })}{@render barButton(RefreshCcwIcon, m.common_cycle(), props)}{/snippet}
           </CyclePicker>
         {/if}
 
@@ -240,9 +226,7 @@
             value={epicId === undefined ? MIXED : epicId}
             onChange={(next) => apply({ epicId: next })}
           >
-            {#snippet children({ props })}
-              {@render barButton(BoxIcon, m.issues_epic(), props)}
-            {/snippet}
+            {#snippet children({ props })}{@render barButton(BoxIcon, m.issues_epic(), props)}{/snippet}
           </EpicPicker>
         {/if}
 

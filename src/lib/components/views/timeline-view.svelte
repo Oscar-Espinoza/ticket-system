@@ -12,32 +12,33 @@
 -->
 <script lang="ts">
   import { m, dateFormat } from '@/lib/i18n';
-  import { MONTH_SHORT_FORMAT } from '@/lib/format';
   import { untrack } from 'svelte';
   import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
 
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
+  import { BarDrag, type DragMode } from '@/lib/components/timeline/bar-drag.svelte';
+  import { TimelineScale, shiftDate, type Dates } from '@/lib/components/timeline/scale';
   import { useDisplayOptions } from '@/lib/components/issues/display-options.svelte';
   import { isPendingIssue } from '@/lib/components/issues/use-issue-mutations.svelte';
   import { useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { EmptyState, StateIcon } from '@/lib/components/ui-icons';
-  import { addDays, formatDueDate, fromDateString, toDateString } from '@/lib/dates';
+  import { addDays, formatDueDate, toDateString } from '@/lib/dates';
   import type { IssueGroup } from '@/lib/issue-grouping';
   import type { IssuePatch, IssueRow } from '@/lib/issue-model';
-  import { DAY_MS } from '@/lib/time';
   import { NAME_COLUMN } from './timeline-layout';
   import { cn } from '@/lib/utils';
   import type { IssueViewProps } from '@/lib/components/issues/views';
   import { readStorage, writeStorage } from '@/lib/svelte/storage';
-  import TimelineRow, { type DragMode, type TimelineBar, type TimelinePointerEvent } from './timeline-row.svelte';
+  import TimelineRow, { type TimelineBar } from './timeline-row.svelte';
 
   let { groups, mutations, selectedId, onSelect }: IssueViewProps = $props();
 
   type Zoom = 'week' | 'month';
-  const ZOOMS: { id: Zoom; label: string }[] = [
-    { id: 'week', label: m.issues_tl_week() },
-    { id: 'month', label: m.issues_tl_month() },
-  ];
+  const ZOOMS = [
+    { value: 'week', label: m.issues_tl_week() },
+    { value: 'month', label: m.issues_tl_month() },
+  ] as const;
   const PX_PER_DAY: Record<Zoom, number> = { week: 36, month: 12 };
   const ZOOM_KEY = 'issues-timeline-zoom';
 
@@ -49,44 +50,12 @@
     return readStorage(ZOOM_KEY) === 'month' ? 'month' : 'week';
   }
 
-  interface Span {
-    start: string;
-    end: string;
-    /** No due date — the end is a stub. */
-    stub: boolean;
-  }
-
-  function spanOf(issue: IssueRow): Span {
-    let start = issue.startDate ?? toDateString(new Date(issue.createdAt));
-    if (!issue.dueDate) {
-      return { start, end: toDateString(addDays(fromDateString(start), STUB_DAYS)), stub: true };
-    }
+  /** From the start date (or the day it was created) to the due date, or to a stub without one. */
+  function spanOf(issue: IssueRow): Dates {
+    const start = issue.startDate ?? toDateString(new Date(issue.createdAt));
+    if (!issue.dueDate) return { start, end: shiftDate(start, STUB_DAYS) };
     // Due before the (derived) start: draw a one-day bar on the due date.
-    if (issue.dueDate < start) start = issue.dueDate;
-    return { start, end: issue.dueDate, stub: false };
-  }
-
-  const dayIndex = (origin: Date, date: string) =>
-    Math.round((fromDateString(date).getTime() - origin.getTime()) / DAY_MS);
-  const shift = (date: string, days: number) => toDateString(addDays(fromDateString(date), days));
-
-  interface Drag {
-    id: string;
-    mode: DragMode;
-    originX: number;
-    span: Span;
-    start: string;
-    end: string;
-    moved: boolean;
-  }
-
-  /** The patch a drag / key press results in (only what changed). */
-  function patchFor(issue: IssueRow, span: Span, start: string, end: string, mode: DragMode): IssuePatch | null {
-    const patch: IssuePatch = {};
-    if (mode !== 'end' && start !== span.start) patch.startDate = start;
-    // Moving a stub keeps "no due date"; an edge drag on it sets one.
-    if (mode !== 'start' && end !== span.end && (!span.stub || mode === 'end')) patch.dueDate = end;
-    return Object.keys(patch).length ? patch : null;
+    return { start: issue.dueDate < start ? issue.dueDate : start, end: issue.dueDate };
   }
 
   const displayOptions = useDisplayOptions();
@@ -95,8 +64,6 @@
   let scrollEl = $state<HTMLDivElement | null>(null);
   let zoom = $state<Zoom>(readZoom());
   const today = toDateString(new Date());
-  let drag = $state<Drag | null>(null);
-  let dragRef: Drag | null = null;
   const px = $derived(PX_PER_DAY[zoom]);
 
   function setZoom(next: Zoom) {
@@ -108,48 +75,17 @@
   const visible: IssueGroup[] = $derived(display.showEmptyGroups ? groups : groups.filter((g) => g.issues.length > 0));
   const issues = $derived(visible.flatMap((g) => g.issues));
 
-  // Range: whole months covering every bar, and today −2 weeks / +2 months.
-  const range = $derived.by(() => {
-    const todayDate = fromDateString(today);
-    let min = addDays(todayDate, -14);
-    let max = addDays(todayDate, 60);
-    for (const issue of issues) {
-      const span = spanOf(issue);
-      const s = fromDateString(span.start);
-      const e = fromDateString(span.end);
-      if (s < min) min = s;
-      if (e > max) max = e;
-    }
-    const origin = new Date(min.getFullYear(), min.getMonth(), 1);
-    const last = new Date(max.getFullYear(), max.getMonth() + 1, 0);
-    const totalDays = Math.round((last.getTime() - origin.getTime()) / DAY_MS) + 1;
-    return { origin, last, totalDays };
-  });
-  const origin = $derived(range.origin);
-  const totalDays = $derived(range.totalDays);
-  const width = $derived(totalDays * px);
-  const todayIndex = $derived(dayIndex(origin, today));
+  // Every bar, and today −2 weeks / +2 months.
+  const scale = $derived(
+    new TimelineScale(px, issues.map(spanOf), { start: shiftDate(today, -14), end: shiftDate(today, 60) }),
+  );
+  const todayX = $derived(scale.middle(today));
 
-  const months = $derived.by(() => {
-    const list: { key: string; left: number; width: number; label: string }[] = [];
-    for (let m = new Date(origin); m <= range.last; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
-      const next = new Date(m.getFullYear(), m.getMonth() + 1, 1);
-      const days = Math.round((next.getTime() - m.getTime()) / DAY_MS);
-      const showYear = m.getMonth() === 0 || list.length === 0;
-      list.push({
-        key: toDateString(m),
-        left: dayIndex(origin, toDateString(m)) * px,
-        width: days * px,
-        label: `${MONTH_SHORT_FORMAT.format(m)}${showYear ? ` ${m.getFullYear()}` : ''}`,
-      });
-    }
-    return list;
-  });
   // Week zoom: every day (+ weekend shading); month zoom: Mondays.
   const ticks = $derived.by(() => {
     const list: { key: string; left: number; label: string; weekend: boolean }[] = [];
-    for (let i = 0; i < totalDays; i++) {
-      const d = addDays(origin, i);
+    for (let i = 0; i < scale.totalDays; i++) {
+      const d = addDays(scale.origin, i);
       const weekend = d.getDay() === 0 || d.getDay() === 6;
       if (zoom === 'week') {
         list.push({ key: toDateString(d), left: i * px, label: `${weekdayLabel.format(d)} ${d.getDate()}`, weekend });
@@ -164,7 +100,7 @@
     const el = scrollEl;
     if (!el) return;
     el.scrollTo({
-      left: Math.max(0, todayIndex * px - (el.clientWidth - NAME_COLUMN) / 3),
+      left: scale.scrollTo(today, el, NAME_COLUMN),
       behavior: smooth ? 'smooth' : 'auto',
     });
   }
@@ -174,114 +110,50 @@
     untrack(() => scrollToToday(false));
   });
 
-  function commit(issue: IssueRow, span: Span, start: string, end: string, mode: DragMode) {
-    const patch = patchFor(issue, span, start, end, mode);
-    if (patch) mutations.update(issue, patch);
+  /** Saves only what changed. */
+  function save(issue: IssueRow, { start, end }: Dates, mode: DragMode) {
+    const span = spanOf(issue);
+    const patch: IssuePatch = {};
+    if (mode !== 'end' && start !== span.start) patch.startDate = start;
+    // Moving a stub keeps "no due date"; an edge drag on it sets one.
+    if (mode !== 'start' && end !== span.end && (issue.dueDate || mode === 'end')) patch.dueDate = end;
+    if (Object.keys(patch).length) mutations.update(issue, patch);
   }
 
-  function preview(current: Drag, dx: number): Drag {
+  function dragDates({ start, end }: Dates, dx: number, mode: DragMode, issue: IssueRow): Dates {
     const days = Math.round(dx / px);
-    let { start, end } = current.span;
-    if (current.mode === 'move') {
-      start = shift(start, days);
-      end = shift(end, days);
-    } else if (current.mode === 'start') {
-      start = shift(start, days);
-      // A stub's end just follows; a real due date bounds the start.
-      if (current.span.stub) end = shift(start, STUB_DAYS);
-      else if (start > end) start = end;
-    } else {
-      end = shift(end, days);
-      if (end < start) end = start;
+    if (mode === 'move') return { start: shiftDate(start, days), end: shiftDate(end, days) };
+    if (mode === 'end') {
+      const next = shiftDate(end, days);
+      return { start, end: next < start ? start : next };
     }
-    return { ...current, start, end, moved: current.moved || Math.abs(dx) > 3 };
+    const next = shiftDate(start, days);
+    // A stub's end just follows; a real due date bounds the start.
+    if (!issue.dueDate) return { start: next, end: shiftDate(next, STUB_DAYS) };
+    return { start: next > end ? end : next, end };
   }
 
   const editable = (issue: IssueRow) => canWrite.current && !isPendingIssue(issue);
-
-  function onPointerDown(event: TimelinePointerEvent, issue: IssueRow, mode: DragMode) {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    const span = spanOf(issue);
-    const next: Drag = { id: issue.id, mode, originX: event.clientX, span, start: span.start, end: span.end, moved: false };
-    dragRef = next;
-    if (!editable(issue)) return; // still a click target
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag = next;
-  }
-
-  function onPointerMove(event: TimelinePointerEvent) {
-    const current = dragRef;
-    if (!current || !drag) return;
-    const next = preview(current, event.clientX - current.originX);
-    dragRef = next;
-    drag = next;
-  }
-
-  function onPointerUp(event: TimelinePointerEvent, issue: IssueRow) {
-    const current = dragRef;
-    dragRef = null;
-    drag = null;
-    if (!current || current.id !== issue.id) return;
-    const moved = current.moved || Math.abs(event.clientX - current.originX) > 3;
-    if (!moved) {
-      onSelect?.(issue);
-      return;
-    }
-    if (editable(issue)) commit(issue, current.span, current.start, current.end, current.mode);
-  }
-
-  function onPointerCancel() {
-    dragRef = null;
-    drag = null;
-  }
-
-  // Esc cancels an in-flight drag.
-  const dragging = $derived(drag !== null);
-  $effect(() => {
-    if (!dragging) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.stopPropagation();
-      dragRef = null;
-      drag = null;
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+  const drag = new BarDrag<IssueRow>({
+    datesOf: spanOf,
+    editable,
+    open: (issue) => onSelect?.(issue),
+    save,
+    drag: dragDates,
+    step: 1,
+    minDays: 0,
   });
 
-  function onBarKeyDown(event: KeyboardEvent, issue: IssueRow) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      onSelect?.(issue);
-      return;
-    }
-    if (!editable(issue) || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
-    event.preventDefault();
-    const delta = event.key === 'ArrowLeft' ? -1 : 1;
-    const span = spanOf(issue);
-    if (event.shiftKey) {
-      const end = shift(span.end, delta);
-      if (end >= span.start) commit(issue, span, span.start, end, 'end');
-    } else {
-      commit(issue, span, shift(span.start, delta), shift(span.end, delta), 'move');
-    }
-  }
-
   function barFor(issue: IssueRow): TimelineBar {
-    const live = drag?.id === issue.id ? drag : null;
-    const span = spanOf(issue);
-    const start = live ? live.start : span.start;
-    const end = live ? live.end : span.end;
+    const live = drag.of(issue);
+    const { start, end } = live ?? spanOf(issue);
+    const stub = !issue.dueDate;
     return {
-      left: dayIndex(origin, start) * px,
-      width: Math.max(px, (dayIndex(origin, end) - dayIndex(origin, start) + 1) * px),
-      label: live?.moved
-        ? `${formatDueDate(start)} – ${formatDueDate(end)}`
-        : span.stub
-          ? m.issues_tl_no_due({ range: formatDueDate(start) })
-          : `${formatDueDate(start)} – ${formatDueDate(end)}`,
-      stub: span.stub && !(live?.moved && live.mode === 'end'),
+      ...scale.bar({ start, end }),
+      label: stub && !live?.moved
+        ? m.issues_tl_no_due({ range: formatDueDate(start) })
+        : `${formatDueDate(start)} – ${formatDueDate(end)}`,
+      stub: stub && !(live?.moved && live.mode === 'end'),
       editable: editable(issue),
       dragging: live !== null,
     };
@@ -297,22 +169,7 @@
 {:else}
   <div class="flex min-h-0 flex-col gap-2">
     <div class="flex items-center gap-2 text-xs text-muted-foreground">
-      <div role="radiogroup" aria-label={m.issues_tl_zoom()} class="flex rounded-md border border-border p-0.5">
-        {#each ZOOMS as option (option.id)}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={zoom === option.id}
-            onclick={() => setZoom(option.id)}
-            class={cn(
-              'h-6 rounded px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              zoom === option.id ? 'bg-secondary text-foreground' : 'hover:text-foreground',
-            )}
-          >
-            {option.label}
-          </button>
-        {/each}
-      </div>
+      <ChoiceToggle label={m.issues_tl_zoom()} options={ZOOMS} value={zoom} onChange={setZoom} />
       <Button variant="ghost" size="xs" onclick={() => scrollToToday(true)}>{m.common_today()}</Button>
       <span class="ml-auto hidden sm:inline">
         {canWrite.current ? m.issues_tl_hint_write() : m.issues_tl_hint_read()}
@@ -323,7 +180,7 @@
       bind:this={scrollEl}
       class="relative max-h-[calc(100dvh-15rem)] min-h-0 overflow-auto rounded-md border border-border"
     >
-      <div class="relative" style:width="{NAME_COLUMN + width}px">
+      <div class="relative" style:width="{NAME_COLUMN + scale.width}px">
         <!-- Header -->
         <div class="sticky top-0 z-20 flex border-b border-border bg-background">
           <div
@@ -332,8 +189,8 @@
           >
             {m.common_issue_count({ count: issues.length })}
           </div>
-          <div class="relative" style:width="{width}px" style:height="44px">
-            {#each months as month (month.key)}
+          <div class="relative" style:width="{scale.width}px" style:height="44px">
+            {#each scale.months as month (month.key)}
               <div
                 class="absolute top-0 h-6 truncate border-l border-border px-1.5 text-xs leading-6 text-muted-foreground"
                 style:left="{month.left}px"
@@ -364,18 +221,18 @@
             aria-hidden="true"
             class="pointer-events-none absolute inset-y-0"
             style:left="{NAME_COLUMN}px"
-            style:width="{width}px"
+            style:width="{scale.width}px"
           >
             {#if zoom === 'week'}
               {#each ticks.filter((t) => t.weekend) as t (t.key)}
                 <div class="absolute inset-y-0 bg-muted/40" style:left="{t.left}px" style:width="{px}px"></div>
               {/each}
             {/if}
-            {#each months as month (month.key)}
+            {#each scale.months as month (month.key)}
               <div class="absolute inset-y-0 border-l border-border/60" style:left="{month.left}px"></div>
             {/each}
-            {#if todayIndex >= 0 && todayIndex < totalDays}
-              <div class="absolute inset-y-0 z-[1] w-px bg-primary" style:left="{todayIndex * px + px / 2}px"></div>
+            {#if todayX !== null}
+              <div class="absolute inset-y-0 z-[1] w-px bg-primary" style:left="{todayX}px"></div>
             {/if}
           </div>
 
@@ -401,12 +258,8 @@
                 active={issue.id === selectedId}
                 {onSelect}
                 bar={barFor(issue)}
-                {width}
-                {onPointerDown}
-                {onPointerMove}
-                {onPointerUp}
-                {onPointerCancel}
-                {onBarKeyDown}
+                width={scale.width}
+                {drag}
               />
             {/each}
           {/each}

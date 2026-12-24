@@ -36,7 +36,7 @@
 
   type IssueCommand = NonNullable<ComponentProps<typeof IssueCommandDialog>['command']>;
 
-  type PaletteAction =
+  type IssueAction =
     | IssueCommand
     | 'assignMe'
     | 'copyId'
@@ -50,16 +50,10 @@
     mutations,
     selectedIssue,
   }: {
-    issues: IssueRow[];
     mutations: IssueMutations;
     /** The issue open in the detail pane / permalink page, if any. */
     selectedIssue: IssueRow | null;
   } = $props();
-
-  /** Palette `run`: let the palette close (and restore focus) before a dialog opens. */
-  const runLater = (fn: () => void) => () => {
-    afterTask(fn);
-  };
 
   const data = useProjectData();
   const canWrite = useProjectPermission('write');
@@ -83,18 +77,29 @@
   // ------------------------------------------------------------------ hotkeys
 
   const target = () => find(focusedIssueId()) ?? selectedIssue;
-  const open = (kind: IssueCommand, issue: IssueRow) => {
-    command = { kind, id: issue.id };
-  };
-  const act = (action: 'assignMe' | 'trash' | 'archive' | 'copyId' | 'copyLink') => {
-    const issue = target();
+
+  function act(action: IssueAction, issue: IssueRow | null) {
     if (!issue) return;
-    if (action === 'assignMe') mutations.update(issue, { assigneeId: data.viewer.id });
-    else if (action === 'trash') trashId = issue.id;
-    else if (action === 'archive') mutations.archive(issue);
-    else if (action === 'copyId') void copyIssueId(issue);
-    else void copyIssueLink(issue);
-  };
+    switch (action) {
+      case 'assignMe':
+        return mutations.update(issue, { assigneeId: data.viewer.id });
+      case 'copyId':
+        return void copyIssueId(issue);
+      case 'copyLink':
+        return void copyIssueLink(issue);
+      case 'copyMarkdown':
+        return void copyIssueMarkdown(issue);
+      case 'duplicate':
+        return mutations.create(duplicateInput(issue, new Set(data.members.map((m) => m.id))));
+      case 'archive':
+        return mutations.archive(issue);
+      case 'trash':
+        trashId = issue.id;
+        return;
+      default:
+        command = { kind: action, id: issue.id };
+    }
+  }
 
   $effect(() => {
     const writer = canWrite.current;
@@ -104,83 +109,48 @@
       // ⇧A / ⇧D are separate shortcuts below.
       const hasTarget = () => target() !== null;
       const has = (event: KeyboardEvent) => !event.shiftKey && hasTarget();
-      const edit = (key: string, kind: IssueCommand, description: string): Hotkey => ({
+      const scope = m.issues_scope_issue();
+      const on = (key: string, action: IssueAction, description: string): Hotkey => ({
         key,
-        scope: m.issues_scope_issue(),
+        scope,
         description,
         when: has,
-        handler: () => {
-          const issue = target();
-          if (issue) open(kind, issue);
-        },
+        handler: () => act(action, target()),
       });
 
-      const keys: Hotkey[] = [
-        {
-          mod: true,
-          key: '.',
-          scope: m.issues_scope_issue(),
-          description: m.issues_sc_copy_id(),
-          when: has,
-          handler: () => act('copyId'),
-        },
-        {
-          mod: true,
-          shift: true,
-          key: ',',
-          scope: m.issues_scope_issue(),
-          description: m.issues_sc_copy_link(),
-          when: hasTarget,
-          handler: () => act('copyLink'),
-        },
+      const copies: Hotkey[] = [
+        { ...on('.', 'copyId', m.issues_sc_copy_id()), mod: true },
+        { ...on(',', 'copyLink', m.issues_sc_copy_link()), mod: true, shift: true, when: hasTarget },
       ];
-      if (writer) {
-        keys.unshift(
-          {
-            // The list binds `s` for its focused / cursor row (inline menu); this
-            // one covers board cards and the open issue.
-            ...edit('s', 'status', m.issues_sc_change_status()),
-            when: (event) => has(event) && !focusedIssueRowId(),
-            handler: () => {
-              const issue = target();
-              if (!issue) return;
-              // If the list opened its own status menu for its cursor row, stand down.
-              afterFrame(() => {
-                if (!hasOpenLayer()) open('status', issue);
-              });
-            },
+      if (!writer) return registerHotkeys(copies);
+      return registerHotkeys([
+        {
+          // The list binds `s` for its focused / cursor row (inline menu); this
+          // one covers board cards and the open issue.
+          ...on('s', 'status', m.issues_sc_change_status()),
+          when: (event) => has(event) && !focusedIssueRowId(),
+          handler: () => {
+            const issue = target();
+            // If the list opened its own status menu for its cursor row, stand down.
+            afterFrame(() => {
+              if (!hasOpenLayer()) act('status', issue);
+            });
           },
-          edit('p', 'priority', m.issues_sc_set_priority()),
-          edit('a', 'assignee', m.issues_sc_assign_to()),
-          {
-            key: 'i',
-            scope: m.issues_scope_issue(),
-            description: m.issues_sc_assign_me(),
-            when: has,
-            handler: () => act('assignMe'),
-          },
-          edit('l', 'labels', m.issues_sc_change_labels()),
-          ...(estimates ? [edit('e', 'estimate', m.issues_sc_set_estimate())] : []),
-          { ...edit('d', 'dueDate', m.issues_sc_set_due()), shift: true, when: hasTarget },
-          {
-            key: 'a',
-            shift: true,
-            scope: m.issues_scope_issue(),
-            description: m.issues_sc_archive(),
-            when: hasTarget,
-            handler: () => act('archive'),
-          },
-          {
-            mod: true,
-            key: 'Backspace',
-            scope: m.issues_scope_issue(),
-            description: m.issues_sc_trash(),
-            when: (event) => has(event) && !hasOpenLayer(),
-            handler: () => act('trash'),
-          },
-        );
-      }
-      return registerHotkeys(keys);
+        },
+        on('p', 'priority', m.issues_sc_set_priority()),
+        on('a', 'assignee', m.issues_sc_assign_to()),
+        on('i', 'assignMe', m.issues_sc_assign_me()),
+        on('l', 'labels', m.issues_sc_change_labels()),
+        ...(estimates ? [on('e', 'estimate', m.issues_sc_set_estimate())] : []),
+        { ...on('d', 'dueDate', m.issues_sc_set_due()), shift: true, when: hasTarget },
+        { ...on('a', 'archive', m.issues_sc_archive()), shift: true, when: hasTarget },
+        {
+          ...on('Backspace', 'trash', m.issues_sc_trash()),
+          mod: true,
+          when: (event) => has(event) && !hasOpenLayer(),
+        },
+        ...copies,
+      ]);
     });
   });
 
@@ -198,32 +168,6 @@
   });
 
   const paletteIssue = $derived(find(stickyId) ?? selectedIssue);
-  // Commands carry the id they were registered for: closing the palette moves
-  // focus (clearing the sticky target) before the deferred `run` fires.
-  const onPaletteCommand = (kind: PaletteAction, id: string) => {
-    const issue = find(id);
-    if (!issue) return;
-    switch (kind) {
-      case 'assignMe':
-        return mutations.update(issue, { assigneeId: data.viewer.id });
-      case 'copyId':
-        return void copyIssueId(issue);
-      case 'copyLink':
-        return void copyIssueLink(issue);
-      case 'copyMarkdown':
-        return void copyIssueMarkdown(issue);
-      case 'duplicate':
-        return mutations.create(duplicateInput(issue, new Set(data.members.map((m) => m.id))));
-      case 'archive':
-        return mutations.archive(issue);
-      case 'trash':
-        trashId = issue.id;
-        return;
-      default:
-        command = { kind, id: issue.id };
-    }
-  };
-
   const paletteId = $derived(paletteIssue?.id ?? null);
   const paletteKey = $derived(paletteIssue?.key ?? null);
   const assignedToMe = $derived(paletteIssue?.assignee?.id === data.viewer.id);
@@ -236,14 +180,14 @@
     if (!id || !key) return;
     return untrack(() => {
       const section = m.issues_pal_section({ key });
-      const cmd = (cmdId: string, label: string, kind: PaletteAction, keywords: string[] = []): PaletteCommand => ({
+      const cmd = (cmdId: string, label: string, kind: IssueAction, keywords: string[] = []): PaletteCommand => ({
         id: `b10-issue-${cmdId}`,
         label,
         section,
         keywords: [key, ...keywords],
         // Clipboard writes stay inside the user gesture (Safari); the rest wait
-        // for the palette to close.
-        run: kind.startsWith('copy') ? () => onPaletteCommand(kind, id) : runLater(() => onPaletteCommand(kind, id)),
+        // for the palette to close, which moves focus: so by id, not by target.
+        run: kind.startsWith('copy') ? () => act(kind, find(id)) : () => afterTask(() => act(kind, find(id))),
       });
       const commands: PaletteCommand[] = [];
       if (writer) {

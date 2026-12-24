@@ -24,6 +24,7 @@
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
   import XIcon from '@lucide/svelte/icons/x';
+  import type { LucideIcon } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
@@ -41,6 +42,7 @@
   } from '@/lib/components/ui/context-menu';
   import { Avatar, PriorityIcon, StateIcon } from '@/lib/components/ui-icons';
   import { PRIORITY_MENU_ORDER, dueDateQuickOptions, viewerFirst } from '@/lib/components/issue-pickers/option-builders';
+  import { cn } from '@/lib/utils';
   import { formatDueDate } from '@/lib/dates';
   import { formatHotkey } from '@/lib/svelte/hotkeys.svelte';
   import { issuePath } from '@/lib/issue-links';
@@ -110,6 +112,88 @@
   {#if on}<CheckIcon class="ml-auto size-3.5" aria-hidden="true" />{/if}
 {/snippet}
 
+{#snippet submenu(Icon: LucideIcon, label: string, width: string, items: Snippet)}
+  <ContextMenuSub>
+    <ContextMenuSubTrigger>
+      <Icon class="text-muted-foreground" />
+      {label}
+    </ContextMenuSubTrigger>
+    <ContextMenuSubContent class={cn('max-h-80 overflow-y-auto', width)}>{@render items()}</ContextMenuSubContent>
+  </ContextMenuSub>
+{/snippet}
+
+{#snippet states()}
+  {#each data.states as state (state.id)}
+    <ContextMenuItem onSelect={() => apply({ stateId: state.id })}>
+      <StateIcon {state} size={14} />
+      <span class="truncate">{state.name}</span>
+      {@render mark(stateId === state.id)}
+    </ContextMenuItem>
+  {/each}
+{/snippet}
+
+{#snippet priorities()}
+  {#each PRIORITY_MENU_ORDER as p (p)}
+    <ContextMenuItem onSelect={() => apply({ priority: p })}>
+      <PriorityIcon priority={p} size={14} />
+      {PRIORITY_LABEL[p]}
+      {@render mark(priority === p)}
+    </ContextMenuItem>
+  {/each}
+{/snippet}
+
+{#snippet assignees()}
+  <ContextMenuItem onSelect={() => apply({ assigneeId: null })}>
+    <UserRoundIcon class="text-muted-foreground" />
+    {m.issues_no_assignee()}
+    {@render mark(assigneeId === null)}
+  </ContextMenuItem>
+  {#each members as member (member.id)}
+    <ContextMenuItem onSelect={() => apply({ assigneeId: member.id })}>
+      <Avatar name={member.name} src={member.image} size={20} />
+      <span class="truncate">{member.name}</span>
+      {#if member.id === data.viewer.id}
+        <span class="text-xs text-muted-foreground">{m.issues_you_paren()}</span>
+      {/if}
+      {@render mark(assigneeId === member.id)}
+    </ContextMenuItem>
+  {/each}
+{/snippet}
+
+{#snippet labels()}
+  {#each data.labels as label (label.id)}
+    <ContextMenuItem
+      onSelect={(event: Event) => {
+        // Stay open: toggling several labels is the common case.
+        event.preventDefault();
+        toggleLabel(mutations, targets, label.id);
+      }}
+    >
+      <span aria-hidden="true" class="size-2 shrink-0 rounded-full" style:background-color={label.color}
+      ></span>
+      <span class="truncate">{label.name}</span>
+      <CoverageMark coverage={labelCoverage(targets, label.id)} />
+    </ContextMenuItem>
+  {/each}
+{/snippet}
+
+{#snippet dueDates()}
+  {#each dueDateQuickOptions() as option (option.label)}
+    <ContextMenuItem onSelect={() => apply({ dueDate: option.value })}>
+      <CalendarDaysIcon class="text-muted-foreground" />
+      {option.label}
+      <span class="ml-auto text-xs text-muted-foreground">{formatDueDate(option.value)}</span>
+    </ContextMenuItem>
+  {/each}
+  {#if dueDate !== null}
+    <ContextMenuSeparator />
+    <ContextMenuItem onSelect={() => apply({ dueDate: null })}>
+      <XIcon class="text-muted-foreground" />
+      {m.issues_remove_due_date()}
+    </ContextMenuItem>
+  {/if}
+{/snippet}
+
 <ContextMenu>
   <ContextMenuTrigger class="select-auto" {oncontextmenucapture} {onpointerdowncapture}>
     {#snippet child({ props })}
@@ -123,109 +207,13 @@
       </ContextMenuLabel>
       <ContextMenuSeparator />
       {#if canWrite.current}
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <CircleDashedIcon class="text-muted-foreground" />
-            {m.common_status()}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent class="max-h-80 w-52 overflow-y-auto">
-            {#each data.states as state (state.id)}
-              <ContextMenuItem onSelect={() => apply({ stateId: state.id })}>
-                <StateIcon {state} size={14} />
-                <span class="truncate">{state.name}</span>
-                {@render mark(stateId === state.id)}
-              </ContextMenuItem>
-            {/each}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <SignalHighIcon class="text-muted-foreground" />
-            {m.common_priority()}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent class="w-44">
-            {#each PRIORITY_MENU_ORDER as p (p)}
-              <ContextMenuItem onSelect={() => apply({ priority: p })}>
-                <PriorityIcon priority={p} size={14} />
-                {PRIORITY_LABEL[p]}
-                {@render mark(priority === p)}
-              </ContextMenuItem>
-            {/each}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <UserRoundIcon class="text-muted-foreground" />
-            {m.common_assignee()}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent class="max-h-80 w-56 overflow-y-auto">
-            <ContextMenuItem onSelect={() => apply({ assigneeId: null })}>
-              <UserRoundIcon class="text-muted-foreground" />
-              {m.issues_no_assignee()}
-              {@render mark(assigneeId === null)}
-            </ContextMenuItem>
-            {#each members as member (member.id)}
-              <ContextMenuItem onSelect={() => apply({ assigneeId: member.id })}>
-                <Avatar name={member.name} src={member.image} size={20} />
-                <span class="truncate">{member.name}</span>
-                {#if member.id === data.viewer.id}
-                  <span class="text-xs text-muted-foreground">{m.issues_you_paren()}</span>
-                {/if}
-                {@render mark(assigneeId === member.id)}
-              </ContextMenuItem>
-            {/each}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-
+        {@render submenu(CircleDashedIcon, m.common_status(), 'w-52', states)}
+        {@render submenu(SignalHighIcon, m.common_priority(), 'w-44', priorities)}
+        {@render submenu(UserRoundIcon, m.common_assignee(), 'w-56', assignees)}
         {#if data.labels.length > 0}
-          <ContextMenuSub>
-            <ContextMenuSubTrigger>
-              <TagIcon class="text-muted-foreground" />
-              {m.common_labels()}
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent class="max-h-80 w-52 overflow-y-auto">
-              {#each data.labels as label (label.id)}
-                <ContextMenuItem
-                  onSelect={(event: Event) => {
-                    // Stay open: toggling several labels is the common case.
-                    event.preventDefault();
-                    toggleLabel(mutations, targets, label.id);
-                  }}
-                >
-                  <span aria-hidden="true" class="size-2 shrink-0 rounded-full" style:background-color={label.color}
-                  ></span>
-                  <span class="truncate">{label.name}</span>
-                  <CoverageMark coverage={labelCoverage(targets, label.id)} />
-                </ContextMenuItem>
-              {/each}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
+          {@render submenu(TagIcon, m.common_labels(), 'w-52', labels)}
         {/if}
-
-        <ContextMenuSub>
-          <ContextMenuSubTrigger>
-            <CalendarDaysIcon class="text-muted-foreground" />
-            {m.common_due_date()}
-          </ContextMenuSubTrigger>
-          <ContextMenuSubContent class="w-56">
-            {#each dueDateQuickOptions() as option (option.label)}
-              <ContextMenuItem onSelect={() => apply({ dueDate: option.value })}>
-                <CalendarDaysIcon class="text-muted-foreground" />
-                {option.label}
-                <span class="ml-auto text-xs text-muted-foreground">{formatDueDate(option.value)}</span>
-              </ContextMenuItem>
-            {/each}
-            {#if dueDate !== null}
-              <ContextMenuSeparator />
-              <ContextMenuItem onSelect={() => apply({ dueDate: null })}>
-                <XIcon class="text-muted-foreground" />
-                {m.issues_remove_due_date()}
-              </ContextMenuItem>
-            {/if}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
+        {@render submenu(CalendarDaysIcon, m.common_due_date(), 'w-56', dueDates)}
         <ContextMenuSeparator />
       {/if}
 
