@@ -33,7 +33,6 @@
 
   let { sessions: initial, currentId }: { sessions: SessionView[]; currentId: string } = $props();
 
-  // useState(initial): seeded once, then local.
   let sessions = $state(untrack(() => initial));
   let pendingId = $state<string | null>(null);
   const pendingAll = new ActionRunner();

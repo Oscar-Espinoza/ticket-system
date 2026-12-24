@@ -133,7 +133,6 @@ export function verificationEmail(user: { email: string }, url: string) {
   };
 }
 
-/** The password-reset email. */
 export function passwordResetEmail(user: { email: string; emailVerified?: boolean }, url: string) {
   const minutes = PASSWORD_RESET_TTL_SECONDS / 60;
   const claim = user.emailVerified

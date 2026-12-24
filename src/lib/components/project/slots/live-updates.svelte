@@ -83,7 +83,7 @@
         }
         return;
       }
-      // router.refresh(): coalesced with any write's refresh (refresh.svelte.ts).
+      // Coalesced with any write's refresh (refresh.svelte.ts).
       void refreshAfterWrite();
     };
     // Focus may be moving to another field; re-check once it has landed.

@@ -25,7 +25,7 @@
     estimatesEnabled: boolean;
   } = $props();
 
-  // svelte-ignore state_referenced_locally — initial unit only, like useState.
+  // svelte-ignore state_referenced_locally
   let unit = $state<ChartUnit>(estimatesEnabled ? 'points' : 'issues');
   const effective: ChartUnit = $derived(estimatesEnabled ? unit : 'issues');
   const days = $derived(cycleLengthDays(cycle));

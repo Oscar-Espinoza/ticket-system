@@ -9,18 +9,14 @@
     class: className,
     align = 'center',
     sideOffset = 4,
-    // Radix's (non-modal) Popover does not trap focus; bits defaults to true.
     trapFocus = false,
-    customAnchor = null,
     onInteractOutside,
     onCloseAutoFocus,
     ...restProps
   }: Props = $props();
 
-  // Radix's non-modal Popover returns focus to the trigger on close only when
-  // the user did NOT click/focus outside — otherwise focus stays where they
-  // clicked (e.g. a Reply box). bits-ui always refocuses the trigger, which
-  // sent typed text to page hotkeys; restore Radix's rule.
+  // On close, focus goes back to the trigger unless the user clicked or focused something else (a Reply
+  // box): bits always refocuses the trigger, and what they typed then went to the page's hotkeys.
   let interactedOutside = false;
   const handleInteractOutside: NonNullable<Props['onInteractOutside']> = (e) => {
     onInteractOutside?.(e);
@@ -40,7 +36,6 @@
     {align}
     {sideOffset}
     {trapFocus}
-    {customAnchor}
     onInteractOutside={handleInteractOutside}
     onCloseAutoFocus={handleCloseAutoFocus}
     class={cn(

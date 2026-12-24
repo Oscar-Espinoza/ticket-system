@@ -17,7 +17,6 @@
   class={cn('relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted', className)}
   {...restProps}
 >
-  <!-- bits has no Indicator part; this div is Radix's Progress.Indicator. -->
   <div
     data-slot="progress-indicator"
     data-state={value == null ? 'indeterminate' : value >= (restProps.max ?? 100) ? 'complete' : 'loading'}

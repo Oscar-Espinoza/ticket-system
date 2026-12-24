@@ -473,7 +473,7 @@ export async function auditActorOptions(scope: AuditScope) {
 
 // ---------------------------------------------------------------------------
 // Plain-text event summaries (table + CSV). The issue timeline has its own
-// rich renderer (components/comments/activity-line.tsx).
+// rich renderer (components/comments/activity-line.svelte).
 // ---------------------------------------------------------------------------
 
 const FIELD_LABEL: Record<string, string> = {
@@ -635,7 +635,6 @@ export async function recordWorkspaceEvent(workspaceId: string, input: SecurityE
   }
 }
 
-/** A project-level event. */
 export async function recordProjectEvent(projectId: string, input: SecurityEventInput) {
   await insertRows([row(projectId, input, {})]);
 }

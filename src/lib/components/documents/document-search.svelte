@@ -10,7 +10,6 @@
 
   let { initial }: { initial: string } = $props();
 
-  // useState(initial): the first value only.
   let value = $state(untrack(() => initial));
   const debounce = createDebouncer();
 

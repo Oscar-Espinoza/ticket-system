@@ -35,7 +35,6 @@
     onSaved: () => void;
   } = $props();
 
-  // useState initial values: read once from the provider.
   const initial = untrack(() => provider);
   let protocol = $state<Protocol>(initial?.protocol ?? 'saml');
   let domain = $state(initial?.domain ?? '');

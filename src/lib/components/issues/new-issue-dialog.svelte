@@ -216,9 +216,7 @@
 </script>
 
 <Dialog {open} onOpenChange={(next: boolean) => (next ? onOpenChange(true) : close())}>
-  <!-- Focus goes to the title before Radix's focus scope runs
-       (so it stayed there); bits-ui would otherwise focus the first tabbable
-       (the Template button once templates load). -->
+  <!-- Focus starts on the title; bits-ui would pick the first button (Template, once templates load). -->
   <DialogContent
     class="sm:max-w-xl"
     onOpenAutoFocus={(event: Event) => {

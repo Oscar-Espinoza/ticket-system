@@ -34,7 +34,6 @@
   } = $props();
 
   const uid = $props.id();
-  // useState(defaultName): seeded once per mount.
   // svelte-ignore state_referenced_locally
   let name = $state(defaultName);
   let description = $state('');

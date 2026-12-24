@@ -30,7 +30,6 @@
     canEdit: boolean;
   } = $props();
 
-  // useState(initial): seeded once.
   let values = $state<AutomationSettings>(untrack(() => ({ ...initial })));
   let saved = $state<AutomationSettings>(untrack(() => ({ ...initial })));
   const form = new FormRunner();

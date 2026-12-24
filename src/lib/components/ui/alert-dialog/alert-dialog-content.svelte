@@ -13,8 +13,7 @@
     size?: "default" | "sm"
   } = $props()
 
-  // Radix AlertDialog focused Cancel on open (Enter/Space right away cancels);
-  // bits focuses the content node. Restore Radix unless the caller prevents it.
+  // Focus starts on Cancel, so Enter or Space right away cancels (bits focuses the box itself).
   function handleOpenAutoFocus(e: Event) {
     onOpenAutoFocus?.(e)
     if (e.defaultPrevented) return

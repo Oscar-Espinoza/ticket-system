@@ -1,6 +1,6 @@
 // Change token for live updates (server only). ONE SQL statement checks
 // membership and hashes cheap aggregates of everything a project page shows;
-// when the hash moves, clients router.refresh(). Aggregates ride the project_id
+// when the hash moves, clients reload the page data. Aggregates ride the project_id
 // indexes. Used by the polling (`changes`) and SSE (`stream`) routes.
 
 import { sql } from 'drizzle-orm';

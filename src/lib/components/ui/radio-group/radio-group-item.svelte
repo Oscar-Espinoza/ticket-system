@@ -19,7 +19,6 @@
   {...restProps}
 >
   {#snippet children({ checked })}
-    <!-- Radix RadioGroup.Indicator: a span rendered only while checked. -->
     {#if checked}
       <span
         data-slot="radio-group-indicator"

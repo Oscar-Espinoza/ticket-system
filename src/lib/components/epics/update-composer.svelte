@@ -26,7 +26,6 @@
     initialHealth: Health;
   } = $props();
 
-  // useState(initialHealth): only the first value counts.
   // svelte-ignore state_referenced_locally
   let health = $state<Health>(initialHealth);
   let body = $state('');

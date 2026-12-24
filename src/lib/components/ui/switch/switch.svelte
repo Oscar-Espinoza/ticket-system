@@ -1,24 +1,18 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { Switch as SwitchPrimitive, type WithoutChildrenOrChild } from 'bits-ui';
   import { cn } from '@/lib/utils';
 
   type Props = WithoutChildrenOrChild<SwitchPrimitive.RootProps> & {
     size?: 'sm' | 'default';
-    /** Radix `defaultChecked`: initial state when `checked` is not passed. */
-    defaultChecked?: boolean;
   };
 
   let {
     ref = $bindable(null),
-    checked = $bindable(),
-    defaultChecked = false,
+    checked = $bindable(false),
     class: className,
     size = 'default',
     ...restProps
   }: Props = $props();
-
-  if (checked === undefined) checked = untrack(() => defaultChecked);
 </script>
 
 <SwitchPrimitive.Root

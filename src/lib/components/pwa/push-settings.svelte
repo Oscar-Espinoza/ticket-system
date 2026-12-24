@@ -125,7 +125,6 @@
     devices: PushDevice[];
   } = $props();
 
-  // useState(initialEnabled): seeded once.
   // svelte-ignore state_referenced_locally
   let enabled = $state(initialEnabled);
   let device = $state<DeviceState>({ status: 'loading' });

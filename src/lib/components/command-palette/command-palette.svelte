@@ -40,8 +40,7 @@
 </script>
 
 <CommandDialog {open} {onOpenChange} title={m.issues_palette_title()} description={m.issues_palette_description()}>
-  <!-- radix-nova's CommandDialog does NOT wrap children in <Command>
-       — the root must be provided here -->
+  <!-- CommandDialog does not bring its own <Command>. -->
   <Command>
     <CommandInput placeholder={m.issues_palette_placeholder()} />
     <CommandEmpty>{m.issues_no_results_period()}</CommandEmpty>

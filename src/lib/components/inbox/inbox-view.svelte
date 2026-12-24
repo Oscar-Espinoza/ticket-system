@@ -176,7 +176,6 @@
     })();
   }
 
-  // Hotkeys — handlers read the latest state when they fire (useEffectEvent).
   function move(delta: 1 | -1) {
     if (visible.length === 0) return;
     const index = visible.findIndex((g) => g.key === selectedKey);

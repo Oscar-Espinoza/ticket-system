@@ -100,7 +100,6 @@
       <OfflineBanner />
     {/key}
   </TooltipProvider>
-  <!-- Single app-wide Toaster (the React app mounted it in TopbarChrome). -->
   <Toaster position="bottom-right" />
 </ThemeProvider>
 

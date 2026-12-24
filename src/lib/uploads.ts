@@ -17,7 +17,6 @@ import {
   normalizeContentType,
 } from '@/lib/attachment-utils';
 
-/** Served path of an upload. */
 export function uploadPath(id: string): string {
   return `/api/uploads/${encodeURIComponent(id)}`;
 }

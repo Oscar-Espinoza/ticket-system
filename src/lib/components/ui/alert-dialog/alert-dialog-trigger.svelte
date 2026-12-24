@@ -1,7 +1,7 @@
 <script lang="ts">
   import { AlertDialog as AlertDialogPrimitive } from "bits-ui"
 
-  // Radix rendered `<button type="button">` (and passed it through asChild); bits does not.
+  // `type`: bits leaves it out, and the button would submit a form around it.
   let { ref = $bindable(null), type = "button", ...restProps }: AlertDialogPrimitive.TriggerProps = $props()
 </script>
 

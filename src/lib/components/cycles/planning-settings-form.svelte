@@ -44,7 +44,6 @@
     hasCycles: boolean;
   } = $props();
 
-  // useState(initial): seeded once.
   let values = $state<PlanningSettings>(untrack(() => ({ ...initial })));
   let saved = $state<PlanningSettings>(untrack(() => ({ ...initial })));
   const form = new FormRunner();

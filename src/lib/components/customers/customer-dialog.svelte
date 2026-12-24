@@ -53,7 +53,6 @@
     return Math.round(Number(match[1]) * scale);
   }
 
-  // Seeded once per mount (the dialog remounts the form on every open), like useState.
   // svelte-ignore state_referenced_locally
   let name = $state(customer?.name ?? '');
   // svelte-ignore state_referenced_locally

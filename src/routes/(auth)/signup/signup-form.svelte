@@ -1,19 +1,5 @@
 <!--
-  Signup form — email/password
-  registration via Better Auth.
-
-  UI-SPEC contract:
-    - Centered Card (max-w-sm), heading "Create account", subheading
-      "Start managing your tickets".
-    - "Continue with GitHub" button ABOVE the form behind an "or" separator;
-      authClient.signIn.social redirects the browser to GitHub (no spinner).
-      On failure we show the OAuth failure copy.
-    - Validate on submit only; inline errors below the field (text-destructive
-      text-sm); clear a field's error as the user types.
-    - Duplicate email -> "An account with this email already exists. Sign in
-      instead." (USER_ALREADY_EXISTS*); short password -> "Password must be at
-      least 8 characters." (PASSWORD_TOO_SHORT).
-    - Loading: Loader2 spinner, disabled button, text "Creating account…".
+  Sign-up through Better Auth.
 
   REQUIRE_EMAIL_VERIFICATION on: Better Auth creates the account without a
   session (token null), also for an address that already has one (so the
@@ -123,7 +109,6 @@
       return;
     }
 
-    // router.push(redirectTo) + router.refresh()
     await goto(redirectTo, { refreshAll: true });
   }
 </script>
@@ -147,7 +132,6 @@
     <CardDescription>{m.auth_signup_subtitle()}</CardDescription>
   </CardHeader>
   <CardContent class="flex flex-col gap-4">
-    <!-- GitHub OAuth (AUTH-02). Redirects the browser to GitHub on click. -->
     {#if githubEnabled}
       <Button type="button" variant="default" class="w-full" onclick={handleGitHubSignIn}>
         <GitBranchIcon />

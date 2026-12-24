@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import {
     ToggleGroup as ToggleGroupPrimitive,
     type MultipleToggleGroupRootProps,
@@ -7,23 +6,22 @@
   } from 'bits-ui';
   import { cn } from '@/lib/utils';
   import type { ToggleVariants } from '@/lib/components/ui/toggle';
-  import { setToggleGroupContext } from './toggle-group-context.svelte';
+  import { setToggleGroupContext } from './toggle-group-context';
 
   type Extra = ToggleVariants & {
     spacing?: number;
     orientation?: 'horizontal' | 'vertical';
   };
   type Props =
-    | (SingleToggleGroupRootProps & Extra & { defaultValue?: string })
-    | (MultipleToggleGroupRootProps & Extra & { defaultValue?: string[] });
+    | (SingleToggleGroupRootProps & Extra)
+    | (MultipleToggleGroupRootProps & Extra);
 
   let {
     ref = $bindable(null),
     value = $bindable(),
-    defaultValue,
     class: className,
-    variant,
-    size,
+    variant = 'default',
+    size = 'default',
     spacing = 2,
     orientation = 'horizontal',
     style,
@@ -32,9 +30,8 @@
   }: Props = $props();
 
   /*
-   * Radix was never given `orientation`, so its roving focus answered both arrow
-   * axes. bits only answers the axis of its `orientation`, so the other axis is re-sent to the
-   * focused item as the matching bits key (bits then moves focus, loops and updates the tab stop).
+   * All four arrows move between the items. bits only answers those along its `orientation`, so the
+   * others are re-sent to the focused item as the matching key.
    */
   const synthetic = new WeakSet<Event>();
   function handleKeydown(e: KeyboardEvent & { currentTarget: EventTarget & HTMLDivElement }) {
@@ -64,10 +61,6 @@
     target.dispatchEvent(resent);
   }
 
-  // Radix `defaultValue` only seeds the initial state.
-  const initialValue = untrack(() => defaultValue);
-  if (value === undefined && initialValue !== undefined) value = initialValue;
-
   setToggleGroupContext({
     get variant() {
       return variant;
@@ -77,9 +70,6 @@
     },
     get spacing() {
       return spacing;
-    },
-    get orientation() {
-      return orientation;
     },
   });
 </script>

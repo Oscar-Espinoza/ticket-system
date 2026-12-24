@@ -28,7 +28,6 @@ export const ADDABLE_RELATION_KINDS: readonly AddableRelationKind[] = [
 ];
 
 export interface IssueRelationView {
-  /** The issue_relation row id. */
   id: string;
   /** Seen from the issue whose relations were listed. */
   kind: RelationKind;

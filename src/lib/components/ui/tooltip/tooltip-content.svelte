@@ -2,21 +2,14 @@
   import { Tooltip as TooltipPrimitive } from 'bits-ui';
   import { cn } from '@/lib/utils';
 
-  type Props = TooltipPrimitive.ContentProps & {
-    /** Extra classes for the arrow. */
-    arrowClasses?: string;
-  };
-
   let {
     ref = $bindable(null),
     class: className,
-    // Radix defaults: side "top" (bits defaults to "bottom"), sideOffset 0.
     side = 'top',
     sideOffset = 0,
     children,
-    arrowClasses,
     ...restProps
-  }: Props = $props();
+  }: TooltipPrimitive.ContentProps = $props();
 </script>
 
 <TooltipPrimitive.Portal>
@@ -32,17 +25,10 @@
     {...restProps}
   >
     {@render children?.()}
-    <!--
-      Radix drew an <svg> arrow under a positioned span; bits positions the
-      arrow element itself, so the side-specific offsets keep the same look.
-    -->
     <TooltipPrimitive.Arrow>
       {#snippet child({ props })}
         <div
-          class={cn(
-            'z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground data-[side=bottom]:-translate-x-1/2 data-[side=bottom]:-translate-y-[calc(-50%_+_1px)] data-[side=left]:-translate-y-[calc(50%_-_3px)] data-[side=right]:translate-x-[calc(50%_+_2px)] data-[side=right]:translate-y-1/2 data-[side=top]:translate-x-1/2 data-[side=top]:translate-y-[calc(-50%_+_2px)]',
-            arrowClasses,
-          )}
+          class="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground data-[side=bottom]:-translate-x-1/2 data-[side=bottom]:-translate-y-[calc(-50%_+_1px)] data-[side=left]:-translate-y-[calc(50%_-_3px)] data-[side=right]:translate-x-[calc(50%_+_2px)] data-[side=right]:translate-y-1/2 data-[side=top]:translate-x-1/2 data-[side=top]:translate-y-[calc(-50%_+_2px)]"
           {...props}
         ></div>
       {/snippet}

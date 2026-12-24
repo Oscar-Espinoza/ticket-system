@@ -19,8 +19,7 @@
 
   const close = getAlertDialogClose()
 
-  // Radix's Action closed the dialog after the caller's onClick unless it called
-  // event.preventDefault(); bits-ui's Action does nothing, so restore that here.
+  // bits does not close the dialog by itself. `event.preventDefault()` in `onclick` keeps it open.
   function handleClick(event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
     onclick?.(event)
     if (!event.defaultPrevented) close()

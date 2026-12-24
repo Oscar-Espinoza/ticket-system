@@ -115,7 +115,7 @@ export class CollabProvider {
     this.awareness.on('update', this.onAwarenessUpdate);
   }
 
-  // --- React store -----------------------------------------------------------
+  // --- store -----------------------------------------------------------
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

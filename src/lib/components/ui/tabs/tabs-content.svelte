@@ -2,24 +2,15 @@
   import { Tabs as TabsPrimitive, type WithoutChild } from 'bits-ui';
   import { cn } from '@/lib/utils';
 
-  type Props = WithoutChild<TabsPrimitive.ContentProps> & {
-    /** Radix `forceMount`: keep the children mounted while the tab is inactive. */
-    forceMount?: boolean;
-  };
-
   let {
     ref = $bindable(null),
     class: className,
-    forceMount = false,
     children,
     ...restProps
-  }: Props = $props();
+  }: WithoutChild<TabsPrimitive.ContentProps> = $props();
 </script>
 
-<!--
-  bits keeps inactive panels mounted behind `hidden`; Radix renders the hidden
-  panel element but unmounts its children. Match Radix.
--->
+<!-- bits keeps what is inside a hidden tab mounted; here it is not. -->
 <TabsPrimitive.Content
   bind:ref
   data-slot="tabs-content"
@@ -28,7 +19,7 @@
 >
   {#snippet child({ props })}
     <div {...props}>
-      {#if forceMount || !props.hidden}
+      {#if !props.hidden}
         {@render children?.()}
       {/if}
     </div>

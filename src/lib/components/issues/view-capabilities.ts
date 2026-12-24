@@ -8,7 +8,6 @@ export interface ViewCapabilities {
   swimlanes: boolean;
   /** Ordering control. */
   ordered: boolean;
-  /** Display-property toggles. */
   displayProperties: boolean;
 }
 

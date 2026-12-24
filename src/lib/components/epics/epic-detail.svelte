@@ -26,7 +26,6 @@
     issues: IssueRow[];
     /** Projects of `issues` other than this one. */
     issueProjects: ProjectRef[];
-    /** The project's epic labels. */
     labels: EpicLabelRow[];
     relations: EpicRelationRow[];
     /** Project docs linked to this epic. */

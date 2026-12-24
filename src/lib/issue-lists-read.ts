@@ -30,7 +30,6 @@ export function getArchivedIssues(projectId: string, userId: string) {
   );
 }
 
-/** Active issues of one cycle. */
 export function getCycleIssues(projectId: string, cycleId: string, userId: string) {
   return queryIssues(
     and(

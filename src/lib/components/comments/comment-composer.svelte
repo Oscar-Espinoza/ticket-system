@@ -26,7 +26,6 @@
     onCancel?: () => void;
   } = $props();
 
-  // useState(initialValue): the first value only.
   let draft = $state(untrack(() => initialValue));
   let failed = $state(false);
   let pending = $state(false);

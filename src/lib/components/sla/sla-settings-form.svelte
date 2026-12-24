@@ -69,7 +69,6 @@
 
   const samePolicy = (a: SlaPolicy, b: SlaPolicy) => SLA_PRIORITIES.every((priority) => a[priority] === b[priority]);
 
-  // useState initializers: seeded once from `initial`.
   let rows = $state.raw<Rows>(untrack(() => toRows(initial)));
   let saved = $state.raw<SlaPolicy>(untrack(() => initial));
   let confirming = $state(false);

@@ -31,7 +31,6 @@
 </script>
 
 <form onsubmit={submit} class="flex flex-col gap-2">
-  <!-- svelte-ignore a11y_autofocus -->
   <Input
     autofocus
     type="url"

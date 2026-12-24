@@ -64,7 +64,6 @@
     labels,
   }: {
     epics: EpicRow[];
-    /** The project's epic labels. */
     labels: EpicLabelRow[];
   } = $props();
 

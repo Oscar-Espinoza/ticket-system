@@ -156,7 +156,6 @@
       }}
     >
       <MilestoneGlyph class="ml-3 text-muted-foreground" />
-      <!-- svelte-ignore a11y_autofocus -->
       <Input
         autofocus
         bind:value={draft}

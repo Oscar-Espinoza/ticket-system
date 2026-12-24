@@ -9,13 +9,8 @@
 //       a project: component state seeded once from `initial`.
 //   <DisplayOptionsProvider initial={…} persist={false}>     same, as a component
 //   useDisplayOptions(): DisplayOptionsState                 defaults (read-only) outside
-//
-// React's tuple `const [display, setDisplay] = useDisplayOptions()` becomes
-//   const displayOptions = useDisplayOptions();
-//   displayOptions.current   — reactive DisplayOptions (read it in markup / $derived)
-//   displayOptions.set(next) — replace them
-// Persisted options render the defaults on the server and during hydration, then
-// the stored value (as React's useSyncExternalStore with a server snapshot did).
+//                                                          a project: .current (reactive), .set(next)
+// Persisted options render the defaults on the server and during hydration, then the stored value.
 
 import { createContext } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
@@ -209,16 +204,13 @@ const [getContext, setContext, hasContext] = createContext<DisplayOptionsState>(
 
 /**
  * Provide display options to every descendant (DisplayOptionsProvider). Call
- * during component init. `initial` seeds the local (non-persisted) state once,
- * like React's useState(initial); later changes to it are ignored.
+ * during component init. Later changes to `initial` are ignored.
  */
 export function setDisplayOptionsContext(props: () => DisplayOptionsProviderProps): DisplayOptionsState {
   const project = useOptionalProjectData();
   const initialProps = props();
   let local = $state.raw<DisplayOptions>(normalizeDisplayOptions(initialProps.initial));
-  // Server snapshot = defaults while the app hydrates (useSyncExternalStore's
-  // getServerSnapshot). A provider mounted after that (client navigation into a
-  // project) reads localStorage on its first render, as React did.
+  // The defaults while the page hydrates, as on the server; a provider mounted later reads localStorage at once.
   let hydrated = $state(isAppHydrated());
   $effect(() => {
     hydrated = true;

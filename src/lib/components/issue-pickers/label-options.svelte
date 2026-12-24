@@ -1,7 +1,6 @@
 <!-- The project's issue labels. -->
 <script module lang="ts">
   export interface LabelOptionsProps {
-    /** Selected label ids. */
     value: string[];
     /** Full replacement set (maps onto IssuePatch.labelIds). */
     onChange: (labelIds: string[]) => void;

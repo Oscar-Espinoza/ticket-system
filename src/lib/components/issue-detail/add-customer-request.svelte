@@ -94,7 +94,6 @@
         {/each}
       </div>
     </div>
-    <!-- svelte-ignore a11y_autofocus -->
     <Textarea
       autofocus
       bind:value={body}

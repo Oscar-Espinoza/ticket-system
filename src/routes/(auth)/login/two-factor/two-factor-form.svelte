@@ -60,7 +60,6 @@
     }
     // Mid OAuth-provider flow the client follows `{ redirect, url }` itself.
     if (data && 'redirect' in data && data.redirect) return;
-    // router.push(redirectTo) + router.refresh()
     await goto(redirectTo, { refreshAll: true });
   }
 

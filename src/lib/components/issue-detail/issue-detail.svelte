@@ -229,7 +229,6 @@
   />
 {/snippet}
 
-<!-- Status -->
 {#snippet statusTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton()} disabled={!canWrite}>
     <StateIcon state={issue.state} size={14} />
@@ -242,7 +241,6 @@
   </StatePicker>
 {/snippet}
 
-<!-- Priority -->
 {#snippet priorityTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton()} disabled={!canWrite}>
     <PriorityIcon priority={issue.priority} size={14} />
@@ -255,7 +253,6 @@
   </PriorityPicker>
 {/snippet}
 
-<!-- Assignee -->
 {#snippet assigneeTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton()} disabled={!canWrite}>
     {#if issue.assignee}
@@ -273,7 +270,6 @@
   </AssigneePicker>
 {/snippet}
 
-<!-- Labels -->
 {#snippet labelsTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton('h-auto min-h-7 py-1')} disabled={!canWrite}>
     {#if issue.labels.length > 0}
@@ -290,7 +286,6 @@
   </LabelPicker>
 {/snippet}
 
-<!-- Estimate -->
 {#snippet estimateTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton()} disabled={!canWrite}>
     <TriangleIcon class="text-muted-foreground" />
@@ -307,7 +302,6 @@
   </EstimatePicker>
 {/snippet}
 
-<!-- Due date -->
 {#snippet dueTrigger(props: Record<string, unknown>)}
   <Button {...props} variant="ghost" size="sm" class={propertyButton()} disabled={!canWrite}>
     {#if issue.dueDate}

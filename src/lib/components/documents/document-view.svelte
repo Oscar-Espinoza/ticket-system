@@ -63,7 +63,6 @@
   const canWritePermission = useProjectPermission('write');
   const canWrite = $derived(canWritePermission.current && !doc.archivedAt);
   const canManage = $derived(canWritePermission.current);
-  // useState(doc.…): the first values only (the page is keyed by doc id).
   let title = $state(untrack(() => doc.title));
   let icon = $state(untrack(() => doc.icon));
   let epicId = $state(untrack(() => doc.epic?.id ?? null));

@@ -21,6 +21,5 @@
   {...restProps}
 >
   {@render children?.()}
-  <!-- Radix Select.Icon asChild: the chevron itself, aria-hidden. -->
   <ChevronDownIcon class="pointer-events-none size-4 text-muted-foreground" aria-hidden="true" />
 </SelectPrimitive.Trigger>

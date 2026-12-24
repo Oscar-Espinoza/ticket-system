@@ -25,7 +25,6 @@
     class?: string;
   } = $props();
 
-  // useState(initial ?? false): seeded once.
   // svelte-ignore state_referenced_locally
   let favorited = $state(initial ?? false);
   const request = new ActionRunner();

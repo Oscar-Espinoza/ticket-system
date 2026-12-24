@@ -18,7 +18,6 @@
 
   let { apps: initial }: { apps: AuthorizedAppView[] } = $props();
 
-  // useState(initial): seeded once, then local.
   let apps = $state(untrack(() => initial));
   let revoking = $state<AuthorizedAppView | null>(null);
 

@@ -129,7 +129,6 @@
       m.issues_relations_marked_duplicate({ key: issue.key, other: original.key }),
     );
 
-  // Reads the latest state when a key fires (useEffectEvent).
   function onKey(key: string) {
     if (key === 'j') select(list[Math.min(list.length - 1, index + 1)] ?? list[0]);
     else if (key === 'k') select(list[Math.max(0, index - 1)]);

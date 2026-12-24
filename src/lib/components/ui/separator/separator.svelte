@@ -6,7 +6,6 @@
     ref = $bindable(null),
     class: className,
     orientation = 'horizontal',
-    // Radix wrapper default; bits defaults to false.
     decorative = true,
     'data-slot': dataSlot = 'separator',
     ...restProps

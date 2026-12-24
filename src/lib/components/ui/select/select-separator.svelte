@@ -2,7 +2,7 @@
   import type { HTMLAttributes } from 'svelte/elements';
   import { cn } from '@/lib/utils';
 
-  // bits Select has no Separator part; Radix's was an aria-hidden div.
+  // bits has no separator for Select.
   let {
     ref = $bindable(null),
     class: className,

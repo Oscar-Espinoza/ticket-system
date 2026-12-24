@@ -26,6 +26,5 @@
     <Label for={id}>{label}</Label>
     <p class="text-xs text-muted-foreground">{description}</p>
   </div>
-  <!-- Controlled like Radix: the switch shows `checked`, flips go through onChange. -->
   <Switch {id} bind:checked={() => checked, onChange} />
 </div>

@@ -139,7 +139,6 @@ export function newWidget(type: WidgetType, projectId: string | null = null): Wi
   };
 }
 
-/** A new dashboard's starter widgets. */
 export function starterWidgets(): Widget[] {
   return normalizeWidgets([newWidget('number'), newWidget('bar'), newWidget('line'), newWidget('list')]);
 }

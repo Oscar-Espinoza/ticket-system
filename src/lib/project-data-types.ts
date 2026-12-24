@@ -10,7 +10,6 @@ export interface ProjectInfo {
   name: string;
   ticketKey: string;
   description: string | null;
-  /** The viewer's role in this project. */
   role: ProjectRole;
   estimateScale: EstimateScale;
   cyclesEnabled: boolean;

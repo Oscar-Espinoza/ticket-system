@@ -245,7 +245,6 @@ function pct(sorted, p) {
 }
 
 async function benchRequest(label, fn, iterations = runs) {
-  // Warmup
   for (let i = 0; i < 3; i++) {
     const r = await fn();
     if (!r.ok) throw new Error(`${label} warmup failed: ${r.status} ${(await r.text()).slice(0, 200)}`);

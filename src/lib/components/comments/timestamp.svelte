@@ -13,7 +13,7 @@
 <Tooltip>
   <TooltipTrigger>
     {#snippet child({ props })}
-      <!-- bits' trigger props carry tabindex=0; Radix asChild left <time> unfocusable, so drop it. -->
+      <!-- bits' trigger props carry tabindex=0; a time is not a stop on the way through the page. -->
       <time {...props} tabindex={undefined} datetime={value.toISOString()} class="cursor-default whitespace-nowrap">
         {relativeTime(value)}
       </time>

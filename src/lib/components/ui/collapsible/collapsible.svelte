@@ -7,11 +7,10 @@
     defaultOpen = false,
     ...restProps
   }: CollapsiblePrimitive.RootProps & {
-    /** Radix uncontrolled initial state; only read on mount. */
+    /** Whether it starts open, when `open` is not passed. */
     defaultOpen?: boolean
   } = $props()
 
-  // Radix `defaultOpen` seeds the state once when `open` is not controlled.
   // svelte-ignore state_referenced_locally
   if (open === undefined) open = defaultOpen
 </script>

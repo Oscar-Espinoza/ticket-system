@@ -29,7 +29,6 @@ import { dashboardVisibleTo } from '@/lib/dashboards';
 import { formatIssueKey } from '@/lib/tickets';
 
 export interface SidebarFavorite {
-  /** favorite row id */
   id: string;
   targetType: FavoriteTarget;
   targetId: string;

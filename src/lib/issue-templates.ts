@@ -33,7 +33,6 @@ export function toIssueTemplate(row: {
   return { ...row, description: row.description ?? '', data: row.data as IssueDefaults };
 }
 
-/** The project's issue templates by name. */
 export async function readIssueTemplates(projectId: string): Promise<IssueTemplate[]> {
   const rows = await db
     .select(issueTemplateColumns)

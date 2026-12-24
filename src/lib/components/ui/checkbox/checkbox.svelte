@@ -1,42 +1,14 @@
-<script lang="ts" module>
-  import type { Checkbox as CheckboxPrimitive, WithoutChildrenOrChild } from "bits-ui"
-
-  /** Radix contract: `checked` is `boolean | "indeterminate"`. */
-  export type CheckedState = boolean | "indeterminate"
-
-  export type CheckboxProps = Omit<
-    WithoutChildrenOrChild<CheckboxPrimitive.RootProps>,
-    "checked" | "indeterminate" | "onCheckedChange" | "onIndeterminateChange"
-  > & {
-    checked?: CheckedState
-    onCheckedChange?: (checked: CheckedState) => void
-  }
-</script>
-
 <script lang="ts">
-  import { Checkbox as Primitive } from "bits-ui"
+  import { Checkbox as Primitive, type WithoutChildrenOrChild } from "bits-ui"
   import CheckIcon from "@lucide/svelte/icons/check"
   import { cn } from "@/lib/utils"
 
   let {
     ref = $bindable(null),
     checked = $bindable(false),
-    onCheckedChange,
     class: className,
     ...restProps
-  }: CheckboxProps = $props()
-
-  function setChecked(next: boolean) {
-    checked = next
-    onCheckedChange?.(next)
-  }
-
-  function setIndeterminate(next: boolean) {
-    if (next) {
-      checked = "indeterminate"
-      onCheckedChange?.("indeterminate")
-    }
-  }
+  }: WithoutChildrenOrChild<Primitive.RootProps> = $props()
 </script>
 
 <Primitive.Root
@@ -46,15 +18,14 @@
     "peer relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input transition-colors outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary",
     className
   )}
-  bind:checked={() => checked === true, setChecked}
-  bind:indeterminate={() => checked === "indeterminate", setIndeterminate}
+  bind:checked
   {...restProps}
 >
-  {#snippet children({ checked: isChecked, indeterminate })}
-    {#if isChecked || indeterminate}
+  {#snippet children({ checked: isChecked })}
+    {#if isChecked}
       <div
         data-slot="checkbox-indicator"
-        class={'grid place-content-center text-current transition-none [&>svg]:size-3.5'}
+        class="grid place-content-center text-current transition-none [&>svg]:size-3.5"
       >
         <CheckIcon />
       </div>

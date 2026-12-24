@@ -7,10 +7,6 @@
 //   registeredHotkeys.current            reactive list for the `?` overlay
 //   hasOpenLayer() / isEditableTarget()  the layer / text-field tests the registry uses
 //
-// This is its own registry (not a re-export) because the
-// open-layer test must look for bits-ui's floating wrapper instead of Radix's.
-// Every Svelte module must register here — never import '@/lib/hotkeys'.
-//
 //   $effect(() => registerHotkeys([{ key: 'f', description: 'Filter issues', handler: open }]));
 
 import { createSubscriber } from 'svelte/reactivity';

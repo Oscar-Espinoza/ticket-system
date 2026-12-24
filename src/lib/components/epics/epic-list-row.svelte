@@ -133,7 +133,7 @@
             <ContextMenuCheckboxItem
               checked={own.includes(label.id)}
               closeOnSelect={false}
-              onCheckedChange={(checked: boolean | 'indeterminate') =>
+              onCheckedChange={(checked) =>
                 onSetLabels(checked ? [...own, label.id] : own.filter((id) => id !== label.id))}
             >
               <span

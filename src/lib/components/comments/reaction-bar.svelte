@@ -34,7 +34,6 @@
               aria-label={`${emoji} ${userIds.length}`}
               {disabled}
               onclick={(e: MouseEvent & { currentTarget: HTMLButtonElement }) => {
-                // Radix Slot ran the child's handler, then the trigger's.
                 onToggle(emoji);
                 (props.onclick as ((event: MouseEvent) => void) | undefined)?.(e);
               }}

@@ -35,8 +35,7 @@
   };
 
   let content = $state<HTMLElement | null>(null);
-  // Focus lands on the Accept button, not Radix's "first tabbable";
-  // bits-ui would focus the Status trigger, so hand focus to [autofocus] here.
+  // Focus starts on the Accept button; bits-ui would pick the first control (Status).
   const focusSubmit = (event: Event) => {
     event.preventDefault();
     afterFrame(() => {

@@ -4,7 +4,7 @@
   import { cn } from '@/lib/utils';
 
   type Props = TabsPrimitive.RootProps & {
-    /** Radix `defaultValue`: initial tab when `value` is not passed. */
+    /** The first tab, when `value` is not passed. */
     defaultValue?: string;
   };
 

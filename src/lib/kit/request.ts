@@ -6,7 +6,6 @@ import { redirect as kitRedirect } from '@sveltejs/kit';
 import { waitUntil as vercelWaitUntil } from '@vercel/functions';
 import { getRequestEvent } from '$app/server';
 
-/** The current request's headers. */
 export async function headers(): Promise<Headers> {
   return getRequestEvent().request.headers;
 }

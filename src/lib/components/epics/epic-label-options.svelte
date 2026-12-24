@@ -1,4 +1,3 @@
-<!-- The project's epic labels. -->
 <script module lang="ts">
   import type { EpicLabelRow } from '@/lib/epic-model';
 

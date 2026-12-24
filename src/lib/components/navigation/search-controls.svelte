@@ -37,7 +37,7 @@
     projects: { id: string; name: string }[];
   } = $props();
 
-  // useState(query): the box keeps what the user typed across URL updates.
+  // The box keeps what the user typed across URL updates.
   // svelte-ignore state_referenced_locally
   let text = $state(query);
   const debounce = createDebouncer();
@@ -101,7 +101,6 @@
       <InputGroupAddon>
         {#if pending}<Loader2Icon class="animate-spin" />{:else}<SearchIcon />{/if}
       </InputGroupAddon>
-      <!-- svelte-ignore a11y_autofocus -->
       <InputGroupInput
         type="search"
         name="q"

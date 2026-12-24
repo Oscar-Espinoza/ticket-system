@@ -13,7 +13,6 @@
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import { toast } from 'svelte-sonner';
 
-  // The wrappers refresh the page data after they resolve (router refresh).
   import { removeWorkspaceSso, setSsoEnforced } from '@/lib/actions/security';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';

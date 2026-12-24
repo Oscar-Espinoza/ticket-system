@@ -69,7 +69,6 @@
 
   const data = useProjectData();
   const uid = $props.id();
-  // Seeded once; the parent remounts the editor per item ({#key}), like useState.
   const seed = untrack(() => item);
   const today = toDateInput(Date.now());
   let title = $state(seed?.title ?? '');

@@ -1,15 +1,6 @@
 <!--
-  Login form (port of src/app/(auth)/login/login-form.tsx) — email/password,
-  GitHub, Google (when configured) and SSO sign-in via Better Auth.
-
-  UI-SPEC contract:
-    - Centered Card (max-w-sm), heading "Sign in", subheading "Welcome back".
-    - "Continue with GitHub" / "Continue with SSO" ABOVE the form, behind an
-      "or" separator. OAuth / SSO navigate the browser away (no spinner for
-      GitHub; SSO keeps its button busy until the IdP loads).
-    - Validate on submit only; inline errors below the field (text-destructive
-      text-sm); clear a field's error as the user types.
-    - Loading: Loader2 spinner, disabled button, text "Signing in…".
+  Email and password, GitHub, Google (when configured) and SSO sign-in through Better Auth. GitHub and
+  SSO take the browser away; the SSO button stays busy until the provider's page loads.
 
   Errors stay until a real edit: `?error=` copy and sign-in errors are cleared
   only by typing / pasting (an InputEvent) or a new submit. Browser autofill
@@ -79,7 +70,6 @@
     passwordResetAvailable?: boolean;
   } = $props();
 
-  // useState initial values: read once, like React.
   let mode = $state<'password' | 'sso'>(untrack(() => (initialSso ? 'sso' : 'password')));
   let email = $state('');
   let password = $state('');
@@ -182,7 +172,6 @@
     if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) return;
     if (data && 'redirect' in data && data.redirect) return;
 
-    // router.push(redirectTo) + router.refresh()
     await goto(redirectTo, { refreshAll: true });
   }
 
@@ -269,7 +258,6 @@
           </p>
         </div>
       {/if}
-      <!-- GitHub OAuth (AUTH-02). Redirects the browser to GitHub on click. -->
       {#if githubEnabled}
         <Button type="button" variant="default" class="w-full" onclick={handleGitHubSignIn}>
           <GitBranchIcon />

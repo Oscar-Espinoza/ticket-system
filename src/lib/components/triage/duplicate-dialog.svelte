@@ -48,7 +48,6 @@
       <DialogDescription>{m.issues_triage_dup_description()}</DialogDescription>
     </DialogHeader>
     <Command filter={keywordFilter}>
-      <!-- svelte-ignore a11y_autofocus -->
       <CommandInput placeholder={m.issues_triage_dup_placeholder({ key: issue.key })} autofocus />
       <CommandList class="max-h-80">
         <CommandEmpty>{m.issues_triage_dup_none()}</CommandEmpty>

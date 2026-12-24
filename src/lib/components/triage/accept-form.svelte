@@ -31,7 +31,6 @@
   const data = useProjectData();
   const admin = useProjectPermission('admin');
   const options = $derived(acceptStates(data.states));
-  // useState(...): seeded once per open (the dialog remounts the form).
   let stateId = $state(
     untrack(() => defaultNewIssueState(data.states)?.id ?? acceptStates(data.states)[0]?.id ?? ''),
   );
@@ -98,7 +97,6 @@
   {/if}
   <DialogFooter>
     <Button type="button" variant="outline" onclick={onCancel}>{m.common_cancel()}</Button>
-    <!-- svelte-ignore a11y_autofocus -->
     <Button type="submit" {pending} disabled={!stateId} autofocus>
       {m.issues_triage_accept()}
     </Button>

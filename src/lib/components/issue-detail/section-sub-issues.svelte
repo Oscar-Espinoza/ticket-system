@@ -116,7 +116,6 @@
         }}
       >
         <StatusIcon type="unstarted" size={14} />
-        <!-- svelte-ignore a11y_autofocus -->
         <Input
           autofocus
           aria-label={m.issues_subissues_title()}

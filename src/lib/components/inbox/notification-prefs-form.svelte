@@ -49,7 +49,6 @@
     pushSection?: Snippet;
   } = $props();
 
-  // useState(initial…): seeded once.
   let emailEnabled = $state(untrack(() => initialEmail));
   let digest = $state<DigestFrequency>(untrack(() => initialDigest));
   let prefs = $state<Record<string, boolean>>(untrack(() => ({ ...initialPrefs })));

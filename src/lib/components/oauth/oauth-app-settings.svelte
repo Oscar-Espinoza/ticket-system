@@ -44,7 +44,6 @@
 
   let { origin, apps: initial }: { origin: string; apps: OAuthAppView[] } = $props();
 
-  // useState(initial): seeded once, then local.
   let apps = $state(untrack(() => initial));
   let creating = $state(false);
   let reveal = $state<Reveal | null>(null);
