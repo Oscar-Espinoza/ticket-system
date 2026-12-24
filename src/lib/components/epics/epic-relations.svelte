@@ -10,7 +10,6 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import XIcon from '@lucide/svelte/icons/x';
-  import { toast } from 'svelte-sonner';
 
   import { addEpicRelation, removeEpicRelation } from '@/lib/actions/epic-relations';
   import { Button } from '@/lib/components/ui/button';
@@ -51,17 +50,10 @@
   const relations = $derived(optimistic.current);
 
   const remove = (relation: EpicRelationRow) =>
-    void optimistic.transition(async () => {
-      optimistic.apply(relation.id);
-      const result = await removeEpicRelation({ projectId, id: relation.id });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => removeEpicRelation({ projectId, id: relation.id }), relation.id);
 
   const add = (kind: EpicRelationKind, otherEpicId: string) =>
-    void optimistic.transition(async () => {
-      const result = await addEpicRelation({ projectId, epicId: epic.id, otherEpicId, kind });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => addEpicRelation({ projectId, epicId: epic.id, otherEpicId, kind }));
 
   const available = $derived.by(() => {
     const linked = new Set(relations.map((r) => r.epic.id));

@@ -1,12 +1,6 @@
 // Shared tail of every importer: chunked import with progress → result summary.
 // Chunks run sequentially so issue numbers follow file order.
-//
-// useImportRunner:
-//   const runner = useImportRunner(projectId);   // id or getter; call during init
-//   runner.run(records) / runner.progress / runner.summary / runner.reset()
-// `progress` and `summary` are reactive getters (read them off `runner`).
-// The presentational pieces are import-progress.svelte, import-result.svelte
-// and record-preview.svelte.
+// Show one with <ImportRun {runner} …>.
 
 import { toast } from 'svelte-sonner';
 
@@ -23,7 +17,7 @@ export interface ImportSummary {
   error: string | null;
 }
 
-export function useImportRunner(projectId: string | (() => string)) {
+export function useImportRunner(projectId: () => string) {
   let progress = $state<{ done: number; total: number } | null>(null);
   let summary = $state.raw<ImportSummary | null>(null);
   let running = false;
@@ -32,7 +26,7 @@ export function useImportRunner(projectId: string | (() => string)) {
     if (running || records.length === 0) return;
     running = true;
     summary = null;
-    const id = typeof projectId === 'function' ? projectId() : projectId;
+    const id = projectId();
     const result: ImportSummary = {
       total: records.length,
       created: 0,

@@ -5,7 +5,6 @@
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -21,15 +20,17 @@
     updateInitiative,
     type InitiativeInput,
   } from '@/lib/actions/initiatives';
-  import DatePicker from '@/lib/components/epics/date-picker.svelte';
+  import DateField from '@/lib/components/epics/date-field.svelte';
+  import EditableName from '@/lib/components/epics/editable-name.svelte';
   import EpicIcon from '@/lib/components/epics/epic-icon.svelte';
   import EpicProgress from '@/lib/components/epics/epic-progress.svelte';
-  import PropertyButton from '@/lib/components/epics/epic-property-button.svelte';
   import EpicStatusIcon from '@/lib/components/epics/epic-status-icon.svelte';
   import HealthChip from '@/lib/components/epics/health-chip.svelte';
   import MemberPicker from '@/lib/components/epics/member-picker.svelte';
-  import { mergePatch, Optimistic } from '@/lib/components/epics/optimistic.svelte';
+  import { Optimistic } from '@/lib/components/epics/optimistic.svelte';
   import ProgressBlock from '@/lib/components/epics/progress-block.svelte';
+  import PropertyButton from '@/lib/components/epics/property-button.svelte';
+  import EditableMarkdown from '@/lib/components/editor/editable-markdown.svelte';
   import PropertyRow from '@/lib/components/issue-detail/property-row.svelte';
   import FavoriteButton from '@/lib/components/navigation/favorite-button.svelte';
   import Timeline, { ZOOMS, type Zoom } from '@/lib/components/roadmap/timeline.svelte';
@@ -40,21 +41,20 @@
     DropdownMenuItem,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
-  import { Avatar, EmptyState } from '@/lib/components/ui-icons';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
+  import { EmptyState } from '@/lib/components/ui-icons';
   import { formatDueDate } from '@/lib/dates';
   import { EPIC_STATUS_LABEL, epicPath } from '@/lib/epic-model';
   import {
+    INITIATIVE_DESCRIPTION_MAX,
+    INITIATIVE_NAME_MAX,
     INITIATIVE_STATUS_LABEL,
     initiativesPath,
     type InitiativeDetail as Detail,
-    type InitiativeEpic,
     type InitiativeRow,
   } from '@/lib/initiative-model';
   import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import AddEpicPicker from './add-epic-picker.svelte';
-  import InitiativeDescription from './initiative-description.svelte';
-  import InitiativeName from './initiative-name.svelte';
   import InitiativeStatusIcon from './initiative-status-icon.svelte';
   import InitiativeStatusPicker from './initiative-status-picker.svelte';
 
@@ -70,60 +70,37 @@
     canDelete: boolean;
   } = $props();
 
-  const initiativeState = new Optimistic(
-    () => detail.initiative,
-    (current: InitiativeRow, patch: Partial<InitiativeRow>) => mergePatch(current, patch),
+  const optimistic = new Optimistic(
+    () => detail,
+    (current: Detail, change: { patch?: Partial<InitiativeRow>; unlinked?: string }) => ({
+      ...current,
+      initiative: { ...current.initiative, ...change.patch },
+      epics: current.epics.filter((epic) => epic.id !== change.unlinked),
+    }),
   );
-  const epicsState = new Optimistic(
-    () => detail.epics,
-    (list: InitiativeEpic[], id: string) => list.filter((epic) => epic.id !== id),
-  );
-  const initiative = $derived(initiativeState.current);
-  const epics = $derived(epicsState.current);
+  const initiative = $derived(optimistic.current.initiative);
+  const epics = $derived(optimistic.current.epics);
   let zoom = $state<Zoom>('months');
   let confirmDelete = $state(false);
   const members = $derived(detail.members);
 
-  // Run every write as a transition of both views.
-  async function transition(fn: () => Promise<unknown>) {
-    await epicsState.transition(() => initiativeState.transition(fn));
-  }
-
-  const save = (patch: InitiativeInput, next: Partial<InitiativeRow>) =>
-    void transition(async () => {
-      initiativeState.apply(next);
-      const result = await updateInitiative({ workspaceId: workspace.id, id: initiative.id, patch });
-      if (!result.ok) toast.error(result.error);
+  const save = (patch: InitiativeInput, shown: Partial<InitiativeRow>) =>
+    void optimistic.save(() => updateInitiative({ workspaceId: workspace.id, id: initiative.id, patch }), {
+      patch: shown,
     });
 
   const link = (epicId: string, projectId: string) =>
-    void transition(async () => {
-      const result = await setEpicInitiative({ projectId, epicId, initiativeId: initiative.id });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => setEpicInitiative({ projectId, epicId, initiativeId: initiative.id }));
 
   const unlink = (epicId: string, projectId: string) =>
-    void transition(async () => {
-      epicsState.apply(epicId);
-      const result = await setEpicInitiative({ projectId, epicId, initiativeId: null });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => setEpicInitiative({ projectId, epicId, initiativeId: null }), { unlinked: epicId });
 
-  const remove = () => {
-    // Read before the await: the action's refresh re-runs the page load, which now
-    // 404s and unmounts this component, so props are gone afterwards (keep them).
-    const slug = workspace.slug;
-    const workspaceId = workspace.id;
-    const id = initiative.id;
-    void transition(async () => {
-      const result = await deleteInitiative({ workspaceId, id });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success(m.projects_initiative_deleted());
-      void goto(initiativesPath(slug));
-    });
+  const remove = async () => {
+    // Kept from before: the refresh finds no initiative and unmounts this page, props included.
+    const { slug } = workspace;
+    if (!(await optimistic.save(() => deleteInitiative({ workspaceId: workspace.id, id: initiative.id })))) return;
+    toast.success(m.projects_initiative_deleted());
+    void goto(initiativesPath(slug));
   };
 
   const owner = $derived(initiative.owner);
@@ -179,35 +156,17 @@
             save({ ownerId }, { owner: members.find((m) => m.id === ownerId) ?? null })}
         >
           {#snippet children({ props })}
-            <PropertyButton {...props}>
-              {#if owner}
-                <Avatar name={owner.name} src={owner.image} size={20} />
-                <span class="truncate">{owner.name}</span>
-              {:else}
-                <UserRoundIcon class="text-muted-foreground" />
-                <span class="text-muted-foreground">{m.projects_initiative_no_owner()}</span>
-              {/if}
-            </PropertyButton>
+            <PropertyButton {...props} icon={UserRoundIcon} person={owner} empty={m.projects_initiative_no_owner()} />
           {/snippet}
         </MemberPicker>
       </PropertyRow>
       <PropertyRow label={m.projects_epic_target_date()}>
-        <DatePicker
+        <DateField
           value={initiative.targetDate}
+          empty={m.projects_set_target()}
           clearLabel={m.projects_epic_clear_target()}
           onChange={(targetDate) => save({ targetDate }, { targetDate })}
-        >
-          {#snippet children({ props })}
-            <PropertyButton {...props}>
-              <CalendarDaysIcon class="text-muted-foreground" />
-              {#if initiative.targetDate}
-                {formatDueDate(initiative.targetDate)}
-              {:else}
-                <span class="text-muted-foreground">{m.projects_set_target()}</span>
-              {/if}
-            </PropertyButton>
-          {/snippet}
-        </DatePicker>
+        />
       </PropertyRow>
     </div>
     <div class="flex flex-col gap-2 border-t border-border pt-4">
@@ -231,7 +190,12 @@
   </div>
 
   <div class="mb-4 flex items-start gap-2">
-    <InitiativeName name={initiative.name} onSave={(name) => save({ name }, { name })} />
+    <EditableName
+      name={initiative.name}
+      label={m.projects_initiative_name()}
+      maxLength={INITIATIVE_NAME_MAX}
+      onSave={(name) => save({ name }, { name })}
+    />
     <div class="ml-auto flex shrink-0 items-center gap-1 pt-1">
       <FavoriteButton targetType="initiative" targetId={initiative.id} />
       {#if canDelete}
@@ -256,8 +220,11 @@
 
   <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
     <div class="flex min-w-0 flex-col gap-8">
-      <InitiativeDescription
-        description={initiative.description}
+      <EditableMarkdown
+        text={initiative.description}
+        maxLength={INITIATIVE_DESCRIPTION_MAX}
+        edit={m.projects_edit_description()}
+        cornerEdit={false}
         onSave={(description) => save({ description }, { description })}
       />
 
@@ -341,22 +308,13 @@
         <section aria-labelledby="initiative-timeline" class="flex flex-col gap-2">
           <div class="flex items-center gap-2">
             <h2 id="initiative-timeline" class="text-sm font-medium">{m.projects_timeline()}</h2>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              variant="outline"
-              spacing={0}
-              bind:value={
-                () => zoom,
-                (value: string) => ZOOMS.some((z) => z.id === value) && (zoom = value as Zoom)
-              }
-              aria-label={m.projects_zoom()}
+            <ChoiceToggle
+              label={m.projects_zoom()}
+              options={ZOOMS}
+              value={zoom}
+              onChange={(next) => (zoom = next)}
               class="ml-auto"
-            >
-              {#each ZOOMS as z (z.id)}
-                <ToggleGroupItem value={z.id} class="px-2 text-xs">{z.label}</ToggleGroupItem>
-              {/each}
-            </ToggleGroup>
+            />
           </div>
           <Timeline {zoom} items={timelineItems} />
         </section>

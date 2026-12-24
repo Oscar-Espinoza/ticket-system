@@ -17,6 +17,7 @@
   let {
     of: Options,
     children,
+    disabled,
     open = $bindable(),
     onOpenChange,
     align,
@@ -28,7 +29,7 @@
   }: ListPickerProps<List> & { of: Component<List>; class?: string } = $props();
 </script>
 
-<PickerPopover {children} bind:open {onOpenChange} {align} {side} {onCloseAutoFocus} class={className}>
+<PickerPopover {children} {disabled} bind:open {onOpenChange} {align} {side} {onCloseAutoFocus} class={className}>
   {#snippet content(close)}
     <Options
       {...list as unknown as List}

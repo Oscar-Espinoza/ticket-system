@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Markdown } from '@/lib/components/editor';
   import { m } from '@/lib/i18n';
   import { DATE_TIME_MEDIUM_FORMAT } from '@/lib/format';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
@@ -15,7 +16,6 @@
   import { Avatar } from '@/lib/components/ui-icons';
   import type { EpicUpdateRow } from '@/lib/epic-model';
   import HealthChip from './health-chip.svelte';
-  import RichText from './rich-text.svelte';
 
 
   let {
@@ -65,5 +65,5 @@
       </DropdownMenu>
     {/if}
   </header>
-  <RichText source={update.body} class={compact ? 'line-clamp-4' : undefined} />
+  <Markdown source={update.body} class={compact ? 'line-clamp-4' : undefined} />
 </article>

@@ -9,14 +9,13 @@
   import BoxesIcon from '@lucide/svelte/icons/boxes';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import SearchXIcon from '@lucide/svelte/icons/search-x';
-  import { toast } from 'svelte-sonner';
 
   import { setEpicLabels } from '@/lib/actions/epic-labels';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import { EmptyState } from '@/lib/components/ui-icons';
-  import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
+  import { walkRowsHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { once } from '@/lib/svelte/once.svelte';
   import { registerPaletteCommands } from '@/lib/svelte/palette-commands.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
@@ -93,16 +92,12 @@
   );
   const epics = $derived(optimistic.current);
 
-  const setFilter = (next: string) => {
-    if (isFilterId(next)) setParam('status', next === 'all' ? null : next);
-  };
   const setLabelFilter = (ids: string[]) => setParam('label', ids.length ? ids.join(',') : null);
 
   const setLabels = (epic: EpicRow, labelIds: string[]) =>
-    void optimistic.transition(async () => {
-      optimistic.apply({ id: epic.id, labelIds });
-      const result = await setEpicLabels({ projectId: project.id, epicId: epic.id, labelIds });
-      if (!result.ok) toast.error(result.error);
+    void optimistic.save(() => setEpicLabels({ projectId: project.id, epicId: epic.id, labelIds }), {
+      id: epic.id,
+      labelIds,
     });
 
   $effect(() => {
@@ -126,19 +121,9 @@
   });
 
   // j / k walk the rows; the focused row is a link, so Enter opens it natively.
-  $effect(() => {
-    const move = (delta: number) => {
-      const rows = [...document.querySelectorAll<HTMLElement>('[data-epic-row]')];
-      if (rows.length === 0) return;
-      const index = rows.findIndex((row) => row === document.activeElement);
-      const next = index === -1 ? (delta > 0 ? 0 : rows.length - 1) : index + delta;
-      rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
-    };
-    return registerHotkeys([
-      { key: 'j', description: m.projects_hotkey_next_epic(), scope: m.projects_epics_section(), handler: () => move(1) },
-      { key: 'k', description: m.projects_hotkey_prev_epic(), scope: m.projects_epics_section(), handler: () => move(-1) },
-    ]);
-  });
+  $effect(() =>
+    walkRowsHotkeys('[data-epic-row]', m.projects_epics_section(), m.projects_hotkey_next_epic(), m.projects_hotkey_prev_epic()),
+  );
 
   const countByLabel = (list: EpicRow[]) => {
     const map = new Map<string, number>();
@@ -154,10 +139,8 @@
       : epics,
   );
   const shown = $derived(labelled.filter((epic) => matches(epic, filter)));
-  const counts = $derived(
-    Object.fromEntries(
-      FILTERS.map((f) => [f.id, labelled.filter((epic) => matches(epic, f.id)).length]),
-    ) as Record<FilterId, number>,
+  const filters = $derived(
+    FILTERS.map(({ id, label }) => ({ value: id, label, count: labelled.filter((epic) => matches(epic, id)).length })),
   );
   const labelCounts = $derived(countByLabel(epics.filter((epic) => matches(epic, filter))));
 </script>
@@ -171,22 +154,13 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-3 flex flex-wrap items-center gap-2">
-    <ToggleGroup
+    <ChoiceToggle
+      label={m.projects_epics_filter_by_status()}
+      options={filters}
+      value={filter}
+      onChange={(next) => setParam('status', next === 'all' ? null : next)}
       class="max-w-full overflow-x-auto"
-      type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
-      bind:value={() => filter, (value: string) => value && setFilter(value)}
-      aria-label={m.projects_epics_filter_by_status()}
-    >
-      {#each FILTERS as f (f.id)}
-        <ToggleGroupItem value={f.id} class="gap-1.5 px-2.5 text-xs">
-          {f.label}
-          <span class="text-muted-foreground tabular-nums">{counts[f.id]}</span>
-        </ToggleGroupItem>
-      {/each}
-    </ToggleGroup>
+    />
     {#if labels.length > 0 || canWrite}
       <EpicLabelFilter
         {labels}
@@ -197,10 +171,7 @@
       />
     {/if}
     {#if canWrite}
-      <Button size="sm" class="ml-auto" onclick={() => (creating = true)}>
-        <PlusIcon />
-        {m.projects_epic_new()}
-      </Button>
+      <div class="ml-auto">{@render newEpicAction()}</div>
     {/if}
   </div>
 
@@ -222,10 +193,7 @@
         <Button
           size="sm"
           variant="outline"
-          onclick={() => {
-            setFilter('all');
-            setLabelFilter([]);
-          }}
+          onclick={() => setSearchParams({ status: null, label: null })}
         >
           {m.projects_show_all_epics()}
         </Button>

@@ -10,9 +10,9 @@
 
   import { actionErrorText } from '@/lib/action-errors';
   import { applySlaPolicyToOpenIssues, updateSlaPolicy } from '@/lib/actions/sla';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Separator } from '@/lib/components/ui/separator';
   import { PriorityIcon } from '@/lib/components/ui-icons';
   import { PRIORITY_LABEL } from '@/lib/issue-model';
@@ -29,7 +29,7 @@
   const UNIT_ITEMS = [
     { value: 'hours', label: m.projects_sla_unit_hours() },
     { value: 'days', label: m.projects_sla_unit_days() },
-  ];
+  ] as const;
 
   function toRows(policy: SlaPolicy): Rows {
     const rows = {} as Rows;
@@ -146,20 +146,14 @@
               oninput={(e) => set(priority, { amount: e.currentTarget.value })}
               class="h-8 w-24 tabular-nums"
             />
-            <Select
+            <SelectMenu
+              class="w-24"
+              options={UNIT_ITEMS}
               value={rows[priority].unit}
-              onValueChange={(unit: string) => set(priority, { unit: unit as Unit })}
+              onChange={(unit) => set(priority, { unit })}
               {disabled}
-              items={UNIT_ITEMS}
-            >
-              <SelectTrigger class="w-24" aria-label={m.projects_sla_unit_aria({ priority: PRIORITY_LABEL[priority] })}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="hours">{m.projects_sla_unit_hours()}</SelectItem>
-                <SelectItem value="days">{m.projects_sla_unit_days()}</SelectItem>
-              </SelectContent>
-            </Select>
+              aria-label={m.projects_sla_unit_aria({ priority: PRIORITY_LABEL[priority] })}
+            />
           </li>
         {/each}
       </ul>

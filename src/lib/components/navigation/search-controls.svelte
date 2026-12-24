@@ -7,7 +7,6 @@
 <script module lang="ts">
   import { appendToken } from '@/lib/search-token';
 
-  const ALL = '__all';
   const DEBOUNCE_MS = 250;
 </script>
 
@@ -18,9 +17,9 @@
   import Loader2Icon from '@lucide/svelte/icons/loader-circle';
   import SearchIcon from '@lucide/svelte/icons/search';
 
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { InputGroup, InputGroupAddon, InputGroupInput } from '@/lib/components/ui/input-group';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Switch } from '@/lib/components/ui/switch';
   import SearchSyntaxHelp from '@/lib/components/views/search-syntax-help.svelte';
   import { createDebouncer } from '@/lib/svelte/debounce';
@@ -51,7 +50,7 @@
   $effect(() => debounce.cancel);
 
   const projectItems = $derived([
-    { value: ALL, label: m.editor_dash_all_projects() },
+    { value: null, label: m.editor_dash_all_projects() },
     ...projects.map((project) => ({ value: project.id, label: project.name })),
   ]);
 
@@ -133,20 +132,14 @@
   <SearchTermChips {query} />
 
   <div class="flex flex-wrap items-center gap-4">
-    <Select
-      items={projectItems}
-      bind:value={() => projectId ?? ALL, (value) => void navigate({ project: value === ALL ? null : value })}
-    >
-      <SelectTrigger size="sm" aria-label={m.common_project()} class="min-w-40">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>{m.editor_dash_all_projects()}</SelectItem>
-        {#each projects as project (project.id)}
-          <SelectItem value={project.id}>{project.name}</SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+    <SelectMenu
+      size="sm"
+      class="min-w-40"
+      options={projectItems}
+      value={projectId}
+      onChange={(project) => void navigate({ project })}
+      aria-label={m.common_project()}
+    />
 
     <div class="flex items-center gap-2">
       <Switch

@@ -5,20 +5,12 @@
 -->
 <script module lang="ts">
   export { invalidateProjectTemplates, useProjectTemplates } from './template-select-state.svelte.ts';
-
-  const DEFAULT = 'default';
 </script>
 
 <script lang="ts">
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { m } from '@/lib/i18n';
   import type { ProjectTemplateRow } from '@/lib/actions/project-templates';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
 
   let {
     id,
@@ -33,44 +25,18 @@
     onChange: (templateId: string) => void;
   } = $props();
 
-  const known = $derived(!value || templates?.some((t) => t.id === value));
-  const current = $derived(known ? value || DEFAULT : DEFAULT);
-  const selected = $derived(templates?.find((t) => t.id === current));
-  const items = $derived([
-    { value: DEFAULT, label: m.projects_template_default_workflow() },
-    ...(templates ?? []).map((t) => ({ value: t.id, label: t.name })),
+  const options = $derived([
+    { value: '', label: m.projects_template_default_workflow(), workspaceName: null },
+    ...(templates?.map((t) => ({ value: t.id, label: t.name, workspaceName: t.workspaceName })) ?? [
+      { value: '__loading', label: m.projects_template_loading(), workspaceName: null, disabled: true },
+    ]),
   ]);
+  const known = $derived(templates?.some((t) => t.id === value));
 </script>
 
-<Select
-  bind:value={() => current, (next) => onChange(next === DEFAULT ? '' : next)}
-  {items}
->
-  <SelectTrigger {id} class="w-full">
-    <SelectValue>
-      {#if selected}
-        <span class="truncate">{selected.name}</span>
-        {#if selected.workspaceName}
-          <span class="text-xs text-muted-foreground">· {selected.workspaceName}</span>
-        {/if}
-      {:else}
-        {m.projects_template_default_workflow()}
-      {/if}
-    </SelectValue>
-  </SelectTrigger>
-  <SelectContent>
-    <SelectItem value={DEFAULT}>{m.projects_template_default_workflow()}</SelectItem>
-    {#if templates === undefined}
-      <SelectItem value="__loading" disabled>{m.projects_template_loading()}</SelectItem>
-    {:else}
-      {#each templates as template (template.id)}
-        <SelectItem value={template.id}>
-          <span class="truncate">{template.name}</span>
-          {#if template.workspaceName}
-            <span class="text-xs text-muted-foreground">· {template.workspaceName}</span>
-          {/if}
-        </SelectItem>
-      {/each}
-    {/if}
-  </SelectContent>
-</Select>
+<SelectMenu {id} class="w-full" {options} value={known ? value : ''} {onChange}>
+  {#snippet option({ label, workspaceName })}
+    <span class="truncate">{label}</span>
+    {#if workspaceName}<span class="text-xs text-muted-foreground">· {workspaceName}</span>{/if}
+  {/snippet}
+</SelectMenu>

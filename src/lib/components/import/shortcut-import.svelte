@@ -1,196 +1,65 @@
-<!--
-  Shortcut → issues: API token → workflow or project → fetch stories (sub-task
-  stories follow their parent) → preview → the shared chunked import.
--->
-<script module lang="ts">
-  /** Select values: `workflow:<id>` / `project:<id>`. */
-  function parseSource(value: string): { kind: 'workflow' | 'project'; id: number } | null {
-    const [kind, id] = value.split(':');
-    return (kind === 'workflow' || kind === 'project') && Number(id) > 0
-      ? { kind, id: Number(id) }
-      : null;
-  }
-</script>
-
+<!-- Shortcut to issues: a workflow or a project. Sub-task stories follow their parent. -->
 <script lang="ts">
-  import { m } from '@/lib/i18n';
-  import { toast } from 'svelte-sonner';
-
   import { fetchShortcutStoriesAction, listShortcutSourcesAction } from '@/lib/actions/import';
-  import { Button } from '@/lib/components/ui/button';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Label } from '@/lib/components/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectGroup,
-    SelectItem,
-    SelectLabel,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
-  import type { ExternalFetchResult } from '@/lib/import/external';
+  import { m } from '@/lib/i18n';
   import type { ShortcutOption } from '@/lib/import/shortcut';
-  import FetchedPreview from './fetched-preview.svelte';
-  import ImportProgress from './import-progress.svelte';
-  import ImportResult from './import-result.svelte';
-  import { useImportRunner } from './import-runner.svelte';
-  import IncludeCompleted from './include-completed.svelte';
-  import TokenForm from './token-form.svelte';
-
-  type Sources = { workflows: ShortcutOption[]; projects: ShortcutOption[] };
+  import type { ActionRunner } from '@/lib/svelte/action-runner.svelte';
+  import TokenImport from './token-import.svelte';
 
   let { projectId }: { projectId: string } = $props();
 
-  let token = $state<string | null>(null);
-  let sources = $state.raw<Sources>({ workflows: [], projects: [] });
-  let source = $state('');
-  let includeCompleted = $state(false);
-  let fetched = $state.raw<ExternalFetchResult | null>(null);
-  let inFlight = $state(0);
-  const pending = $derived(inFlight > 0);
-  const runner = useImportRunner(() => projectId);
+  const optionsOf = (kind: 'workflow' | 'project', group: string, list: ShortcutOption[]) =>
+    list.map(({ id, name }) => ({ value: `${kind}:${id}`, label: name, group, kind, id }));
 
-  /** In-flight counter (stays true until every overlapping call finishes) around an awaited server call. */
-  async function transition(fn: () => Promise<void>) {
-    inFlight += 1;
-    try {
-      await fn();
-    } finally {
-      inFlight -= 1;
-    }
+  let sources = $state.raw<ReturnType<typeof optionsOf>>([]);
+  let source = $state('');
+  const chosen = $derived(sources.find((option) => option.value === source));
+
+  async function connect(token: string, request: ActionRunner) {
+    const result = await request.run(() => listShortcutSourcesAction({ projectId, token }));
+    if (!result) return;
+    sources = [
+      ...optionsOf('workflow', m.auth_import_workflows(), result.workflows),
+      ...optionsOf('project', m.auth_import_projects(), result.projects),
+    ];
+    if (result.workflows.length === 1 && !result.projects.length) source = sources[0].value;
+    return result;
   }
 
-  const connect = (value: string) =>
-    transition(async () => {
-      const res = await listShortcutSourcesAction({ projectId, token: value });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      token = value;
-      sources = { workflows: res.workflows, projects: res.projects };
-      if (res.workflows.length === 1 && !res.projects.length) {
-        source = `workflow:${res.workflows[0].id}`;
-      }
-    });
-
-  const fetchStories = () =>
-    transition(async () => {
-      const parsedSource = parseSource(source);
-      if (!token || !parsedSource) return;
-      const res = await fetchShortcutStoriesAction({
-        projectId,
-        token,
-        source: parsedSource,
-        includeCompleted,
-      });
-      if (res.ok) fetched = res;
-      else toast.error(res.error);
-    });
-
-  const parsed = $derived(parseSource(source));
-  const sourceName = $derived(
-    (parsed &&
-      (parsed.kind === 'workflow' ? sources.workflows : sources.projects).find(
-        (o) => o.id === parsed.id,
-      )?.name) ||
-      m.auth_import_this_source(),
-  );
-  const items = $derived([
-    ...sources.workflows.map((w) => ({ value: `workflow:${w.id}`, label: w.name })),
-    ...sources.projects.map((p) => ({ value: `project:${p.id}`, label: p.name })),
-  ]);
+  const fetchStories = (token: string, includeCompleted: boolean) => {
+    const { kind, id } = chosen!;
+    return fetchShortcutStoriesAction({ projectId, token, source: { kind, id }, includeCompleted });
+  };
 </script>
 
-{#if runner.progress}
-  <ImportProgress done={runner.progress.done} total={runner.progress.total} />
-{:else if runner.summary}
-  <ImportResult
-    {projectId}
-    summary={runner.summary}
-    onReset={() => {
-      runner.reset();
-      fetched = null;
-    }}
-  />
-{:else if !token}
-  <TokenForm provider="Shortcut" {pending} onSubmit={connect}>
-    {#snippet help()}
-      {m.auth_import_shortcut_help()}
-      <a
-        href="https://app.shortcut.com/settings/account/api-tokens"
-        target="_blank"
-        rel="noreferrer"
-        class="underline underline-offset-2"
-      >
-        {m.auth_import_shortcut_help_link()}
-      </a>.
-    {/snippet}
-  </TokenForm>
-{:else}
-  <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-4">
-      <div class="flex min-w-48 flex-col gap-1.5">
-        <Label>{m.auth_import_import_from()}</Label>
-        <Select
-          bind:value={
-            () => source,
-            (value) => {
-              source = value;
-              fetched = null;
-            }
-          }
-          {items}
-          disabled={pending}
-        >
-          <SelectTrigger class="w-64">
-            <SelectValue placeholder={m.auth_import_pick_source()} />
-          </SelectTrigger>
-          <SelectContent>
-            {#if sources.workflows.length > 0}
-              <SelectGroup>
-                <SelectLabel>{m.auth_import_workflows()}</SelectLabel>
-                {#each sources.workflows as w (w.id)}
-                  <SelectItem value="workflow:{w.id}">
-                    {w.name}
-                  </SelectItem>
-                {/each}
-              </SelectGroup>
-            {/if}
-            {#if sources.projects.length > 0}
-              <SelectGroup>
-                <SelectLabel>{m.auth_import_projects()}</SelectLabel>
-                {#each sources.projects as p (p.id)}
-                  <SelectItem value="project:{p.id}">
-                    {p.name}
-                  </SelectItem>
-                {/each}
-              </SelectGroup>
-            {/if}
-          </SelectContent>
-        </Select>
-      </div>
-      <IncludeCompleted
-        checked={includeCompleted}
-        onChange={(checked) => {
-          includeCompleted = checked;
-          fetched = null;
+<TokenImport
+  {projectId}
+  provider="Shortcut"
+  help={m.auth_import_shortcut_help()}
+  helpLink={m.auth_import_shortcut_help_link()}
+  helpHref="https://app.shortcut.com/settings/account/api-tokens"
+  {connect}
+  source={chosen ? chosen.label || m.auth_import_this_source() : null}
+  fetch={fetchStories}
+  fetchLabel={m.auth_import_fetch_stories()}
+  noun="story"
+>
+  {#snippet children({ request, changed })}
+    <div class="flex min-w-48 flex-col gap-1.5">
+      <Label>{m.auth_import_import_from()}</Label>
+      <SelectMenu
+        class="w-64"
+        options={sources}
+        value={source}
+        onChange={(next) => {
+          source = next;
+          changed();
         }}
-        disabled={pending}
+        disabled={request.pending}
+        placeholder={m.auth_import_pick_source()}
       />
-      <Button variant="outline" {pending} disabled={!parsed} onclick={fetchStories}>
-        {m.auth_import_fetch_stories()}
-      </Button>
     </div>
-    {#if fetched}
-      {@const result = fetched}
-      <FetchedPreview
-        fetched={result}
-        noun="story"
-        {sourceName}
-        {includeCompleted}
-        onImport={() => void runner.run(result.records)}
-      />
-    {/if}
-  </div>
-{/if}
+  {/snippet}
+</TokenImport>

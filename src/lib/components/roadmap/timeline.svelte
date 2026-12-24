@@ -15,27 +15,13 @@
   import { m } from '@/lib/i18n';
   import type { EpicStatus, Progress } from '@/lib/epic-model';
 
-  export type Zoom = 'weeks' | 'months' | 'quarters';
-  export const ZOOMS: { id: Zoom; label: string }[] = [
-    {
-      id: 'weeks',
-      get label() {
-        return m.projects_zoom_weeks();
-      },
-    },
-    {
-      id: 'months',
-      get label() {
-        return m.projects_zoom_months();
-      },
-    },
-    {
-      id: 'quarters',
-      get label() {
-        return m.projects_zoom_quarters();
-      },
-    },
-  ];
+  // Labels are read when shown, in the reader's language.
+  export const ZOOMS = [
+    { value: 'weeks', get label() { return m.projects_zoom_weeks(); } },
+    { value: 'months', get label() { return m.projects_zoom_months(); } },
+    { value: 'quarters', get label() { return m.projects_zoom_quarters(); } },
+  ] as const;
+  export type Zoom = (typeof ZOOMS)[number]['value'];
 
   export interface TimelineItem {
     id: string;

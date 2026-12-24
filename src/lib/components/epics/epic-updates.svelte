@@ -6,13 +6,12 @@
   import { guestAction } from '@/lib/components/settings/access-actions.svelte';
   import { m } from '@/lib/i18n';
   import MessageSquareTextIcon from '@lucide/svelte/icons/message-square-text';
-  import { toast } from 'svelte-sonner';
 
   import { deleteEpicUpdate } from '@/lib/actions/epics';
   import { EmptyState } from '@/lib/components/ui-icons';
   import type { ProjectMember } from '@/lib/project-data-types';
   import { canDeleteUpdate, type EpicUpdateRow, type Health } from '@/lib/epic-model';
-    import { Optimistic } from './optimistic.svelte';
+  import { Optimistic } from './optimistic.svelte';
   import UpdateCard from './update-card.svelte';
   import UpdateComposer from './update-composer.svelte';
 
@@ -41,11 +40,7 @@
   const feed = $derived(optimistic.current);
 
   const remove = (update: EpicUpdateRow) =>
-    void optimistic.transition(async () => {
-      optimistic.apply(update.id);
-      const result = await deleteEpicUpdate({ projectId, id: update.id });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => deleteEpicUpdate({ projectId, id: update.id }), update.id);
 </script>
 
 <div class="flex max-w-2xl flex-col gap-6">

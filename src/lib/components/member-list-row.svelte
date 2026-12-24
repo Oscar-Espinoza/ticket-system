@@ -7,6 +7,7 @@
   import { toast } from 'svelte-sonner';
 
   import { Avatar, LabelChip } from '@/lib/components/ui-icons';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import {
@@ -15,7 +16,6 @@
     DropdownMenuItem,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   // The wrappers refresh the page data after they resolve.
   import { removeMember, transferOwnership, updateMemberRole } from '@/lib/actions/members';
   import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
@@ -39,13 +39,16 @@
 
   const canManage = $derived(!isSelf && perms.canManage(member.role));
   const canTransfer = $derived(perms.isOwner && !isSelf);
-  const roleItems = $derived(perms.assignableRoles.map((role) => ({ value: role, label: PROJECT_ROLE_LABEL[role] })));
+  const roleItems = $derived(perms.assignableRoles.map((role) => ({
+    value: role,
+    label: PROJECT_ROLE_LABEL[role],
+    title: PROJECT_ROLE_DESCRIPTION[role],
+  })));
 
   // Placeholder swapped for the member's name in bold (messages can't hold markup).
   const NAME_MARK = '\u0001';
 
-  async function changeRole(next: string) {
-    const role = next as ProjectRole;
+  async function changeRole(role: ProjectRole) {
     const done = await request.run(() => updateMemberRole({ projectId, memberId: member.id, role }));
     if (!done) return;
     toast.success(m.projects_member_now_role({ name: member.name, role: PROJECT_ROLE_LABEL[role].toLowerCase() }));
@@ -88,22 +91,16 @@
 
   {#if canManage}
     <!-- Controlled: the trigger keeps showing the server role until the refresh lands. -->
-    <Select
-      items={roleItems}
-      bind:value={() => member.role, (v) => v && v !== member.role && changeRole(v)}
+    <SelectMenu
+      size="sm"
+      class="w-28"
+      align="end"
+      options={roleItems}
+      value={member.role}
+      onChange={(role) => role !== member.role && changeRole(role)}
       disabled={request.pending}
-    >
-      <SelectTrigger size="sm" class="w-28" aria-label={m.projects_member_role_of({ name: member.name })}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end">
-        {#each perms.assignableRoles as role (role)}
-          <SelectItem value={role} title={PROJECT_ROLE_DESCRIPTION[role]}>
-            {PROJECT_ROLE_LABEL[role]}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+      aria-label={m.projects_member_role_of({ name: member.name })}
+    />
   {:else}
     <LabelChip color={member.role === 'owner' ? 'primary' : 'default'} title={PROJECT_ROLE_DESCRIPTION[member.role]}>
       {PROJECT_ROLE_LABEL[member.role]}

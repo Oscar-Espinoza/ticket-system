@@ -6,21 +6,19 @@
   import { page } from '$app/state';
 
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { EmptyState } from '@/lib/components/ui-icons';
   // Types only: @/lib/insights is server code (db).
   import type { InsightRange, ProjectInsights } from '@/lib/insights-model';
   import { m } from '@/lib/i18n';
   import { cn } from '@/lib/utils';
   import BarList from './bar-list.svelte';
-  import { fixed1, formatHours, formatWeek } from './chart-kit.svelte.ts';
+  import { fixed1, formatHours, formatWeek } from './chart-kit';
   import ColumnChart from './column-chart.svelte';
   import InsightsPanel from './insights-panel.svelte';
   import InsightsStat from './insights-stat.svelte';
   import TrendChart from './trend-chart.svelte';
-
-  const ALL = 'all';
 
   let {
     data,
@@ -59,57 +57,34 @@
   const nothing = $derived(totals.open === 0 && totals.created === 0 && totals.completed === 0);
   const avgThroughput = $derived(totals.completed / weeks);
 
-  const rangeItems = $derived(ranges.map((w) => ({ value: String(w), label: m.editor_ins_last_weeks({ count: w }) })));
+  const rangeItems = $derived(ranges.map((w) => ({ value: w, label: m.editor_ins_last_weeks({ count: w }) })));
   const labelItems = $derived([
-    { value: ALL, label: m.editor_ins_all_labels() },
-    ...labels.map((l) => ({ value: l.id, label: l.name })),
+    { value: null, label: m.editor_ins_all_labels(), color: undefined },
+    ...labels.map((l) => ({ value: l.id, label: l.name, color: l.color })),
   ]);
-  const selectedLabel = $derived(labels.find((l) => l.id === labelId));
 </script>
 
 <div class="flex flex-col gap-4 pb-10">
   <div class="flex flex-wrap items-center gap-2">
-    <Select
-      type="single"
-      bind:value={() => String(weeks), (v) => setParam('range', v)}
-      items={rangeItems}
+    <SelectMenu
+      size="sm"
+      options={rangeItems}
+      value={weeks}
+      onChange={(range) => setParam('range', String(range))}
+      aria-label={m.editor_ins_date_range()}
+    />
+    <SelectMenu
+      size="sm"
+      options={labelItems}
+      value={labelId}
+      onChange={(label) => setParam('label', label)}
+      aria-label={m.editor_field_label()}
     >
-      <SelectTrigger size="sm" aria-label={m.editor_ins_date_range()}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {#each ranges as w (w)}
-          <SelectItem value={String(w)}>{m.editor_ins_last_weeks({ count: w })}</SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
-    <Select
-      type="single"
-      bind:value={() => labelId ?? ALL, (v) => setParam('label', v === ALL ? null : v)}
-      items={labelItems}
-    >
-      <SelectTrigger size="sm" aria-label={m.editor_field_label()}>
-        <SelectValue>
-          {#snippet children()}
-            {#if selectedLabel}
-              <span aria-hidden="true" class="size-2 rounded-full" style:background-color={selectedLabel.color}></span>
-              {selectedLabel.name}
-            {:else}
-              {m.editor_ins_all_labels()}
-            {/if}
-          {/snippet}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>{m.editor_ins_all_labels()}</SelectItem>
-        {#each labels as l (l.id)}
-          <SelectItem value={l.id} label={l.name}>
-            <span aria-hidden="true" class="size-2 rounded-full" style:background-color={l.color}></span>
-            {l.name}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+      {#snippet option({ label, color })}
+        {#if color}<span aria-hidden="true" class="size-2 rounded-full" style:background-color={color}></span>{/if}
+        {label}
+      {/snippet}
+    </SelectMenu>
     {#if data.weeks[0]}
       <span class="ml-auto text-xs text-muted-foreground">
         {m.editor_ins_since({ week: formatWeek(data.weeks[0].week) })}

@@ -17,10 +17,10 @@
 
   // The wrappers refresh the page data after they resolve.
   import { generateInviteLink, inviteByEmail, type GenerateInviteState } from '@/lib/actions/invite';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { useProjectPermissions } from '@/lib/components/workspaces/permissions.svelte';
   import { PROJECT_ROLE_DESCRIPTION, PROJECT_ROLE_LABEL, type AssignableRole } from '@/lib/roles';
   import PendingRow from './invite-panel-pending-row.svelte';
@@ -40,7 +40,11 @@
   // ---- Invite by email (EmailInviteForm) ----------------------------------
   const perms = useProjectPermissions();
   const roles = $derived(perms.assignableRoles);
-  const roleItems = $derived(roles.map((r) => ({ value: r, label: PROJECT_ROLE_LABEL[r] })));
+  const roleItems = $derived(roles.map((r) => ({
+    value: r,
+    label: PROJECT_ROLE_LABEL[r],
+    title: PROJECT_ROLE_DESCRIPTION[r],
+  })));
   let email = $state('');
   let role = $state<AssignableRole>(
     untrack(() => (perms.assignableRoles.includes('member') ? 'member' : perms.assignableRoles[0])),
@@ -113,18 +117,7 @@
         aria-describedby={emailError ? 'invite-email-error' : undefined}
         class="flex-1"
       />
-      <Select items={roleItems} bind:value={() => role, (v) => (role = v as AssignableRole)}>
-        <SelectTrigger class="sm:w-28" aria-label={m.projects_role()}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {#each roles as r (r)}
-            <SelectItem value={r} title={PROJECT_ROLE_DESCRIPTION[r]}>
-              {PROJECT_ROLE_LABEL[r]}
-            </SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu class="sm:w-28" options={roleItems} bind:value={role} aria-label={m.projects_role()} />
       <Button type="submit" disabled={emailPending || !email.trim()}>
         {#if emailPending}<Loader2Icon class="animate-spin" />{:else}<SendIcon />{/if}
         {m.projects_invite_send()}

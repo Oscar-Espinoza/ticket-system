@@ -1,5 +1,6 @@
 <!-- Move a project the viewer administers into the workspace. -->
 <script lang="ts">
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { m } from '@/lib/i18n';
   // Placeholder swapped for the workspace name in bold (messages can't hold markup).
   const NAME_MARK = '\u0001';
@@ -7,7 +8,6 @@
 
   import type { EligibleProject } from '@/lib/workspace-types';
   import { addProjectToWorkspace } from '@/lib/actions/workspaces';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
 
@@ -27,7 +27,7 @@
   let error = $state<string | null>(null);
   const request = new ActionRunner();
   const selected = $derived(eligible.find((project) => project.id === projectId));
-  const items = $derived(eligible.map((p) => ({ value: p.id, label: p.name })));
+  const items = $derived(eligible.map((p) => ({ value: p.id, label: p.name, ticketKey: p.ticketKey })));
 
   function close() {
     projectId = '';
@@ -61,28 +61,18 @@
   {#if eligible.length === 0}
     <p class="text-sm text-muted-foreground">{m.projects_ws_no_eligible()}</p>
   {:else}
-    <Select {items} bind:value={projectId}>
-      <SelectTrigger class="w-full" aria-label={m.common_project()}>
-        <SelectValue placeholder={m.projects_choose_project()}>
-          {#snippet children()}
-            {#if selected}
-              <span class="font-mono text-xs text-muted-foreground">{selected.ticketKey}</span>
-              {selected.name}
-            {:else}
-              {m.projects_choose_project()}
-            {/if}
-          {/snippet}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {#each eligible as project (project.id)}
-          <SelectItem value={project.id} label={project.name}>
-            <span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>
-            {project.name}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+    <SelectMenu
+      class="w-full"
+      options={items}
+      bind:value={projectId}
+      placeholder={m.projects_choose_project()}
+      aria-label={m.common_project()}
+    >
+      {#snippet option({ label, ticketKey })}
+        <span class="font-mono text-xs text-muted-foreground">{ticketKey}</span>
+        {label}
+      {/snippet}
+    </SelectMenu>
   {/if}
   {#if selected?.currentWorkspace}
     <p class="text-sm text-muted-foreground">

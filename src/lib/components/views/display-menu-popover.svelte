@@ -4,9 +4,9 @@
   import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 
   import { m } from '@/lib/i18n';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Popover, PopoverContent, PopoverTrigger } from '@/lib/components/ui/popover';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Switch } from '@/lib/components/ui/switch';
   import {
     DEFAULT_DISPLAY_OPTIONS,
@@ -22,8 +22,6 @@
     GROUP_BY_OPTIONS,
     ORDER_BY_LABEL,
     ORDER_BY_OPTIONS,
-    isGroupBy,
-    isOrderBy,
     type GroupBy,
   } from '@/lib/issue-grouping';
   import { cn } from '@/lib/utils';
@@ -40,8 +38,6 @@
     onLayoutChange: (id: string) => void;
     open: boolean;
   } = $props();
-
-  const NO_SUBGROUP = '__none';
 
   const TOGGLEABLE: DisplayProperty[] = [
     'id',
@@ -82,8 +78,7 @@
   const subOptions = $derived(groupOptions.filter((g) => g !== 'none' && g !== display.groupBy));
   const boardColumnsOnly = $derived(caps.swimlanes && display.subGroupBy === null);
 
-  function setGroupBy(value: string) {
-    if (!isGroupBy(value)) return;
+  function setGroupBy(value: GroupBy) {
     update({
       groupBy: value,
       subGroupBy: value === 'none' || display.subGroupBy === value ? null : display.subGroupBy,
@@ -98,56 +93,40 @@
   </div>
 {/snippet}
 
-{#snippet optionSelect(
-  label: string,
-  value: string,
-  options: readonly string[],
-  labels: Record<string, string>,
-  onChange: (value: string) => void,
-)}
-  {#snippet select()}
-    <Select
-      bind:value={() => value, onChange}
-      items={options.map((option) => ({ value: option, label: labels[option] }))}
-    >
-      <SelectTrigger size="sm" class="w-36 text-xs" aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {#each options as option (option)}
-          <SelectItem value={option} class="text-xs">
-            {labels[option]}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
-  {/snippet}
-  {@render row(label, select)}
+{#snippet groupSelect()}
+  <SelectMenu
+    size="sm"
+    class="w-36 text-xs"
+    options={groupOptions.map((value) => ({ value, label: GROUP_BY_LABEL[value] }))}
+    value={display.groupBy}
+    onChange={setGroupBy}
+    aria-label={m.issues_display_grouping()}
+  />
 {/snippet}
 
 {#snippet subGroupSelect()}
-  <Select
-    bind:value={
-      () => display.subGroupBy ?? NO_SUBGROUP,
-      (value) => update({ subGroupBy: isGroupBy(value) ? (value as GroupBy) : null })
-    }
-    items={[
-      { value: NO_SUBGROUP, label: m.issues_display_no_subgrouping() },
-      ...subOptions.map((option) => ({ value: option, label: GROUP_BY_LABEL[option] })),
+  <SelectMenu
+    size="sm"
+    class="w-36 text-xs"
+    options={[
+      { value: null, label: m.issues_display_no_subgrouping() },
+      ...subOptions.map((value) => ({ value, label: GROUP_BY_LABEL[value] })),
     ]}
-  >
-    <SelectTrigger size="sm" class="w-36 text-xs" aria-label={m.issues_display_subgrouping()}>
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectItem value={NO_SUBGROUP} class="text-xs">{m.issues_display_no_subgrouping()}</SelectItem>
-      {#each subOptions as option (option)}
-        <SelectItem value={option} class="text-xs">
-          {GROUP_BY_LABEL[option]}
-        </SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+    value={display.subGroupBy}
+    onChange={(subGroupBy) => update({ subGroupBy })}
+    aria-label={m.issues_display_subgrouping()}
+  />
+{/snippet}
+
+{#snippet orderSelect()}
+  <SelectMenu
+    size="sm"
+    class="w-36 text-xs"
+    options={ORDER_BY_OPTIONS.map((value) => ({ value, label: ORDER_BY_LABEL[value] }))}
+    value={display.orderBy}
+    onChange={(orderBy) => update({ orderBy })}
+    aria-label={m.issues_display_ordering()}
+  />
 {/snippet}
 
 {#snippet emptyGroupsSwitch()}
@@ -200,15 +179,13 @@
 
     <div class="flex flex-col px-3 py-2">
       {#if grouped}
-        {@render optionSelect(m.issues_display_grouping(), display.groupBy, groupOptions, GROUP_BY_LABEL, setGroupBy)}
+        {@render row(m.issues_display_grouping(), groupSelect)}
         {#if display.groupBy !== 'none' && caps.subGrouping}
           {@render row(caps.swimlanes ? m.issues_display_swimlanes() : m.issues_display_subgrouping(), subGroupSelect)}
         {/if}
       {/if}
       {#if ordered}
-        {@render optionSelect(m.issues_display_ordering(), display.orderBy, ORDER_BY_OPTIONS, ORDER_BY_LABEL, (value) => {
-          if (isOrderBy(value)) update({ orderBy: value });
-        })}
+        {@render row(m.issues_display_ordering(), orderSelect)}
       {/if}
       {#if grouped}
         {@render row(m.issues_display_show_empty(), emptyGroupsSwitch)}

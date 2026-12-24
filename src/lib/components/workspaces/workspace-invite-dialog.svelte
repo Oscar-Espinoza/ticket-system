@@ -5,9 +5,9 @@
 
   import { workspaceRoleAllows, type WorkspaceRole } from '@/lib/workspace-types';
   import { inviteWorkspaceMember } from '@/lib/actions/workspaces';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { announceSent } from '@/lib/components/invite-toasts';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
@@ -27,7 +27,7 @@
   const ROLE_ITEMS = [
     { value: 'admin', label: m.projects_role_admin() },
     { value: 'member', label: m.projects_role_member() },
-  ];
+  ] as const;
 
   let email = $state('');
   let role = $state<'admin' | 'member'>('member');
@@ -82,15 +82,7 @@
         class="flex-1"
       />
       {#if workspaceRoleAllows(viewerRole, 'owner')}
-        <Select items={ROLE_ITEMS} bind:value={() => role, (v) => (role = v as 'admin' | 'member')}>
-          <SelectTrigger class="w-28" aria-label={m.projects_role()}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="admin">{m.projects_role_admin()}</SelectItem>
-            <SelectItem value="member">{m.projects_role_member()}</SelectItem>
-          </SelectContent>
-        </Select>
+        <SelectMenu class="w-28" options={ROLE_ITEMS} bind:value={role} aria-label={m.projects_role()} />
       {/if}
     </div>
   </div>

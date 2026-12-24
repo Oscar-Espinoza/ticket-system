@@ -1,18 +1,16 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
 
   import { createInitiative } from '@/lib/actions/initiatives';
-  import Chip from '@/lib/components/epics/chip-button.svelte';
-  import DatePicker from '@/lib/components/epics/date-picker.svelte';
+  import DateField from '@/lib/components/epics/date-field.svelte';
   import MemberPicker from '@/lib/components/epics/member-picker.svelte';
-  import RichTextEditor from '@/lib/components/epics/rich-text-editor.svelte';
+  import PropertyButton from '@/lib/components/epics/property-button.svelte';
+  import { MarkdownEditor } from '@/lib/components/editor';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Avatar } from '@/lib/components/ui-icons';
   import { formatDueDate } from '@/lib/dates';
   import type { IssueUser } from '@/lib/issue-model';
   import {
@@ -110,7 +108,7 @@
   </div>
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">{m.common_description()}</span>
-    <RichTextEditor
+    <MarkdownEditor
       aria-label={m.common_description()}
       value={description}
       onChange={(next) => (description = next)}
@@ -121,10 +119,14 @@
   <div role="group" aria-label={m.projects_properties()} class="flex flex-wrap gap-1.5">
     <InitiativeStatusPicker value={status} onChange={(next) => (status = next)}>
       {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_status_chip({ status: INITIATIVE_STATUS_LABEL[status] })}>
+        <PropertyButton
+          chip
+          {...props}
+          aria-label={m.projects_epic_status_chip({ status: INITIATIVE_STATUS_LABEL[status] })}
+        >
           <InitiativeStatusIcon {status} />
           <span class="text-foreground">{INITIATIVE_STATUS_LABEL[status]}</span>
-        </Chip>
+        </PropertyButton>
       {/snippet}
     </InitiativeStatusPicker>
     <MemberPicker
@@ -136,32 +138,24 @@
       noneLabel={m.projects_initiative_no_owner()}
     >
       {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_initiative_owner_chip({ name: owner?.name ?? m.projects_initiative_owner_none() })}>
-          {#if owner}
-            <Avatar name={owner.name} src={owner.image} size={20} class="-my-1 size-4" />
-            <span class="truncate text-foreground">{owner.name}</span>
-          {:else}
-            <UserRoundIcon />
-            {m.projects_initiative_owner()}
-          {/if}
-        </Chip>
+        <PropertyButton
+          chip
+          {...props}
+          icon={UserRoundIcon}
+          person={owner}
+          empty={m.projects_initiative_owner()}
+          aria-label={m.projects_initiative_owner_chip({ name: owner?.name ?? m.projects_initiative_owner_none() })}
+        />
       {/snippet}
     </MemberPicker>
-    <DatePicker
+    <DateField
+      chip
       value={targetDate}
       onChange={(next) => (targetDate = next)}
+      format={(date) => m.projects_epic_target_on({ date: formatDueDate(date) })}
+      empty={m.projects_epic_target_date()}
+      aria-label={m.projects_epic_target_date()}
       clearLabel={m.projects_epic_clear_target()}
-    >
-      {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_target_date()}>
-          <CalendarDaysIcon />
-          {#if targetDate}
-            <span class="text-foreground">{m.projects_epic_target_on({ date: formatDueDate(targetDate) })}</span>
-          {:else}
-            {m.projects_epic_target_date()}
-          {/if}
-        </Chip>
-      {/snippet}
-    </DatePicker>
+    />
   </div>
 </FormDialog>

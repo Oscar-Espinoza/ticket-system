@@ -14,6 +14,7 @@
     type WorkspaceRole,
   } from '@/lib/workspace-types';
   import { removeWorkspaceMember, updateWorkspaceMemberRole } from '@/lib/actions/workspaces';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -21,7 +22,6 @@
     DropdownMenuItem,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Avatar, LabelChip } from '@/lib/components/ui-icons';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
 
@@ -40,7 +40,7 @@
   const ROLE_ITEMS = [
     { value: 'admin', label: m.projects_role_admin() },
     { value: 'member', label: m.projects_role_member() },
-  ];
+  ] as const;
 
   const request = new ActionRunner();
   const canChangeRole = $derived(canChangeMemberRole(viewerRole, member.role, isSelf));
@@ -76,15 +76,16 @@
   </a>
   {#if canChangeRole}
     <!-- Strictly controlled: shows the server role until the refresh lands. -->
-    <Select items={ROLE_ITEMS} bind:value={() => member.role, (v) => changeRole(v)} disabled={request.pending}>
-      <SelectTrigger size="sm" class="w-28" aria-label={m.projects_ws_role_of({ name: member.name })}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end">
-        <SelectItem value="admin">{m.projects_role_admin()}</SelectItem>
-        <SelectItem value="member">{m.projects_role_member()}</SelectItem>
-      </SelectContent>
-    </Select>
+    <SelectMenu
+      size="sm"
+      class="w-28"
+      align="end"
+      options={ROLE_ITEMS}
+      value={member.role}
+      onChange={changeRole}
+      disabled={request.pending}
+      aria-label={m.projects_ws_role_of({ name: member.name })}
+    />
   {:else}
     <LabelChip color={member.role === 'owner' ? 'primary' : 'default'}>
       {WORKSPACE_ROLE_LABEL[member.role]}

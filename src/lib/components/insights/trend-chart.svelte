@@ -16,10 +16,11 @@
 <script lang="ts">
   import type { WeekPoint } from '@/lib/insights-model';
   import { m } from '@/lib/i18n';
-  import { formatWeek, niceMax, useIndexHover } from './chart-kit.svelte.ts';
+  import { formatWeek, niceMax } from './chart-kit';
+  import ChartTable from '@/lib/components/charts/chart-table.svelte';
+  import { ActiveIndex } from '@/lib/components/charts/chart-frame.svelte.ts';
   import ChartTooltip from './chart-tooltip.svelte';
   import SeriesKey from './series-key.svelte';
-  import SrTable from './sr-table.svelte';
 
   let { weeks }: { weeks: WeekPoint[] } = $props();
 
@@ -32,8 +33,8 @@
   const x = (i: number) => M.left + (n > 1 ? (i * plotW) / (n - 1) : plotW / 2);
   const y = (v: number) => M.top + plotH - (v / max) * plotH;
   const indexAt = (px: number) => Math.round(((px - M.left) / Math.max(1, plotW)) * (n - 1));
-  const hover = useIndexHover(() => n, indexAt);
-  const index = $derived(hover.index);
+  const hover = new ActiveIndex(() => n, indexAt);
+  const index = $derived(hover.active);
   const ticks = $derived([0, max / 2, max]);
   const labelEvery = $derived(Math.max(1, Math.ceil(n / Math.max(1, Math.floor(plotW / 70)))));
 
@@ -68,6 +69,7 @@
         role="img"
         aria-label={m.editor_ins_trend_aria({ count: n })}
         class="block overflow-visible rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        tabindex={0}
         {...hover.handlers}
       >
         {#each ticks as t (t)}
@@ -136,7 +138,7 @@
       </ChartTooltip>
     {/if}
   </div>
-  <SrTable
+  <ChartTable
     caption={m.editor_ins_trend_caption()}
     columns={[m.editor_ins_week_of({ week: '' }).trim(), m.editor_ins_created(), m.editor_ins_completed()]}
     rows={weeks.map((w) => [formatWeek(w.week), w.created, w.completed])}

@@ -6,9 +6,9 @@
   import { toast } from 'svelte-sonner';
 
   import { m } from '@/lib/i18n';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Separator } from '@/lib/components/ui/separator';
   import { sendTestEmail, updateNotificationPrefs } from '@/lib/actions/notifications';
   import { updateDeliverySettings } from '@/lib/actions/settings-notifications';
@@ -126,20 +126,16 @@
             {m.editor_prefs_digest_body()}
           </p>
         </div>
-        <Select
-          items={digestItems}
-          bind:value={() => digest, changeDigest}
+        <SelectMenu
+          id="notify-digest"
+          size="sm"
+          class="w-40"
+          align="end"
+          options={digestItems}
+          value={digest}
+          onChange={changeDigest}
           disabled={!emailEnabled}
-        >
-          <SelectTrigger id="notify-digest" size="sm" class="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="end">
-            {#each digestItems as item (item.value)}
-              <SelectItem value={item.value}>{item.label}</SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        />
       </div>
       {#if !emailEnabled}
         <Button variant="link" type="button" class="px-0" onclick={() => toggleEmail(true)}>{m.common_enable_digest()}</Button>

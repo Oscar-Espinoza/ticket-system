@@ -4,16 +4,14 @@
 
   import { createDashboard, updateDashboard } from '@/lib/actions/dashboards';
   import { m } from '@/lib/i18n';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { dashboardHref } from '@/lib/widget-model';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
-
-  const ALL = '__all';
 
   let {
     dashboard,
@@ -32,11 +30,11 @@
   // svelte-ignore state_referenced_locally
   let description = $state(dashboard?.description ?? '');
   // svelte-ignore state_referenced_locally
-  let scope = $state(defaultProjectId ?? ALL);
+  let scope = $state(defaultProjectId);
   const request = new ActionRunner();
 
   const scopeItems = $derived([
-    { value: ALL, label: m.editor_dash_scope_personal() },
+    { value: null, label: m.editor_dash_scope_personal() },
     ...projects.map((p) => ({ value: p.id, label: p.name })),
   ]);
 
@@ -44,7 +42,7 @@
     const result = await request.run(() =>
       dashboard
         ? updateDashboard({ id: dashboard.id, name, description })
-        : createDashboard({ name, description, projectId: scope === ALL ? null : scope }),
+        : createDashboard({ name, description, projectId: scope }),
     );
     if (!result) return;
     onDone();
@@ -82,17 +80,7 @@
   {#if !dashboard}
     <div class="flex flex-col gap-1.5">
       <Label>{m.editor_field_scope()}</Label>
-      <Select type="single" bind:value={scope} items={scopeItems}>
-        <SelectTrigger aria-label={m.editor_field_scope()} class="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>{m.editor_dash_scope_personal()}</SelectItem>
-          {#each projects as project (project.id)}
-            <SelectItem value={project.id}>{project.name}</SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu class="w-full" options={scopeItems} bind:value={scope} aria-label={m.editor_field_scope()} />
     </div>
   {/if}
   <div class="flex flex-col gap-1.5">

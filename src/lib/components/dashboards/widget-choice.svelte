@@ -1,6 +1,6 @@
-<!-- A labelled Select over a fixed list of options (string or number values). -->
-<script lang="ts" generics="T extends string | number">
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
+<!-- A labelled Select over a fixed list of options (string, number or null values). -->
+<script lang="ts" generics="T extends string | number | null">
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import WidgetField from './widget-field.svelte';
 
   let {
@@ -17,26 +17,15 @@
     onChange: (value: T) => void;
   } = $props();
 
-  const items = $derived(options.map((o) => ({ value: String(o), label: format(o) })));
 </script>
 
 <WidgetField {label}>
-  <Select
-    type="single"
-    value={String(value)}
-    {items}
-    onValueChange={(next) => {
-      const match = options.find((o) => String(o) === next);
-      if (match !== undefined) onChange(match);
-    }}
-  >
-    <SelectTrigger size="sm" aria-label={label} class="w-full">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      {#each options as option (String(option))}
-        <SelectItem value={String(option)}>{format(option)}</SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+  <SelectMenu
+    size="sm"
+    class="w-full"
+    options={options.map((o) => ({ value: o, label: format(o) }))}
+    {value}
+    {onChange}
+    aria-label={label}
+  />
 </WidgetField>

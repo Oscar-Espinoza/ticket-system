@@ -27,7 +27,7 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { cn } from '@/lib/utils';
-  import { CHART_MARGIN as M, niceScale, tickIndexes, useActiveIndex } from './chart-frame.svelte.ts';
+  import { ActiveIndex, barPath, CHART_MARGIN as M, niceScale, tickIndexes } from './chart-frame.svelte.ts';
   import ChartLegend from './chart-legend.svelte';
   import ChartTable from './chart-table.svelte';
   import ChartTooltip from './chart-tooltip.svelte';
@@ -58,18 +58,9 @@
   const barW = $derived(Math.max(4, Math.min(40, band * 0.6)));
   const cx = (i: number) => M.left + band * (i + 0.5);
   const y = (v: number) => M.top + plotH - (v / scale.max) * plotH;
-  const indexAt = (px: number) => Math.min(count - 1, Math.max(0, Math.floor((px - M.left) / band)));
-  const hover = useActiveIndex(() => count, indexAt);
+  const indexAt = (px: number) => Math.floor((px - M.left) / band);
+  const hover = new ActiveIndex(() => count, indexAt);
   const active = $derived(hover.active);
-
-  const barPath = (i: number, v: number) => {
-    const x0 = cx(i) - barW / 2;
-    const top = y(v);
-    const base = y(0);
-    const r = Math.min(4, barW / 2, base - top);
-    if (base - top < 0.5) return '';
-    return `M${x0},${base}V${top + r}Q${x0},${top} ${x0 + r},${top}H${x0 + barW - r}Q${x0 + barW},${top} ${x0 + barW},${top + r}V${base}Z`;
-  };
 
   const tooltipRows = $derived.by(() => {
     if (active === null || !bars[active]) return [];
@@ -100,8 +91,7 @@
     role="group"
     aria-label={m.shared_chart_aria({ title })}
     aria-describedby={tableId}
-    onkeydown={hover.onkeydown}
-    onblur={hover.onblur}
+    {...hover.handlers}
   >
     {#if width > 0}
       <svg {width} {height} aria-hidden="true" class="block overflow-visible">
@@ -112,7 +102,11 @@
           </text>
         {/each}
         {#each bars as bar, i (i)}
-          <path d={barPath(i, bar.value)} fill={color} opacity={active === null || active === i ? 1 : 0.55} />
+          <path
+            d={barPath(cx(i) - barW / 2, y(bar.value), barW, y(0) - y(bar.value))}
+            fill={color}
+            opacity={active === null || active === i ? 1 : 0.55}
+          />
         {/each}
         {#if reference}
           <line
@@ -125,16 +119,6 @@
             stroke-dasharray="4 3"
           />
         {/if}
-        <rect
-          x={0}
-          y={0}
-          {width}
-          {height}
-          fill="transparent"
-          role="presentation"
-          onpointermove={hover.onpointermove}
-          onpointerleave={hover.onpointerleave}
-        />
       </svg>
     {/if}
     {#if active !== null && width > 0 && bars[active]}

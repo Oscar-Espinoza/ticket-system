@@ -1,17 +1,16 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
   import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
   import UserRoundIcon from '@lucide/svelte/icons/user-round';
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
 
   import { createEpic } from '@/lib/actions/epics';
+  import { MarkdownEditor } from '@/lib/components/editor';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Avatar } from '@/lib/components/ui-icons';
   import { formatDueDate } from '@/lib/dates';
   import {
     DEFAULT_EPIC_COLOR,
@@ -23,13 +22,12 @@
   } from '@/lib/epic-model';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import FormDialog from '@/lib/components/form-dialog.svelte';
-  import Chip from './chip-button.svelte';
   import ColorSwatches from './color-swatches.svelte';
-  import DatePicker from './date-picker.svelte';
+  import DateField from './date-field.svelte';
   import EpicStatusIcon from './epic-status-icon.svelte';
   import EpicStatusPicker from './epic-status-picker.svelte';
   import MemberPicker from './member-picker.svelte';
-  import RichTextEditor from './rich-text-editor.svelte';
+  import PropertyButton from './property-button.svelte';
 
   let {
     open = $bindable(false),
@@ -114,7 +112,7 @@
   </div>
   <div class="flex flex-col gap-1.5">
     <span class="text-sm font-medium">{m.common_description()}</span>
-    <RichTextEditor
+    <MarkdownEditor
       aria-label={m.common_description()}
       value={description}
       onChange={(next) => (description = next)}
@@ -130,10 +128,10 @@
   <div role="group" aria-label={m.projects_properties()} class="flex flex-wrap gap-1.5">
     <EpicStatusPicker value={status} onChange={(next) => (status = next)}>
       {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_status_chip({ status: EPIC_STATUS_LABEL[status] })}>
+        <PropertyButton chip {...props} aria-label={m.projects_epic_status_chip({ status: EPIC_STATUS_LABEL[status] })}>
           <EpicStatusIcon {status} />
           <span class="text-foreground">{EPIC_STATUS_LABEL[status]}</span>
-        </Chip>
+        </PropertyButton>
       {/snippet}
     </EpicStatusPicker>
     <MemberPicker
@@ -143,45 +141,35 @@
       onChange={(next) => (leadId = next)}
     >
       {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_lead_chip({ name: lead?.name ?? m.projects_epic_lead_none() })}>
-          {#if lead}
-            <Avatar name={lead.name} src={lead.image} size={20} class="-my-1 size-4" />
-            <span class="truncate text-foreground">{lead.name}</span>
-          {:else}
-            <UserRoundIcon />
-            {m.projects_epic_lead()}
-          {/if}
-        </Chip>
+        <PropertyButton
+          chip
+          {...props}
+          icon={UserRoundIcon}
+          person={lead}
+          empty={m.projects_epic_lead()}
+          aria-label={m.projects_epic_lead_chip({ name: lead?.name ?? m.projects_epic_lead_none() })}
+        />
       {/snippet}
     </MemberPicker>
-    <DatePicker value={startDate} onChange={(next) => (startDate = next)} clearLabel={m.projects_epic_clear_start()}>
-      {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_start_date()}>
-          <CalendarRangeIcon />
-          {#if startDate}
-            <span class="text-foreground">{m.projects_epic_start_on({ date: formatDueDate(startDate) })}</span>
-          {:else}
-            {m.projects_epic_start_date()}
-          {/if}
-        </Chip>
-      {/snippet}
-    </DatePicker>
-    <DatePicker
+    <DateField
+      chip
+      icon={CalendarRangeIcon}
+      value={startDate}
+      onChange={(next) => (startDate = next)}
+      format={(date) => m.projects_epic_start_on({ date: formatDueDate(date) })}
+      empty={m.projects_epic_start_date()}
+      aria-label={m.projects_epic_start_date()}
+      clearLabel={m.projects_epic_clear_start()}
+    />
+    <DateField
+      chip
       value={targetDate}
       onChange={(next) => (targetDate = next)}
+      format={(date) => m.projects_epic_target_on({ date: formatDueDate(date) })}
+      empty={m.projects_epic_target_date()}
+      aria-label={m.projects_epic_target_date()}
       clearLabel={m.projects_epic_clear_target()}
-    >
-      {#snippet children({ props })}
-        <Chip {...props} aria-label={m.projects_epic_target_date()}>
-          <CalendarDaysIcon />
-          {#if targetDate}
-            <span class="text-foreground">{m.projects_epic_target_on({ date: formatDueDate(targetDate) })}</span>
-          {:else}
-            {m.projects_epic_target_date()}
-          {/if}
-        </Chip>
-      {/snippet}
-    </DatePicker>
+    />
   </div>
   {#snippet extraAction()}
     <Button

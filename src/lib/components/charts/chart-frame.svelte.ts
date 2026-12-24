@@ -1,18 +1,5 @@
-// Shared pieces of the hand-rolled SVG charts:
-// plot margins, a nice linear y scale, evenly spaced tick indexes and the
-// hovered / keyboard-focused data index. The visual parts live in
-//   chart-tooltip.svelte, swatch.svelte, chart-legend.svelte, chart-table.svelte, y-axis.svelte.
-//
-// `useChartWidth` has no equivalent here: measure the wrapper with
-//   <div bind:clientWidth={width}> and render nothing while `width === 0`.
-//
-// `useActiveIndex(count, indexAt)` takes `count` as a GETTER (the data can change)
-// and returns an object whose members are plain handlers:
-//   const hover = useActiveIndex(() => bars.length, (px) => …);
-//   hover.active                       reactive `number | null`
-//   hover.setActive(i)
-//   <rect onpointermove={hover.onpointermove} onpointerleave={hover.onpointerleave} …/>
-//   <div onkeydown={hover.onkeydown} onblur={hover.onblur} …/>
+// Shared pieces of the hand-drawn SVG charts. Measure the wrapper with <div bind:clientWidth={width}>
+// and draw nothing while it is 0.
 
 export const CHART_MARGIN = { top: 8, right: 8, bottom: 22, left: 32 };
 
@@ -38,55 +25,53 @@ export function tickIndexes(count: number, max = 6): number[] {
   return Array.from({ length: max }, (_, i) => Math.round(i * step));
 }
 
+/** A bar with 4px-rounded top corners standing on its lower edge. */
+export function barPath(x: number, y: number, width: number, height: number): string {
+  if (height < 0.5) return '';
+  const r = Math.min(4, width / 2, height);
+  const right = x + width;
+  return `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${right - r}Q${right},${y} ${right},${y + r}V${y + height}Z`;
+}
+
 /**
- * The hovered / keyboard-focused data index. Pointer x → nearest index via
- * `indexAt`; ←/→ step, Home/End jump, Esc clears.
+ * The data index under the pointer or chosen with the keyboard: ←/→ step, Home/End jump,
+ * Esc clears, focus starts at the last one. Spread `handlers` on the focusable wrapper.
  */
 export class ActiveIndex {
   active = $state<number | null>(null);
   #count: () => number;
   #indexAt: (x: number) => number;
 
+  /** `indexAt` turns a distance from the left edge into an index; it may fall outside the data. */
   constructor(count: () => number, indexAt: (x: number) => number) {
     this.#count = count;
     this.#indexAt = indexAt;
   }
 
-  setActive = (index: number | null) => {
-    this.active = index;
-  };
-
-  onpointermove = (event: PointerEvent & { currentTarget: EventTarget & SVGElement }) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    this.active = this.#indexAt(event.clientX - box.left);
-  };
-
-  onpointerleave = () => {
-    this.active = null;
-  };
-
-  onblur = () => {
-    this.active = null;
-  };
-
-  onkeydown = (event: KeyboardEvent) => {
+  #set(index: number) {
     const count = this.#count();
-    if (count === 0) return;
-    const active = this.active;
-    let next: number | null = null;
-    if (event.key === 'ArrowRight') next = Math.min(count - 1, (active ?? -1) + 1);
-    else if (event.key === 'ArrowLeft') next = Math.max(0, (active ?? count) - 1);
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = count - 1;
-    else if (event.key === 'Escape') {
-      this.active = null;
-      return;
-    } else return;
-    event.preventDefault();
-    this.active = next;
-  };
-}
+    this.active = count === 0 ? null : Math.max(0, Math.min(count - 1, index));
+  }
 
-export function useActiveIndex(count: () => number, indexAt: (x: number) => number): ActiveIndex {
-  return new ActiveIndex(count, indexAt);
+  #clear = () => {
+    this.active = null;
+  };
+
+  handlers = {
+    onpointermove: (event: PointerEvent & { currentTarget: EventTarget & Element }) =>
+      this.#set(this.#indexAt(event.clientX - event.currentTarget.getBoundingClientRect().left)),
+    onpointerleave: this.#clear,
+    onblur: this.#clear,
+    onfocus: () => this.#set(this.active ?? Infinity),
+    onkeydown: (event: KeyboardEvent) => {
+      const { active } = this;
+      if (event.key === 'Escape') return this.#clear();
+      if (event.key === 'ArrowRight') this.#set((active ?? -1) + 1);
+      else if (event.key === 'ArrowLeft') this.#set((active ?? Infinity) - 1);
+      else if (event.key === 'Home') this.#set(0);
+      else if (event.key === 'End') this.#set(Infinity);
+      else return;
+      event.preventDefault();
+    },
+  };
 }

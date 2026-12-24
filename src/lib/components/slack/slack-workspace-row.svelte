@@ -4,40 +4,35 @@
   import { toast } from 'svelte-sonner';
 
   import { setSlackDefaultProject, uninstallSlack } from '@/lib/actions/settings-slack';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import ConfirmDialog from '@/lib/components/confirm-dialog.svelte';
   import type { SlackAdminProject, SlackWorkspace } from './slack-types';
 
-  const NONE = '__none';
-  const noneLabel = $derived(m.settings_slack_nowhere_linked());
-
   let { workspace, adminProjects }: { workspace: SlackWorkspace; adminProjects: SlackAdminProject[] } = $props();
 
   // svelte-ignore state_referenced_locally
-  let value = $state(workspace.defaultProject?.id ?? NONE);
+  let value = $state(workspace.defaultProject?.id ?? null);
   let confirming = $state(false);
   const saving = new ActionRunner();
   const removing = new ActionRunner();
 
   // Keep the current default selectable even when the viewer doesn't admin it.
-  const options = $derived.by((): (SlackAdminProject & { disabled?: boolean })[] => {
+  const options = $derived.by(() => {
     const current = workspace.defaultProject;
-    return current && !adminProjects.some((p) => p.id === current.id)
-      ? [{ ...current, ticketKey: '', disabled: true }, ...adminProjects]
-      : adminProjects;
+    const unlisted = current && !adminProjects.some((p) => p.id === current.id) ? [current] : [];
+    return [
+      { value: null, label: m.settings_slack_nowhere_linked() },
+      ...unlisted.map((p) => ({ value: p.id, label: p.name, disabled: true })),
+      ...adminProjects.map((p) => ({ value: p.id, label: p.name })),
+    ];
   });
-  const items = $derived([
-    { value: NONE, label: noneLabel },
-    ...options.map((p) => ({ value: p.id, label: p.name, disabled: p.disabled })),
-  ]);
 
-  async function change(next: string) {
+  async function change(projectId: string | null) {
     const previous = value;
-    value = next;
-    const projectId = next === NONE ? null : next;
+    value = projectId;
     const done = await saving.run(() => setSlackDefaultProject({ teamId: workspace.teamId, projectId }));
     if (done) toast.success(projectId ? m.settings_slack_default_updated_toast() : m.settings_slack_asks_linked_only_toast());
     else value = previous;
@@ -67,17 +62,7 @@
       <span class="text-xs text-muted-foreground">{m.settings_slack_unlinked_go_to()}</span>
     {/if}
     {#if workspace.canManage}
-      <Select {items} bind:value={() => value, (next) => change(next)} disabled={saving.pending}>
-        <SelectTrigger id={selectId} size="sm" class="w-48">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE}>{noneLabel}</SelectItem>
-          {#each options as project (project.id)}
-            <SelectItem value={project.id} disabled={project.disabled ?? false}>{project.name}</SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu id={selectId} size="sm" class="w-48" {options} {value} onChange={change} disabled={saving.pending} />
     {:else}
       <span class="text-sm">{workspace.defaultProject?.name ?? m.settings_slack_nowhere()}</span>
     {/if}

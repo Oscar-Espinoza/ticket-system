@@ -1,10 +1,10 @@
 <!-- Form half of widget-editor.svelte (one instance per edited widget). -->
 <script lang="ts">
   import { m } from '@/lib/i18n';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import ProjectDataProvider from '@/lib/components/project/project-data-provider.svelte';
   import SearchSyntaxHelp from '@/lib/components/views/search-syntax-help.svelte';
   import { appendToken } from '@/lib/search-token';
@@ -28,8 +28,6 @@
   import WidgetChoice from './widget-choice.svelte';
   import WidgetField from './widget-field.svelte';
   import WidgetProjectFilters from './widget-project-filters.svelte';
-
-  const ALL = '__all';
 
   let {
     initial,
@@ -59,12 +57,11 @@
   const matching = $derived(widgetIssues(draft, dataset, now).length);
 
   const projectItems = $derived([
-    { value: ALL, label: m.editor_dash_all_projects() },
+    { value: null, label: m.editor_dash_all_projects() },
     ...dataset.projects.map((p) => ({ value: p.project.id, label: p.project.name })),
   ]);
 
-  function setProject(value: string) {
-    const projectId = value === ALL ? null : value;
+  function setProject(projectId: string | null) {
     if (projectId === config.projectId) return;
     // Id-based filters and the epic belong to the old project; keep only the query.
     setConfig({
@@ -106,17 +103,14 @@
     />
     {#if !scopeProjectId && dataset.projects.length > 1}
       <WidgetField label={m.common_project()}>
-        <Select type="single" value={config.projectId ?? ALL} items={projectItems} onValueChange={setProject}>
-          <SelectTrigger size="sm" aria-label={m.common_project()} class="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>{m.editor_dash_all_projects()}</SelectItem>
-            {#each dataset.projects as p (p.project.id)}
-              <SelectItem value={p.project.id}>{p.project.name}</SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <SelectMenu
+          size="sm"
+          class="w-full"
+          options={projectItems}
+          value={config.projectId ?? null}
+          onChange={setProject}
+          aria-label={m.common_project()}
+        />
       </WidgetField>
     {/if}
     <WidgetChoice
@@ -192,12 +186,12 @@
   {#if draft.type === 'epic' && project}
     <WidgetChoice
       label={m.editor_noun_epic()}
-      value={config.epicId ?? ALL}
-      options={[ALL, ...project.epics.map((e) => e.id)]}
-      format={(id) => (id === ALL
+      value={config.epicId ?? null}
+      options={[null, ...project.epics.map((e) => e.id)]}
+      format={(id) => (id === null
           ? m.editor_widget_all_epics()
           : (project.epics.find((e) => e.id === id)?.name ?? m.editor_widget_unknown_epic()))}
-      onChange={(id) => setConfig({ epicId: id === ALL ? null : id })}
+      onChange={(epicId) => setConfig({ epicId })}
     />
   {/if}
 

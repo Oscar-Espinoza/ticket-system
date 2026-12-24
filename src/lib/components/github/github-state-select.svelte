@@ -3,16 +3,9 @@
 </script>
 
 <script lang="ts">
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { m } from '@/lib/i18n';
   import { StateIcon } from '@/lib/components/ui-icons';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectSeparator,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { AUTOMATION_OFF } from '@/lib/vcs/automation-state';
   import type { WorkflowState } from '@/lib/issue-model';
 
@@ -32,52 +25,29 @@
     disabled: boolean;
   } = $props();
 
-  const items = $derived([
+  const options = $derived([
     {
       value: DEFAULT_VALUE,
       label: fallback
         ? m.settings_github_default_state({ name: fallback.name })
         : m.settings_github_default_no_match(),
+      state: fallback,
     },
-    { value: AUTOMATION_OFF, label: m.settings_github_no_action() },
-    ...states.map((state) => ({ value: state.id, label: state.name })),
+    { value: AUTOMATION_OFF, label: m.settings_github_no_action(), state: undefined },
+    ...states.map((state, i) => ({ value: state.id, label: state.name, state, separated: i === 0 })),
   ]);
-  const selectedState = $derived(states.find((state) => state.id === value));
 </script>
 
-{#snippet defaultItem()}
-  {#if fallback}
-    <StateIcon state={fallback} size={14} />
-    {fallback.name} <span class="text-muted-foreground">{m.settings_github_default_suffix()}</span>
-  {:else}
-    {m.settings_github_default_no_match()}
-  {/if}
-{/snippet}
-
-<Select bind:value={() => value, onChange} {items} {disabled}>
-  <SelectTrigger {id} class="w-full max-w-xs">
-    <SelectValue>
-      {#if value === DEFAULT_VALUE}
-        {@render defaultItem()}
-      {:else if value === AUTOMATION_OFF}
-        {m.settings_github_no_action()}
-      {:else if selectedState}
-        <StateIcon state={selectedState} size={14} />
-        {selectedState.name}
+<SelectMenu {id} class="w-full max-w-xs" {options} {value} {onChange} {disabled}>
+  {#snippet option({ value: optionValue, label, state })}
+    {#if state}
+      <StateIcon {state} size={14} />
+      {state.name}
+      {#if optionValue === DEFAULT_VALUE}
+        <span class="text-muted-foreground">{m.settings_github_default_suffix()}</span>
       {/if}
-    </SelectValue>
-  </SelectTrigger>
-  <SelectContent>
-    <SelectItem value={DEFAULT_VALUE}>
-      {@render defaultItem()}
-    </SelectItem>
-    <SelectItem value={AUTOMATION_OFF}>{m.settings_github_no_action()}</SelectItem>
-    <SelectSeparator />
-    {#each states as state (state.id)}
-      <SelectItem value={state.id}>
-        <StateIcon {state} size={14} />
-        {state.name}
-      </SelectItem>
-    {/each}
-  </SelectContent>
-</Select>
+    {:else}
+      {label}
+    {/if}
+  {/snippet}
+</SelectMenu>

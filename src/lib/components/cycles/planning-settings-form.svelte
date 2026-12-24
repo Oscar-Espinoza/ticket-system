@@ -20,9 +20,9 @@
   import { actionErrorText } from '@/lib/action-errors';
   import { updatePlanningSettings } from '@/lib/actions/planning-settings';
   import Field from '@/lib/components/settings/field.svelte';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Separator } from '@/lib/components/ui/separator';
   import { Switch } from '@/lib/components/ui/switch';
   import {
@@ -65,16 +65,16 @@
   const disabled = $derived(!canEdit || request.pending);
 
   const durationItems = CYCLE_DURATIONS.map((weeks) => ({
-    value: String(weeks),
+    value: weeks,
     label: m.projects_planning_weeks({ count: weeks }),
   }));
   // 2024-01-07 is a Sunday, matching WEEKDAYS order.
   const weekdayItems = WEEKDAYS.map((_, i) => ({
-    value: String(i),
+    value: i,
     label: dateFormat({ weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 7 + i))),
   }));
   const cooldownItems = COOLDOWN_OPTIONS.map((weeks) => ({
-    value: String(weeks),
+    value: weeks,
     label: weeks === 0 ? m.projects_planning_no_cooldown() : m.projects_planning_weeks({ count: weeks }),
   }));
 
@@ -123,25 +123,11 @@
 
 {#snippet numberSelect(
   id: string,
-  items: { value: string; label: string }[],
-  current: number,
+  options: { value: number; label: string }[],
+  value: number,
   onChange: (value: number) => void,
 )}
-  <Select
-    {items}
-    value={String(current)}
-    onValueChange={(v: string) => onChange(Number(v))}
-    disabled={disabled || !values.cyclesEnabled}
-  >
-    <SelectTrigger {id} class="w-full">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      {#each items as item (item.value)}
-        <SelectItem value={item.value}>{item.label}</SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+  <SelectMenu {id} class="w-full" {options} {value} {onChange} disabled={disabled || !values.cyclesEnabled} />
 {/snippet}
 
 <form onsubmit={save} class="flex flex-col gap-6">

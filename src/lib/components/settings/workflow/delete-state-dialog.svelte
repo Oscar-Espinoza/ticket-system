@@ -3,6 +3,7 @@
 
   import { deleteWorkflowState } from '@/lib/actions/workflow-states';
   import { StateIcon } from '@/lib/components/ui-icons';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import {
     Dialog,
@@ -12,13 +13,6 @@
     DialogHeader,
     DialogTitle,
   } from '@/lib/components/ui/dialog';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { STATE_TYPE_LABEL, type WorkflowState } from '@/lib/issue-model';
   import { m } from '@/lib/i18n';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
@@ -45,8 +39,7 @@
   const request = new ActionRunner();
   // Default: a sibling of the same type, else the first other state.
   const replacementId = $derived(picked ?? sameType[0]?.id ?? others[0]?.id ?? '');
-  const replacement = $derived(others.find((s) => s.id === replacementId));
-  const items = $derived(others.map((s) => ({ value: s.id, label: s.name })));
+  const items = $derived(others.map((s) => ({ value: s.id, label: s.name, state: s })));
 
   const blocked = $derived.by(() => {
     if (workflowState?.type === 'triage' && triageEnabled) {
@@ -94,30 +87,19 @@
     </DialogHeader>
 
     {#if !blocked && count > 0}
-      <Select bind:value={() => replacementId, (next) => (picked = next)} {items}>
-        <SelectTrigger class="w-full" aria-label={m.settings_workflow_move_to()}>
-          <SelectValue>
-            {#if replacement}
-              <StateIcon state={replacement} size={14} />
-              {replacement.name}
-              <span class="text-xs text-muted-foreground">
-                {STATE_TYPE_LABEL[replacement.type]}
-              </span>
-            {/if}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {#each others as s (s.id)}
-            <SelectItem value={s.id}>
-              <StateIcon state={s} size={14} />
-              {s.name}
-              <span class="text-xs text-muted-foreground">
-                {STATE_TYPE_LABEL[s.type]}
-              </span>
-            </SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu
+        class="w-full"
+        options={items}
+        value={replacementId}
+        onChange={(next) => (picked = next)}
+        aria-label={m.settings_workflow_move_to()}
+      >
+        {#snippet option({ label, state })}
+          <StateIcon {state} size={14} />
+          {label}
+          <span class="text-xs text-muted-foreground">{STATE_TYPE_LABEL[state.type]}</span>
+        {/snippet}
+      </SelectMenu>
     {/if}
 
     <DialogFooter>

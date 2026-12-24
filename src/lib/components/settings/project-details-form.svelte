@@ -3,15 +3,9 @@
   import { untrack } from 'svelte';
 
   import { updateProjectDetails, type ProjectSettingsState } from '@/lib/actions/project-settings';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ESTIMATE_SCALES, ESTIMATE_SCALE_LABEL, isEstimateScale } from '@/lib/estimates';
   import { createActionState, useResultToast } from './action-state.svelte';
@@ -59,18 +53,14 @@
       hint={m.settings_project_estimates_hint()}
       error={errors.estimateScale}
     >
-      <Select name="estimateScale" bind:value={scale} items={scaleItems} disabled={!canEdit}>
-        <SelectTrigger id="project-estimates" class="w-full max-w-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {#each ESTIMATE_SCALES as option (option)}
-            <SelectItem value={option}>
-              {ESTIMATE_SCALE_LABEL[option]}
-            </SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu
+        id="project-estimates"
+        name="estimateScale"
+        class="w-full max-w-xs"
+        options={scaleItems}
+        bind:value={scale}
+        disabled={!canEdit}
+      />
     </Field>
   </fieldset>
   {#if canEdit}

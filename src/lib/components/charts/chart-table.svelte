@@ -6,7 +6,7 @@
     columns,
     rows,
   }: {
-    id: string;
+    id?: string;
     caption: string;
     columns: string[];
     rows: (string | number)[][];

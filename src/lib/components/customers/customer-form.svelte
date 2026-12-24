@@ -8,11 +8,11 @@
   import { createCustomer, updateCustomer, type CustomerActionResult } from '@/lib/actions/customers';
   import MemberPicker from '@/lib/components/epics/member-picker.svelte';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Avatar } from '@/lib/components/ui-icons';
   import {
     CUSTOMER_NAME_MAX,
@@ -20,7 +20,6 @@
     CUSTOMER_STATUS_LABEL,
     CUSTOMER_TIER_MAX,
     customerPath,
-    isCustomerStatus,
     splitDomains,
     type CustomerRow,
     type CustomerStatus,
@@ -155,29 +154,12 @@
   <div class="grid grid-cols-2 gap-3">
     <div class="flex flex-col gap-1.5">
       <Label for="{uid}-status">{m.common_status()}</Label>
-      <Select
-        items={statusItems}
-        bind:value={() => status, (v) => {
-          if (isCustomerStatus(v)) status = v;
-        }}
-      >
-        <SelectTrigger id="{uid}-status" class="w-full">
-          <SelectValue>
-            {#snippet children()}
-              <span class="size-2 rounded-full {STATUS_DOT_CLASS[status]}"></span>
-              {CUSTOMER_STATUS_LABEL[status]}
-            {/snippet}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {#each CUSTOMER_STATUSES as s (s)}
-            <SelectItem value={s} label={CUSTOMER_STATUS_LABEL[s]}>
-              <span class="size-2 rounded-full {STATUS_DOT_CLASS[s]}"></span>
-              {CUSTOMER_STATUS_LABEL[s]}
-            </SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+      <SelectMenu id="{uid}-status" class="w-full" options={statusItems} bind:value={status}>
+        {#snippet option({ value, label })}
+          <span class="size-2 rounded-full {STATUS_DOT_CLASS[value]}"></span>
+          {label}
+        {/snippet}
+      </SelectMenu>
     </div>
     <div class="flex flex-col gap-1.5">
       <Label for="{uid}-tier">{m.auth_customers_tier()}</Label>

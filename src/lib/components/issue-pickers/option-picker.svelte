@@ -5,6 +5,7 @@
 
   let {
     children,
+    disabled,
     open = $bindable(),
     onOpenChange,
     align,
@@ -17,7 +18,7 @@
     Omit<OptionListProps<T>, 'onSelect'> & { class?: string; onChange: (value: T) => void } = $props();
 </script>
 
-<PickerPopover {children} bind:open {onOpenChange} {align} {side} {onCloseAutoFocus} class={className}>
+<PickerPopover {children} {disabled} bind:open {onOpenChange} {align} {side} {onCloseAutoFocus} class={className}>
   {#snippet content(close)}
     <OptionList
       {...list}

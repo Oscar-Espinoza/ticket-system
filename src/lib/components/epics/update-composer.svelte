@@ -1,21 +1,20 @@
 <!-- Health toggle + markdown body, ⌘Enter to post. -->
 <script lang="ts">
+  import { MarkdownEditor } from '@/lib/components/editor';
   import { m } from '@/lib/i18n';
   import { toast } from 'svelte-sonner';
 
   import { postEpicUpdate } from '@/lib/actions/epics';
   import { Button } from '@/lib/components/ui/button';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import {
     HEALTHS,
     HEALTH_LABEL,
     UPDATE_BODY_MAX,
-    isHealth,
     type Health,
   } from '@/lib/epic-model';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import HealthDot from './health-dot.svelte';
-  import RichTextEditor from './rich-text-editor.svelte';
 
   let {
     projectId,
@@ -49,22 +48,15 @@
     void submit();
   }}
 >
-  <ToggleGroup
-    type="single"
-    size="sm"
-    variant="outline"
-    spacing={0}
-    bind:value={() => health, (value: string) => isHealth(value) && (health = value)}
-    aria-label={m.projects_health()}
+  <ChoiceToggle
+    label={m.projects_health()}
+    options={HEALTHS.map((h) => ({ value: h, label: HEALTH_LABEL[h] }))}
+    value={health}
+    onChange={(next) => (health = next)}
   >
-    {#each HEALTHS as h (h)}
-      <ToggleGroupItem value={h} class="gap-1.5 px-2.5 text-xs">
-        <HealthDot health={h} />
-        {HEALTH_LABEL[h]}
-      </ToggleGroupItem>
-    {/each}
-  </ToggleGroup>
-  <RichTextEditor
+    {#snippet option({ value, label })}<HealthDot health={value} />{label}{/snippet}
+  </ChoiceToggle>
+  <MarkdownEditor
     aria-label={m.projects_update()}
     value={body}
     onChange={(next) => (body = next)}

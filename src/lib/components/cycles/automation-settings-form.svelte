@@ -8,13 +8,11 @@
   import { actionErrorText } from '@/lib/action-errors';
   import { updateAutomationSettings } from '@/lib/actions/planning-settings';
   import Field from '@/lib/components/settings/field.svelte';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { relativeTime } from '@/lib/relative-time';
   import { AUTOMATION_MONTHS } from '@/lib/cycle-utils';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
-
-  const OFF = 'off';
 
   interface AutomationSettings {
     autoArchiveMonths: number | null;
@@ -43,9 +41,9 @@
   );
 
   const monthItems = [
-    { value: OFF, label: m.projects_automations_off() },
+    { value: null, label: m.projects_automations_off() },
     ...AUTOMATION_MONTHS.map((months) => ({
-      value: String(months),
+      value: months,
       label: m.projects_automations_after_months({ count: months }),
     })),
   ];
@@ -72,21 +70,13 @@
 </script>
 
 {#snippet monthsSelect(id: string, key: keyof AutomationSettings)}
-  <Select
-    items={monthItems}
-    value={values[key] === null ? OFF : String(values[key])}
-    onValueChange={(v: string) => (values[key] = v === OFF ? null : Number(v))}
+  <SelectMenu
+    {id}
+    class="w-full max-w-xs"
+    options={monthItems}
+    bind:value={values[key]}
     disabled={!canEdit || request.pending}
-  >
-    <SelectTrigger {id} class="w-full max-w-xs">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      {#each monthItems as item (item.value)}
-        <SelectItem value={item.value}>{item.label}</SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+  />
 {/snippet}
 
 <form onsubmit={save} class="flex flex-col gap-6">

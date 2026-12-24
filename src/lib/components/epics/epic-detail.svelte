@@ -42,7 +42,6 @@
   import { m } from '@/lib/i18n';
   import ArchiveIcon from '@lucide/svelte/icons/archive';
   import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
-  import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
   import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
@@ -56,6 +55,7 @@
   import { setEpicLabels } from '@/lib/actions/epic-labels';
   import { archiveEpic, unarchiveEpic, updateEpic, type EpicInput } from '@/lib/actions/epics';
   import { setEpicInitiative } from '@/lib/actions/initiatives';
+  import EditableMarkdown from '@/lib/components/editor/editable-markdown.svelte';
   import EpicDocuments from '@/lib/components/documents/epic-documents.svelte';
   import PropertyRow from '@/lib/components/issue-detail/property-row.svelte';
   import IssuesView from '@/lib/components/issues/issues-view.svelte';
@@ -71,20 +71,17 @@
   } from '@/lib/components/ui/dropdown-menu';
   import { Popover, PopoverContent, PopoverTrigger } from '@/lib/components/ui/popover';
   import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/lib/components/ui/tabs';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
-  import { Avatar } from '@/lib/components/ui-icons';
-  import { formatDueDate } from '@/lib/dates';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
-  import { DEFAULT_EPIC_COLOR, EPIC_STATUS_LABEL } from '@/lib/epic-model';
+  import { DEFAULT_EPIC_COLOR, EPIC_DESCRIPTION_MAX, EPIC_NAME_MAX, EPIC_STATUS_LABEL } from '@/lib/epic-model';
+  import { initiativesPath } from '@/lib/initiative-model';
   import ColorSwatches from './color-swatches.svelte';
-  import DatePicker from './date-picker.svelte';
-  import EpicDescription from './epic-description.svelte';
+  import DateField from './date-field.svelte';
+  import EditableName from './editable-name.svelte';
   import EpicForeignIssues from './epic-foreign-issues.svelte';
   import EpicIcon from './epic-icon.svelte';
   import EpicLabelChips from './epic-label-chips.svelte';
   import EpicLabelPicker from './epic-label-picker.svelte';
-  import EpicName from './epic-name.svelte';
-  import PropertyButton from './epic-property-button.svelte';
   import EpicDependencies from './epic-relations.svelte';
   import EpicStatusIcon from './epic-status-icon.svelte';
   import EpicStatusPicker from './epic-status-picker.svelte';
@@ -96,6 +93,7 @@
   import MilestonesSection from './milestones-section.svelte';
   import { mergePatch, Optimistic } from './optimistic.svelte';
   import ProgressBlock from './progress-block.svelte';
+  import PropertyButton from './property-button.svelte';
   import UpdateCard from './update-card.svelte';
   
   const TABS = ['overview', 'updates', 'issues'] as const;
@@ -120,19 +118,13 @@
 
   const data = useProjectData();
   const project = $derived(data.project);
-  const members = $derived(data.members);
-  const viewer = $derived(data.viewer);
-  const projectEpics = $derived(data.epics);
   const canWritePermission = useProjectPermission('write');
   const isAdminPermission = useProjectPermission('admin');
   const canWrite = $derived(canWritePermission.current);
   const isAdmin = $derived(isAdminPermission.current);
   const searchParams = useSearchParams();
 
-  const optimistic = new Optimistic(
-    () => serverEpic,
-    (current: EpicRow, patch: Partial<EpicRow>) => mergePatch(current, patch),
-  );
+  const optimistic = new Optimistic(() => serverEpic, mergePatch<EpicRow>);
   const epic = $derived(optimistic.current);
 
   const ownIssues = $derived(issues.filter((i) => i.projectId === project.id));
@@ -149,226 +141,132 @@
         : 'overview';
   });
 
-  const save = (patch: EpicInput, next: Partial<EpicRow>) =>
-    void optimistic.transition(async () => {
-      optimistic.apply(next);
-      const result = await updateEpic({ projectId: project.id, id: epic.id, patch });
-      if (!result.ok) toast.error(result.error);
-    });
+  const save = (patch: EpicInput, shown: Partial<EpicRow>) =>
+    void optimistic.save(() => updateEpic({ projectId: project.id, id: epic.id, patch }), shown);
 
   const setInitiative = (initiativeId: string | null) =>
-    void optimistic.transition(async () => {
-      optimistic.apply({ initiativeId });
-      const result = await setEpicInitiative({
-        projectId: project.id,
-        epicId: epic.id,
-        initiativeId,
-      });
-      if (!result.ok) toast.error(result.error);
+    void optimistic.save(() => setEpicInitiative({ projectId: project.id, epicId: epic.id, initiativeId }), {
+      initiativeId,
     });
 
   const setLabels = (labelIds: string[]) =>
-    void optimistic.transition(async () => {
-      optimistic.apply({ labelIds });
-      const result = await setEpicLabels({ projectId: project.id, epicId: epic.id, labelIds });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => setEpicLabels({ projectId: project.id, epicId: epic.id, labelIds }), { labelIds });
 
-  const toggleArchive = () => {
-    // The render-time value.
+  const toggleArchive = async () => {
     const archived = epic.archivedAt;
-    const id = epic.id;
-    void optimistic.transition(async () => {
-      optimistic.apply({ archivedAt: archived ? null : new Date() });
-      const action = archived ? unarchiveEpic : archiveEpic;
-      const result = await action({ projectId: project.id, id });
-      if (!result.ok) toast.error(result.error);
-      else toast.success(archived ? m.projects_epic_restored() : m.projects_epic_archived());
+    const action = archived ? unarchiveEpic : archiveEpic;
+    const done = await optimistic.save(() => action({ projectId: project.id, id: epic.id }), {
+      archivedAt: archived ? null : new Date(),
     });
+    if (done) toast.success(archived ? m.projects_epic_restored() : m.projects_epic_archived());
   };
 
   const copyLink = () => copyToClipboard(window.location.href.split('?')[0], m.projects_epic_link());
 
   const lead = $derived(epic.lead);
   const initiative = $derived(initiatives?.find((i) => i.id === epic.initiativeId) ?? null);
-  const switcherProjects = $derived([
-    { id: project.id, name: project.name, ticketKey: project.ticketKey },
-    ...issueProjects,
-  ]);
+  const switcherProjects = $derived(
+    [project, ...issueProjects].map(({ id, name, ticketKey }) => ({
+      value: id,
+      label: name,
+      key: ticketKey,
+      count: issues.filter((i) => i.projectId === id).length,
+    })),
+  );
 </script>
-
-{#snippet statusTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    <EpicStatusIcon status={epic.status} />
-    {EPIC_STATUS_LABEL[epic.status]}
-  </PropertyButton>
-{/snippet}
-
-{#snippet healthTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    {#if epic.health}
-      <HealthChip health={epic.health} class="text-sm" />
-    {:else}
-      <span class="text-muted-foreground">{m.projects_no_updates()}</span>
-    {/if}
-  </PropertyButton>
-{/snippet}
-
-{#snippet leadTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    {#if lead}
-      <Avatar name={lead.name} src={lead.image} size={20} />
-      <span class="truncate">{lead.name}</span>
-    {:else}
-      <UserRoundIcon class="text-muted-foreground" />
-      <span class="text-muted-foreground">{m.projects_no_lead()}</span>
-    {/if}
-  </PropertyButton>
-{/snippet}
-
-{#snippet labelsTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    {#if epic.labelIds?.length}
-      <EpicLabelChips
-        {labels}
-        labelIds={epic.labelIds}
-        max={2}
-        class="flex-nowrap overflow-hidden"
-      />
-    {:else}
-      <TagIcon class="text-muted-foreground" />
-      <span class="text-muted-foreground">{m.projects_add_labels()}</span>
-    {/if}
-  </PropertyButton>
-{/snippet}
-
-{#snippet startTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    <CalendarRangeIcon class="text-muted-foreground" />
-    {#if epic.startDate}
-      {formatDueDate(epic.startDate)}
-    {:else}
-      <span class="text-muted-foreground">{m.projects_set_start()}</span>
-    {/if}
-  </PropertyButton>
-{/snippet}
-
-{#snippet targetTrigger(props: Record<string, unknown>)}
-  <PropertyButton {...props} disabled={!canWrite}>
-    <CalendarDaysIcon class="text-muted-foreground" />
-    {#if epic.targetDate}
-      {formatDueDate(epic.targetDate)}
-    {:else}
-      <span class="text-muted-foreground">{m.projects_set_target()}</span>
-    {/if}
-  </PropertyButton>
-{/snippet}
-
-{#snippet initiativeTrigger(props: Record<string, unknown>, options: InitiativeOption[])}
-  <PropertyButton {...props} disabled={!canWrite}>
-    <TargetIcon class="text-muted-foreground" />
-    {#if initiative}
-      <span class="truncate">{initiative.name}</span>
-    {:else}
-      <span class="text-muted-foreground">
-        {options.length ? m.projects_add_to_initiative() : m.projects_no_initiatives()}
-      </span>
-    {/if}
-  </PropertyButton>
-{/snippet}
 
 {#snippet sidebar()}
   <aside aria-label={m.projects_epic_properties()} class="flex flex-col gap-4">
     <div class="flex flex-col gap-1">
       <PropertyRow label={m.common_status()}>
-        {#if canWrite}
-          <EpicStatusPicker value={epic.status} onChange={(status) => save({ status }, { status })}>
-            {#snippet children({ props })}{@render statusTrigger(props)}{/snippet}
-          </EpicStatusPicker>
-        {:else}
-          {@render statusTrigger({})}
-        {/if}
+        <EpicStatusPicker disabled={!canWrite} value={epic.status} onChange={(status) => save({ status }, { status })}>
+          {#snippet children({ props })}
+            <PropertyButton {...props}>
+              <EpicStatusIcon status={epic.status} />
+              {EPIC_STATUS_LABEL[epic.status]}
+            </PropertyButton>
+          {/snippet}
+        </EpicStatusPicker>
       </PropertyRow>
       <PropertyRow label={m.projects_health()}>
-        {#if canWrite}
-          <HealthPicker value={epic.health} onChange={(health) => save({ health }, { health })}>
-            {#snippet children({ props })}{@render healthTrigger(props)}{/snippet}
-          </HealthPicker>
-        {:else}
-          {@render healthTrigger({})}
-        {/if}
+        <HealthPicker disabled={!canWrite} value={epic.health} onChange={(health) => save({ health }, { health })}>
+          {#snippet children({ props })}
+            <PropertyButton {...props}>
+              {#if epic.health}
+                <HealthChip health={epic.health} class="text-sm" />
+              {:else}
+                <span class="text-muted-foreground">{m.projects_no_updates()}</span>
+              {/if}
+            </PropertyButton>
+          {/snippet}
+        </HealthPicker>
       </PropertyRow>
       <PropertyRow label={m.projects_epic_lead()}>
-        {#if canWrite}
-          <MemberPicker
-            value={lead?.id ?? null}
-            {members}
-            viewerId={viewer.id}
-            onChange={(leadId) => {
-              const member = members.find((m) => m.id === leadId);
-              save(
-                { leadId },
-                { lead: member ? { id: member.id, name: member.name, image: member.image } : null },
-              );
-            }}
-          >
-            {#snippet children({ props })}{@render leadTrigger(props)}{/snippet}
-          </MemberPicker>
-        {:else}
-          {@render leadTrigger({})}
-        {/if}
+        <MemberPicker
+          disabled={!canWrite}
+          value={lead?.id ?? null}
+          members={data.members}
+          viewerId={data.viewer.id}
+          onChange={(leadId) => save({ leadId }, { lead: data.members.find((m) => m.id === leadId) ?? null })}
+        >
+          {#snippet children({ props })}
+            <PropertyButton {...props} icon={UserRoundIcon} person={lead} empty={m.projects_no_lead()} />
+          {/snippet}
+        </MemberPicker>
       </PropertyRow>
       <PropertyRow label={m.common_labels()}>
-        {#if canWrite}
-          <EpicLabelPicker
-            projectId={project.id}
-            {labels}
-            value={epic.labelIds ?? []}
-            onChange={setLabels}
-            canCreate={canWrite}
-          >
-            {#snippet children({ props })}{@render labelsTrigger(props)}{/snippet}
-          </EpicLabelPicker>
-        {:else}
-          {@render labelsTrigger({})}
-        {/if}
+        <EpicLabelPicker
+          disabled={!canWrite}
+          projectId={project.id}
+          {labels}
+          value={epic.labelIds ?? []}
+          onChange={setLabels}
+          canCreate={canWrite}
+        >
+          {#snippet children({ props })}
+            <PropertyButton {...props}>
+              {#if epic.labelIds?.length}
+                <EpicLabelChips {labels} labelIds={epic.labelIds} max={2} class="flex-nowrap overflow-hidden" />
+              {:else}
+                <TagIcon class="text-muted-foreground" />
+                <span class="text-muted-foreground">{m.projects_add_labels()}</span>
+              {/if}
+            </PropertyButton>
+          {/snippet}
+        </EpicLabelPicker>
       </PropertyRow>
       <PropertyRow label={m.projects_epic_start_date()}>
-        {#if canWrite}
-          <DatePicker
-            value={epic.startDate}
-            clearLabel={m.projects_epic_clear_start()}
-            onChange={(startDate) => save({ startDate }, { startDate })}
-          >
-            {#snippet children({ props })}{@render startTrigger(props)}{/snippet}
-          </DatePicker>
-        {:else}
-          {@render startTrigger({})}
-        {/if}
+        <DateField
+          disabled={!canWrite}
+          icon={CalendarRangeIcon}
+          value={epic.startDate}
+          empty={m.projects_set_start()}
+          clearLabel={m.projects_epic_clear_start()}
+          onChange={(startDate) => save({ startDate }, { startDate })}
+        />
       </PropertyRow>
       <PropertyRow label={m.projects_epic_target_date()}>
-        {#if canWrite}
-          <DatePicker
-            value={epic.targetDate}
-            clearLabel={m.projects_epic_clear_target()}
-            onChange={(targetDate) => save({ targetDate }, { targetDate })}
-          >
-            {#snippet children({ props })}{@render targetTrigger(props)}{/snippet}
-          </DatePicker>
-        {:else}
-          {@render targetTrigger({})}
-        {/if}
+        <DateField
+          disabled={!canWrite}
+          value={epic.targetDate}
+          empty={m.projects_set_target()}
+          clearLabel={m.projects_epic_clear_target()}
+          onChange={(targetDate) => save({ targetDate }, { targetDate })}
+        />
       </PropertyRow>
       {#if initiatives}
         <PropertyRow label={m.projects_initiative()}>
-          {#if canWrite}
-            <InitiativePicker value={epic.initiativeId} {initiatives} onChange={setInitiative}>
-              {#snippet children({ props })}{@render initiativeTrigger(props, initiatives)}{/snippet}
-            </InitiativePicker>
-          {:else}
-            {@render initiativeTrigger({}, initiatives)}
-          {/if}{#if initiative && workspaceSlug}<a
-              href={`/dashboard/workspaces/${workspaceSlug}/initiatives/${initiative.id}`}
+          <InitiativePicker disabled={!canWrite} value={epic.initiativeId} {initiatives} onChange={setInitiative}>
+            {#snippet children({ props })}
+              <PropertyButton
+                {...props}
+                icon={TargetIcon}
+                value={initiative?.name}
+                empty={initiatives.length ? m.projects_add_to_initiative() : m.projects_no_initiatives()}
+              />
+            {/snippet}
+          </InitiativePicker>{#if initiative && workspaceSlug}<a
+              href={initiativesPath(workspaceSlug, initiative.id)}
               class="ml-1 text-xs text-muted-foreground hover:text-foreground">{m.projects_open()}</a
             >{/if}
         </PropertyRow>
@@ -413,7 +311,13 @@
 
   <div class="mb-3 flex items-start gap-2">
     <EpicIcon color={epic.color} class="mt-2 size-5" />
-    <EpicName name={epic.name} {canWrite} onSave={(name) => save({ name }, { name })} />
+    <EditableName
+      name={epic.name}
+      label={m.projects_epic_name()}
+      maxLength={EPIC_NAME_MAX}
+      {canWrite}
+      onSave={(name) => save({ name }, { name })}
+    />
     <div class="ml-auto flex shrink-0 items-center gap-1 pt-1">
       <FavoriteButton targetType="epic" targetId={epic.id} />
       <DropdownMenu>
@@ -472,8 +376,11 @@
     <TabsContent value="overview" class="min-h-0">
       <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div class="flex min-w-0 flex-col gap-8">
-          <EpicDescription
-            description={epic.description}
+          <EditableMarkdown
+            text={epic.description}
+            maxLength={EPIC_DESCRIPTION_MAX}
+            placeholder={m.projects_epic_describe_placeholder()}
+            none={canWrite ? m.projects_add_description() : undefined}
             {canWrite}
             onSave={(description) => save({ description }, { description })}
           />
@@ -503,7 +410,7 @@
             projectId={project.id}
             {epic}
             {relations}
-            candidates={projectEpics}
+            candidates={data.epics}
             {canWrite}
           />
           <EpicDocuments projectId={project.id} epicId={epic.id} {documents} />
@@ -518,7 +425,7 @@
         epicId={epic.id}
         {updates}
         currentHealth={epic.health}
-        {viewer}
+        viewer={data.viewer}
         {canWrite}
         {isAdmin}
       />
@@ -528,28 +435,19 @@
     {#if tab === 'issues'}
       <TabsContent value="issues" class="flex min-h-0 flex-1 flex-col">
         {#if issueProjects.length > 0}
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            spacing={0}
-            bind:value={
-              () => foreignProject?.id ?? project.id,
-              (value: string) => value && setParam('project', value === project.id ? null : value)
-            }
-            aria-label={m.projects_issues_by_project()}
+          <ChoiceToggle
+            label={m.projects_issues_by_project()}
+            options={switcherProjects}
+            value={foreignProject?.id ?? project.id}
+            onChange={(id) => setParam('project', id === project.id ? null : id)}
             class="mb-3 flex-wrap"
           >
-            {#each switcherProjects as p (p.id)}
-              <ToggleGroupItem value={p.id} class="gap-1.5 px-2.5 text-xs">
-                <span class="font-mono text-muted-foreground">{p.ticketKey}</span>
-                <span class="max-w-40 truncate">{p.name}</span>
-                <span class="text-muted-foreground tabular-nums">
-                  {issues.filter((i) => i.projectId === p.id).length}
-                </span>
-              </ToggleGroupItem>
-            {/each}
-          </ToggleGroup>
+            {#snippet option({ label, key, count })}
+              <span class="font-mono text-muted-foreground">{key}</span>
+              <span class="max-w-40 truncate">{label}</span>
+              <span class="text-muted-foreground tabular-nums">{count}</span>
+            {/snippet}
+          </ChoiceToggle>
         {/if}
         {#if foreignProject}
           <EpicForeignIssues

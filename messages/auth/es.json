@@ -342,7 +342,6 @@
   "auth_customers_delete_short": "Eliminar…",
   "auth_customers_notes": "Notas",
   "auth_customers_notes_placeholder": "Contexto, contactos, detalles del contrato… Admite Markdown.",
-  "auth_customers_notes_shortcuts": "⌘Enter para guardar · Esc para cancelar",
   "auth_customers_add_notes": "Añadir notas…",
   "auth_customers_no_notes": "Sin notas.",
   "auth_customers_sort_by": "Ordenar por {label}",

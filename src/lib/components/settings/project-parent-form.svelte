@@ -3,71 +3,48 @@
   import { untrack } from 'svelte';
 
   import { updateProjectParent, type ProjectSettingsState } from '@/lib/actions/project-settings';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { createActionState, useResultToast } from './action-state.svelte';
   import Field from './field.svelte';
   import type { ProjectGeneralFormProps } from './project-general-types';
-
-  const NO_PARENT = 'none';
 
   let { projectId, workspaceId, parentId, parentOptions, canEdit }: ProjectGeneralFormProps =
     $props();
 
   const form = createActionState<ProjectSettingsState>(updateProjectParent, {});
   useResultToast(() => form.state, m.settings_project_parent_updated_toast());
-  let value = $state(untrack(() => parentId ?? NO_PARENT));
+  let value = $state(untrack(() => parentId ?? null));
   const disabled = $derived(!canEdit || !workspaceId);
-  const items = $derived([
-    { value: NO_PARENT, label: m.settings_project_no_parent() },
-    ...parentOptions.map((option) => ({
-      value: option.id,
-      label: `${option.ticketKey} ${option.name}`,
+  const options = $derived([
+    { value: null, label: m.settings_project_no_parent(), project: undefined },
+    ...parentOptions.map((project) => ({
+      value: project.id,
+      label: `${project.ticketKey} ${project.name}`,
+      project,
     })),
   ]);
-  const selected = $derived(parentOptions.find((option) => option.id === value));
 </script>
 
 <form onsubmit={form.onsubmit} class="flex flex-col gap-3" novalidate>
   <input type="hidden" name="projectId" value={projectId} />
-  <input type="hidden" name="parentId" value={value === NO_PARENT ? '' : value} />
+  <input type="hidden" name="parentId" value={value ?? ''} />
   <Field
     id="project-parent"
     label={m.settings_project_parent_label()}
     hint={m.settings_project_parent_hint()}
     error={form.state.errors?.parentId}
   >
-    <Select bind:value {items} {disabled}>
-      <SelectTrigger id="project-parent" class="w-full max-w-xs">
-        <SelectValue>
-          {#if selected}
-            <span class="font-mono text-xs text-muted-foreground">{selected.ticketKey}</span>
-            {selected.name}
-          {:else}
-            {m.settings_project_no_parent()}
-          {/if}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={NO_PARENT}>{m.settings_project_no_parent()}</SelectItem>
-        {#each parentOptions as option (option.id)}
-          <SelectItem value={option.id}>
-            <span class="font-mono text-xs text-muted-foreground">{option.ticketKey}</span>
-            {option.name}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+    <SelectMenu id="project-parent" class="w-full max-w-xs" {options} bind:value {disabled}>
+      {#snippet option({ label, project })}
+        {#if project}<span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>{/if}
+        {project?.name ?? label}
+      {/snippet}
+    </SelectMenu>
   </Field>
   {#if !disabled}
     <div>
-      {#if value === (parentId ?? NO_PARENT)}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
+      {#if value === (parentId ?? null)}<p class="mb-2 text-xs text-muted-foreground">{m.common_unsaved()}</p>{/if}
       {#if form.networkError || form.state.errors?.server}
         <p role="alert" class="mb-2 text-sm text-destructive">{form.networkError ?? form.state.errors?.server}</p>
       {/if}
@@ -75,7 +52,7 @@
         type="submit"
         variant="outline"
         pending={form.pending}
-        disabled={value === (parentId ?? NO_PARENT)}
+        disabled={value === (parentId ?? null)}
       >
         {m.settings_project_save_parent()}
       </Button>

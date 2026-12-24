@@ -19,16 +19,9 @@
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle';
   import XIcon from '@lucide/svelte/icons/x';
 
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectSeparator,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { Avatar } from '@/lib/components/ui-icons';
 
   let {
@@ -45,9 +38,6 @@
     exportHref: string;
   } = $props();
 
-  const ALL = 'all';
-  const systemLabel = $derived(m.settings_audit_system());
-
   // Navigations in flight: a superseded goto resolves early, so a single flag
   // would hide the spinner while the newer one still loads (the pending flag
   // stays set until every queued navigation finishes).
@@ -60,12 +50,14 @@
   const active = $derived(['actor', 'category', 'from', 'to', 'issue'].some((name) => value(name)));
 
   const actorItems = $derived([
-    { value: ALL, label: m.settings_audit_anyone() },
-    { value: systemActor, label: systemLabel },
-    ...actors.map((actor) => ({ value: actor.id, label: actor.name })),
+    { value: '', label: m.settings_audit_anyone(), actor: undefined },
+    { value: systemActor, label: m.settings_audit_system(), actor: undefined },
+    ...actors.map((actor, i) => ({ value: actor.id, label: actor.name, actor, separated: i === 0 })),
   ]);
-  const categoryItems = $derived([{ value: ALL, label: m.settings_audit_all_events() }, ...categories]);
-  const selectedActor = $derived(actors.find((actor) => actor.id === value('actor')));
+  const categoryItems = $derived([
+    { value: '', label: m.settings_audit_all_events() },
+    ...categories.map((category, i) => ({ ...category, separated: i === 0 })),
+  ]);
 
   async function update(changes: Record<string, string | null>) {
     const next = new URLSearchParams(page.url.searchParams.toString());
@@ -98,50 +90,28 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
-  <Select
-    items={actorItems}
-    bind:value={() => value('actor') || ALL, (v) => update({ actor: v === ALL ? null : v })}
+  <SelectMenu
+    size="sm"
+    class="min-w-36"
+    options={actorItems}
+    value={value('actor')}
+    onChange={(actor) => update({ actor })}
+    aria-label={m.settings_audit_actor()}
   >
-    <SelectTrigger size="sm" class="min-w-36" aria-label={m.settings_audit_actor()}>
-      <SelectValue placeholder={m.settings_audit_anyone()}>
-        {#snippet children()}
-          {#if selectedActor}
-            <Avatar name={selectedActor.name} src={selectedActor.image} size={20} />
-            {selectedActor.name}
-          {:else}
-            {actorItems.find((item) => item.value === (value('actor') || ALL))?.label ?? ''}
-          {/if}
-        {/snippet}
-      </SelectValue>
-    </SelectTrigger>
-    <SelectContent>
-      <SelectItem value={ALL}>{m.settings_audit_anyone()}</SelectItem>
-      <SelectItem value={systemActor}>{systemLabel}</SelectItem>
-      {#if actors.length > 0}<SelectSeparator />{/if}
-      {#each actors as actor (actor.id)}
-        <SelectItem value={actor.id} label={actor.name}>
-          <Avatar name={actor.name} src={actor.image} size={20} />
-          {actor.name}
-        </SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+    {#snippet option({ label, actor })}
+      {#if actor}<Avatar name={actor.name} src={actor.image} size={20} />{/if}
+      {label}
+    {/snippet}
+  </SelectMenu>
 
-  <Select
-    items={categoryItems}
-    bind:value={() => value('category') || ALL, (v) => update({ category: v === ALL ? null : v })}
-  >
-    <SelectTrigger size="sm" class="min-w-36" aria-label={m.settings_audit_event_type()}>
-      <SelectValue placeholder={m.settings_audit_all_events()} />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectItem value={ALL}>{m.settings_audit_all_events()}</SelectItem>
-      <SelectSeparator />
-      {#each categories as category (category.value)}
-        <SelectItem value={category.value}>{category.label}</SelectItem>
-      {/each}
-    </SelectContent>
-  </Select>
+  <SelectMenu
+    size="sm"
+    class="min-w-36"
+    options={categoryItems}
+    value={value('category')}
+    onChange={(category) => update({ category })}
+    aria-label={m.settings_audit_event_type()}
+  />
 
   <div class="flex items-center gap-1">
     <Input

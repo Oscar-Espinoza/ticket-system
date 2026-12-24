@@ -11,7 +11,7 @@
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
   import { Textarea } from '@/lib/components/ui/textarea';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import SetupNotes from './setup-notes.svelte';
   import type { Protocol, SsoProviderView, SsoUrls } from './sso-types';
@@ -110,17 +110,15 @@
 <form onsubmit={submit} novalidate class="flex flex-col gap-6 rounded-lg border border-border px-4 py-4">
   <div class="flex items-center justify-between gap-4">
     <p class="text-sm font-medium">{provider ? m.settings_sec_sso_edit_idp() : m.settings_sec_sso_connect_idp()}</p>
-    <ToggleGroup
-      type="single"
-      size="sm"
-      spacing={0}
-      variant="outline"
-      bind:value={() => protocol, (next) => next && (protocol = next as Protocol)}
-      aria-label={m.settings_sec_protocol()}
-    >
-      <ToggleGroupItem value="saml" class="h-7 px-2.5 text-xs">SAML 2.0</ToggleGroupItem> <!-- i18n-ignore -->
-      <ToggleGroupItem value="oidc" class="h-7 px-2.5 text-xs">OpenID Connect</ToggleGroupItem> <!-- i18n-ignore -->
-    </ToggleGroup>
+    <ChoiceToggle
+      label={m.settings_sec_protocol()}
+      options={[
+        { value: 'saml', label: 'SAML 2.0' },
+        { value: 'oidc', label: 'OpenID Connect' },
+      ]}
+      value={protocol}
+      onChange={(next) => (protocol = next)}
+    />
   </div>
 
   <Field id="sso-domain" label={m.settings_sec_email_domain()} error={fieldError('domain')} hint={m.settings_sec_email_domain_hint()}>
@@ -169,16 +167,16 @@
     <fieldset class="flex flex-col gap-3">
       <legend class="mb-2 flex w-full items-center justify-between gap-4 text-sm font-medium">
         {m.settings_sec_from_idp()}
-        <ToggleGroup
-          type="single"
-          size="sm"
-          spacing={0}
-          bind:value={() => samlMode, (next) => next && (samlMode = next as 'metadata' | 'manual')}
-          aria-label={m.settings_sec_saml_config()}
-        >
-          <ToggleGroupItem value="metadata" class="h-6 px-2 text-xs">{m.settings_sec_metadata_xml()}</ToggleGroupItem>
-          <ToggleGroupItem value="manual" class="h-6 px-2 text-xs">{m.settings_sec_manual()}</ToggleGroupItem>
-        </ToggleGroup>
+        <ChoiceToggle
+          label={m.settings_sec_saml_config()}
+          options={[
+            { value: 'metadata', label: m.settings_sec_metadata_xml() },
+            { value: 'manual', label: m.settings_sec_manual() },
+          ]}
+          value={samlMode}
+          onChange={(next) => (samlMode = next)}
+          outline={false}
+        />
       </legend>
       {#if samlMode === 'metadata'}
         <Field

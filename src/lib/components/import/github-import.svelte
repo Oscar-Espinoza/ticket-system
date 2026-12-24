@@ -17,8 +17,7 @@
   import { Switch } from '@/lib/components/ui/switch';
   import { GITHUB_IMPORT_CAP, type ImportRecord } from '@/lib/import/records';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
-  import ImportProgress from './import-progress.svelte';
-  import ImportResult from './import-result.svelte';
+  import ImportRun from './import-run.svelte';
   import { useImportRunner } from './import-runner.svelte';
   import RecordPreview from './record-preview.svelte';
 
@@ -81,108 +80,99 @@
   }
 </script>
 
-{#if runner.progress}
-  <ImportProgress done={runner.progress.done} total={runner.progress.total} />
-{:else if runner.summary}
-  <ImportResult
-    {projectId}
-    summary={runner.summary}
-    onReset={() => {
-      runner.reset();
-      fetched = null;
-    }}
-  />
-{:else if repos.status === 'loading'}
-  <Skeleton class="h-24" variant="card" />
-{:else if repos.status === 'no-token'}
-  <EmptyState
-    title={m.auth_import_connect_title()}
-    description={m.auth_import_connect_description()}
-  >
-    {#snippet icon()}<GitBranchIcon />{/snippet}
-    {#snippet action()}
-      <Button size="sm" variant="outline" href={projectHref(projectId, 'settings/github#github-account')}>
-        {m.auth_import_open_github_settings()}
-      </Button>
-    {/snippet}
-  </EmptyState>
-{:else}
-  <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-end gap-4">
-      <div class="flex min-w-64 flex-1 flex-col gap-1.5">
-        <Label for={repoId}>{m.auth_import_repository()}</Label>
-        <Input
-          id={repoId}
-          list="{repoId}-list"
-          placeholder={m.auth_import_repo_placeholder()}
-          bind:value={repo}
-          autocomplete="off"
-          oninput={() => (fetched = null)}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' && repo.trim() && !fetching.pending) void fetchIssues();
-          }}
-        />
-        <datalist id="{repoId}-list">
-          {#each repos.repos as r (r)}
-            <option value={r}></option>
-          {/each}
-        </datalist>
-      </div>
-      <div class="flex h-8 items-center gap-2">
-        <Switch
-          id={closedId}
-          bind:checked={
-            () => includeClosed,
-            (checked) => {
-              includeClosed = checked;
-              fetched = null;
-            }
-          }
-        />
-        <Label for={closedId} class="font-normal">{m.auth_import_include_closed()}</Label>
-      </div>
-      <Button variant="outline" pending={fetching.pending} disabled={!repo.trim()} onclick={fetchIssues}>
-        {m.auth_import_fetch_issues()}
-      </Button>
-    </div>
-
-    {#if fetched}
-      {#if fetched.records.length === 0}
-        <EmptyState
-          title={m.auth_import_empty_issues_title()}
-          description={includeClosed
-            ? m.auth_import_empty_all_issues({ repo: fetched.repo })
-            : m.auth_import_empty_open_issues({ repo: fetched.repo })}
-        >
-          {#snippet action()}
-            {#if includeClosed}
-              <Button variant="outline" onclick={() => document.getElementById(repoId)?.focus()}>{m.common_edit_repository()}</Button>
-            {:else}
-              <Button variant="outline" disabled={fetching.pending} onclick={() => { includeClosed = true; void fetchIssues(); }}>{m.auth_import_include_closed()}</Button>
-            {/if}
-          {/snippet}
-        </EmptyState>
-      {:else}
-        <section class="flex flex-col gap-2">
-          <h3 class="text-sm font-medium">
-            {m.auth_import_preview()}{' '}
-            <span class="font-normal text-muted-foreground">
-              {[
-                m.auth_import_stat_open({ count: fetched.open }),
-                ...(includeClosed ? [m.auth_import_stat_closed({ count: fetched.closed })] : []),
-                ...(fetched.truncated ? [m.auth_import_stat_capped({ count: GITHUB_IMPORT_CAP })] : []),
-              ].join(' · ')}
-            </span>
-          </h3>
-          <RecordPreview records={fetched.records} />
-          <p class="text-xs text-muted-foreground">{m.auth_import_github_note()}</p>
-        </section>
-        <div>
-          <Button onclick={() => fetched && void runner.run(fetched.records)}>
-            {m.auth_import_button({ count: fetched.records.length })}
-          </Button>
+<ImportRun {projectId} {runner} onReset={() => (fetched = null)}>
+  {#if repos.status === 'loading'}
+    <Skeleton class="h-24" variant="card" />
+  {:else if repos.status === 'no-token'}
+    <EmptyState
+      title={m.auth_import_connect_title()}
+      description={m.auth_import_connect_description()}
+    >
+      {#snippet icon()}<GitBranchIcon />{/snippet}
+      {#snippet action()}
+        <Button size="sm" variant="outline" href={projectHref(projectId, 'settings/github#github-account')}>
+          {m.auth_import_open_github_settings()}
+        </Button>
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-wrap items-end gap-4">
+        <div class="flex min-w-64 flex-1 flex-col gap-1.5">
+          <Label for={repoId}>{m.auth_import_repository()}</Label>
+          <Input
+            id={repoId}
+            list="{repoId}-list"
+            placeholder={m.auth_import_repo_placeholder()}
+            bind:value={repo}
+            autocomplete="off"
+            oninput={() => (fetched = null)}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && repo.trim() && !fetching.pending) void fetchIssues();
+            }}
+          />
+          <datalist id="{repoId}-list">
+            {#each repos.repos as r (r)}
+              <option value={r}></option>
+            {/each}
+          </datalist>
         </div>
+        <div class="flex h-8 items-center gap-2">
+          <Switch
+            id={closedId}
+            bind:checked={
+              () => includeClosed,
+              (checked) => {
+                includeClosed = checked;
+                fetched = null;
+              }
+            }
+          />
+          <Label for={closedId} class="font-normal">{m.auth_import_include_closed()}</Label>
+        </div>
+        <Button variant="outline" pending={fetching.pending} disabled={!repo.trim()} onclick={fetchIssues}>
+          {m.auth_import_fetch_issues()}
+        </Button>
+      </div>
+
+      {#if fetched}
+        {#if fetched.records.length === 0}
+          <EmptyState
+            title={m.auth_import_empty_issues_title()}
+            description={includeClosed
+              ? m.auth_import_empty_all_issues({ repo: fetched.repo })
+              : m.auth_import_empty_open_issues({ repo: fetched.repo })}
+          >
+            {#snippet action()}
+              {#if includeClosed}
+                <Button variant="outline" onclick={() => document.getElementById(repoId)?.focus()}>{m.common_edit_repository()}</Button>
+              {:else}
+                <Button variant="outline" disabled={fetching.pending} onclick={() => { includeClosed = true; void fetchIssues(); }}>{m.auth_import_include_closed()}</Button>
+              {/if}
+            {/snippet}
+          </EmptyState>
+        {:else}
+          <section class="flex flex-col gap-2">
+            <h3 class="text-sm font-medium">
+              {m.auth_import_preview()}{' '}
+              <span class="font-normal text-muted-foreground">
+                {[
+                  m.auth_import_stat_open({ count: fetched.open }),
+                  ...(includeClosed ? [m.auth_import_stat_closed({ count: fetched.closed })] : []),
+                  ...(fetched.truncated ? [m.auth_import_stat_capped({ count: GITHUB_IMPORT_CAP })] : []),
+                ].join(' · ')}
+              </span>
+            </h3>
+            <RecordPreview records={fetched.records} />
+            <p class="text-xs text-muted-foreground">{m.auth_import_github_note()}</p>
+          </section>
+          <div>
+            <Button onclick={() => fetched && void runner.run(fetched.records)}>
+              {m.auth_import_button({ count: fetched.records.length })}
+            </Button>
+          </div>
+        {/if}
       {/if}
-    {/if}
-  </div>
-{/if}
+    </div>
+  {/if}
+</ImportRun>

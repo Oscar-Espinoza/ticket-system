@@ -23,6 +23,7 @@
   } from '@/lib/customer-model';
   import { m } from '@/lib/i18n';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { Button } from '@/lib/components/ui/button';
   import {
     DropdownMenu,
@@ -32,9 +33,8 @@
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
   import { Input } from '@/lib/components/ui/input';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import { EmptyState } from '@/lib/components/ui-icons';
-  import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
+  import { walkRowsHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { registerPaletteCommands } from '@/lib/svelte/palette-commands.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
   import { cn } from '@/lib/utils';
@@ -122,30 +122,18 @@
   });
 
   // j / k walk the rows; the focused row is a link, so Enter opens it natively.
-  $effect(() => {
-    const move = (delta: number) => {
-      const rows = [...document.querySelectorAll<HTMLElement>('[data-customer-row]')];
-      if (rows.length === 0) return;
-      const index = rows.findIndex((row) => row === document.activeElement);
-      const next = index === -1 ? (delta > 0 ? 0 : rows.length - 1) : index + delta;
-      rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
-    };
-    return registerHotkeys([
-      { key: 'j', description: m.auth_customers_hotkey_next(), scope: m.auth_customers_palette_section(), handler: () => move(1) },
-      { key: 'k', description: m.auth_customers_hotkey_prev(), scope: m.auth_customers_palette_section(), handler: () => move(-1) },
-    ]);
-  });
+  $effect(() =>
+    walkRowsHotkeys('[data-customer-row]', m.auth_customers_palette_section(), m.auth_customers_hotkey_next(), m.auth_customers_hotkey_prev()),
+  );
 
-  const counts = $derived.by(() => {
-    const byStatus: Record<CustomerStatus | 'all', number> = {
-      all: customers.length,
-      active: 0,
-      lead: 0,
-      churned: 0,
-    };
-    for (const c of customers) byStatus[c.status]++;
-    return byStatus;
-  });
+  const statusOptions = $derived([
+    { value: 'all' as const, label: m.auth_customers_all(), count: customers.length },
+    ...CUSTOMER_STATUSES.map((s) => ({
+      value: s,
+      label: CUSTOMER_STATUS_LABEL[s],
+      count: customers.filter((c) => c.status === s).length,
+    })),
+  ]);
 
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -175,8 +163,6 @@
     query = '';
     setSearchParams({ status: null, tier: null });
   }
-
-  const STATUS_OPTIONS = ['all', ...CUSTOMER_STATUSES] as const;
 </script>
 
 {#snippet header(key: SortKey, label: string, className?: string, alignEnd = false)}
@@ -219,23 +205,12 @@
         class="h-7 pl-7 text-sm"
       />
     </div>
-    <ToggleGroup
-      type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
-      bind:value={() => status, (value) => {
-        if (value) setSearchParams({ status: value === 'all' ? null : value });
-      }}
-      aria-label={m.auth_customers_filter_status()}
-    >
-      {#each STATUS_OPTIONS as s (s)}
-        <ToggleGroupItem value={s} class="gap-1.5 px-2.5 text-xs">
-          {s === 'all' ? m.auth_customers_all() : CUSTOMER_STATUS_LABEL[s]}
-          <span class="text-muted-foreground tabular-nums">{counts[s]}</span>
-        </ToggleGroupItem>
-      {/each}
-    </ToggleGroup>
+    <ChoiceToggle
+      label={m.auth_customers_filter_status()}
+      options={statusOptions}
+      value={status}
+      onChange={(next) => setSearchParams({ status: next === 'all' ? null : next })}
+    />
     {#if tiers.length > 0}
       <DropdownMenu>
         <DropdownMenuTrigger>

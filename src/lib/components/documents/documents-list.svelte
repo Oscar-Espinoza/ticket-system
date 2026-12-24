@@ -54,7 +54,7 @@
     DropdownMenuSeparator,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { Avatar, EmptyState } from '@/lib/components/ui-icons';
   import DeleteDocumentDialog from './delete-document-dialog.svelte';
   import DocumentIcon from './document-icon.svelte';
@@ -92,21 +92,15 @@
 
 <div class="flex min-h-0 flex-1 flex-col">
   <div class="mb-3 flex flex-wrap items-center gap-2">
-    <ToggleGroup
-      type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
-      bind:value={() => filter, (value: string) => value && (filter = value as Filter)}
-      aria-label={m.auth_docs_filter_label()}
-    >
-      <ToggleGroupItem value="active" class="gap-1.5 px-2.5 text-xs">
-        {m.auth_docs_active()} <span class="text-muted-foreground tabular-nums">{active.length}</span>
-      </ToggleGroupItem>
-      <ToggleGroupItem value="archived" class="gap-1.5 px-2.5 text-xs">
-        {m.auth_docs_archived()} <span class="text-muted-foreground tabular-nums">{archived.length}</span>
-      </ToggleGroupItem>
-    </ToggleGroup>
+    <ChoiceToggle
+      label={m.auth_docs_filter_label()}
+      options={[
+        { value: 'active', label: m.auth_docs_active(), count: active.length },
+        { value: 'archived', label: m.auth_docs_archived(), count: archived.length },
+      ]}
+      value={filter}
+      onChange={(next) => (filter = next)}
+    />
     <DocumentSearch bind:this={search} initial={query} />
     {#if canWrite.current}
       <NewDocumentMenu {projectId} class="ml-auto" />

@@ -22,6 +22,8 @@
   export interface PickerPopoverProps {
     /** The trigger element; spread the `props` it receives onto it. */
     children: PickerTrigger;
+    /** Shows the trigger alone, disabled: the reader may see the value but not change it. */
+    disabled?: boolean;
     /** Controlled open state (e.g. opened by a hotkey); uncontrolled when omitted. Bindable. */
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
@@ -38,6 +40,7 @@
 
   let {
     children,
+    disabled = false,
     open = $bindable(),
     onOpenChange,
     align = 'start',
@@ -84,7 +87,9 @@
   };
 </script>
 
-{#if active}
+{#if disabled}
+  {@render children({ props: { disabled } })}
+{:else if active}
   <Popover bind:open={() => isOpen, setOpen}>
     <PopoverTrigger>
       {#snippet child({ props })}

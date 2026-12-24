@@ -6,7 +6,6 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import PlusIcon from '@lucide/svelte/icons/plus';
-  import { toast } from 'svelte-sonner';
 
   import {
     createMilestone,
@@ -62,32 +61,22 @@
   let draft = $state('');
   let listEl = $state<HTMLDivElement | null>(null);
 
-  const run = (op: Op, action: () => Promise<{ ok: boolean; error?: string }>) =>
-    void optimistic.transition(async () => {
-      optimistic.apply(op);
-      const result = await action();
-      if (!result.ok) toast.error(result.error ?? m.projects_something_went_wrong());
-    });
-
   const add = () => {
     const name = draft.trim();
     if (!name) return;
     draft = '';
-    run(
-      {
-        type: 'add',
-        milestone: {
-          id: `temp-${crypto.randomUUID()}`,
-          epicId,
-          name,
-          description: null,
-          targetDate: null,
-          sortOrder: Number.MAX_SAFE_INTEGER,
-          progress: EMPTY_PROGRESS,
-        },
+    void optimistic.save(() => createMilestone({ projectId, epicId, name }), {
+      type: 'add',
+      milestone: {
+        id: `temp-${crypto.randomUUID()}`,
+        epicId,
+        name,
+        description: null,
+        targetDate: null,
+        sortOrder: Number.MAX_SAFE_INTEGER,
+        progress: EMPTY_PROGRESS,
       },
-      () => createMilestone({ projectId, epicId, name }),
-    );
+    });
   };
 
   const move = (id: string, delta: -1 | 1) => {
@@ -96,7 +85,7 @@
     const to = from + delta;
     if (from === -1 || to < 0 || to >= ids.length || ids.some((i) => i.startsWith('temp-'))) return;
     [ids[from], ids[to]] = [ids[to], ids[from]];
-    run({ type: 'order', ids }, () => reorderMilestones({ projectId, epicId, ids }));
+    void optimistic.save(() => reorderMilestones({ projectId, epicId, ids }), { type: 'order', ids });
     // Keep focus on the moved row after the re-render.
     requestAnimationFrame(() =>
       listEl?.querySelector<HTMLElement>(`[data-milestone-row="${id}"]`)?.focus(),
@@ -142,17 +131,17 @@
           isLast={index === list.length - 1}
           onMove={(delta) => move(milestone.id, delta)}
           onRename={(name) =>
-            run({ type: 'patch', id: milestone.id, patch: { name } }, () =>
-              updateMilestone({ projectId, id: milestone.id, name }),
-            )}
+            void optimistic.save(() => updateMilestone({ projectId, id: milestone.id, name }), {
+              type: 'patch', id: milestone.id, patch: { name },
+            })}
           onTargetDate={(targetDate) =>
-            run({ type: 'patch', id: milestone.id, patch: { targetDate } }, () =>
-              updateMilestone({ projectId, id: milestone.id, targetDate }),
-            )}
+            void optimistic.save(() => updateMilestone({ projectId, id: milestone.id, targetDate }), {
+              type: 'patch', id: milestone.id, patch: { targetDate },
+            })}
           onDelete={() =>
-            run({ type: 'remove', id: milestone.id }, () =>
-              deleteMilestone({ projectId, id: milestone.id }),
-            )}
+            void optimistic.save(() => deleteMilestone({ projectId, id: milestone.id }), {
+              type: 'remove', id: milestone.id,
+            })}
         />
       {/each}
     </div>

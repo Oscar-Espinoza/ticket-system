@@ -97,6 +97,25 @@ export function registerHotkeys(hotkeys: Hotkey[]): () => void {
   };
 }
 
+/**
+ * j / k walk the elements that match `rows` (Enter then follows the focused link).
+ * Returns the cleanup, like registerHotkeys.
+ */
+export function walkRowsHotkeys(rows: string, scope: string, next: string, previous: string): () => void {
+  const move = (step: 1 | -1) => {
+    const all = [...document.querySelectorAll<HTMLElement>(rows)];
+    const index = all.findIndex((row) => row === document.activeElement);
+    const target = index === -1 && step === -1 ? all.length - 1 : index + step;
+    const row = all[Math.max(0, Math.min(all.length - 1, target))];
+    row?.focus();
+    row?.scrollIntoView({ block: 'nearest' });
+  };
+  return registerHotkeys([
+    { key: 'j', description: next, scope, handler: () => move(1) },
+    { key: 'k', description: previous, scope, handler: () => move(-1) },
+  ]);
+}
+
 /** Display form: "⌘⇧K" on Mac, "Ctrl+Shift+K" elsewhere. */
 export function formatHotkey(hotkey: { mod?: boolean; shift?: boolean; key: string }): string {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);

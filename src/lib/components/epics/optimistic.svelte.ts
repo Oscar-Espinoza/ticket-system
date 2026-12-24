@@ -1,62 +1,45 @@
-// useOptimistic for the epics / roadmap / initiatives ports.
-//
-// React's useOptimistic shows `base` with every pending optimistic op applied
-// on top, and drops the ops only when *all* transitions that applied them have
-// finished (async transitions are entangled), by which time the action's
-// revalidation has delivered fresh props. Here:
-//
-//   const list = new Optimistic(() => props.milestones, reduce);
-//   list.current                       base + pending ops (reactive)
-//   void list.transition(async () => {  // startTransition(async () => …)
-//     list.apply(op);                   // the setOptimistic call
-//     const result = await someAction(…); // the generated wrapper awaits the refresh
-//     if (!result.ok) toast.error(result.error);
-//   });
-//
-// When the last running transition settles the ops are cleared, so the view
-// falls back to the (refreshed) server data — a rollback on failure, the
-// settled value on success.
+import { ActionRunner, type ActionFailure } from '@/lib/svelte/action-runner.svelte';
 
-export class Optimistic<T, Op> {
-  #base: () => T;
-  #reduce: (state: T, op: Op) => T;
-  #ops = $state.raw<Op[]>([]);
-  #running = 0;
-  #value = $derived.by(() => this.#ops.reduce(this.#reduce, this.#base()));
+/**
+ * Shows a change before the server has saved it:
+ *
+ *   const list = new Optimistic(() => milestones, (current, id: string) => current.filter((m) => m.id !== id));
+ *   list.current                                                  what to show
+ *   void list.save(() => deleteMilestone({ projectId, id }), id)   shows it without `id` right away
+ *
+ * The actions refresh the page data before they answer, so when the last running save
+ * ends the changes are dropped and the server's data shows: the saved value, or the old one
+ * when the action was refused (the reason goes to a toast).
+ */
+export class Optimistic<T, Change> {
+  #saved: () => T;
+  #apply: (state: T, change: Change) => T;
+  #changes = $state.raw<Change[]>([]);
+  #request = new ActionRunner();
+  #current = $derived.by(() => this.#changes.reduce(this.#apply, this.#saved()));
 
-  constructor(base: () => T, reduce: (state: T, op: Op) => T) {
-    this.#base = base;
-    this.#reduce = reduce;
+  constructor(saved: () => T, apply: (state: T, change: Change) => T) {
+    this.#saved = saved;
+    this.#apply = apply;
   }
 
   get current(): T {
-    return this.#value;
+    return this.#current;
   }
 
-  /** True while any transition is running (useTransition's isPending). */
-  pending = $state(false);
-
-  apply(op: Op) {
-    this.#ops = [...this.#ops, op];
+  /** True while any save is running. */
+  get pending(): boolean {
+    return this.#request.pending;
   }
 
-  async transition(fn: () => Promise<unknown>): Promise<void> {
-    this.#running += 1;
-    this.pending = true;
-    try {
-      await fn();
-    } finally {
-      this.#running -= 1;
-      if (this.#running === 0) {
-        this.#ops = [];
-        this.pending = false;
-      }
-    }
+  /** The action's answer when it worked, else undefined. */
+  async save<R extends { ok: true } | ActionFailure>(action: () => Promise<R>, change?: Change) {
+    if (change !== undefined) this.#changes = [...this.#changes, change];
+    const result = await this.#request.run(action);
+    if (!this.pending) this.#changes = [];
+    return result;
   }
 }
 
-/** useOptimistic(value, (current, patch) => ({ ...current, ...patch })). */
-export const mergePatch = <T extends object>(current: T, patch: Partial<T>): T => ({
-  ...current,
-  ...patch,
-});
+/** For a change that is a patch of the shown row. */
+export const mergePatch = <T extends object>(current: T, patch: Partial<T>): T => ({ ...current, ...patch });

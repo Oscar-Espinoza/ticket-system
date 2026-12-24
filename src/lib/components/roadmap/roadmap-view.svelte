@@ -10,7 +10,6 @@
   import CalendarRangeIcon from '@lucide/svelte/icons/calendar-range';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-  import { toast } from 'svelte-sonner';
 
   import { updateEpic } from '@/lib/actions/epics';
   import EpicIcon from '@/lib/components/epics/epic-icon.svelte';
@@ -18,7 +17,7 @@
   import { Optimistic } from '@/lib/components/epics/optimistic.svelte';
   import { useProjectData, useProjectPermission } from '@/lib/components/project/project-data.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
   import {
@@ -51,7 +50,7 @@
   const searchParams = useSearchParams();
   const zoom: Zoom = $derived.by(() => {
     const zoomParam = searchParams.get('zoom');
-    return ZOOMS.some((z) => z.id === zoomParam) ? (zoomParam as Zoom) : 'months';
+    return ZOOMS.find((z) => z.value === zoomParam)?.value ?? 'months';
   });
   const optimistic = new Optimistic(
     () => serverEpics,
@@ -60,17 +59,8 @@
   );
   const epics = $derived(optimistic.current);
 
-  const setZoom = (value: string) => {
-    if (!ZOOMS.some((z) => z.id === value)) return;
-    setSearchParams({ zoom: value === 'months' ? null : value });
-  };
-
   const onChangeDates = (id: string, dates: { startDate?: string; targetDate?: string }) =>
-    void optimistic.transition(async () => {
-      optimistic.apply({ id, ...dates });
-      const result = await updateEpic({ projectId: project.id, id, patch: dates });
-      if (!result.ok) toast.error(result.error);
-    });
+    void optimistic.save(() => updateEpic({ projectId: project.id, id, patch: dates }), { id, ...dates });
 
   const milestonesByEpic = $derived.by(() => {
     const map = new Map<string, MilestoneRow[]>();
@@ -137,18 +127,12 @@
 {:else}
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     <div class="flex flex-wrap items-center gap-2">
-      <ToggleGroup
-        type="single"
-        size="sm"
-        variant="outline"
-        spacing={0}
-        bind:value={() => zoom, (value: string) => setZoom(value)}
-        aria-label={m.projects_zoom()}
-      >
-        {#each ZOOMS as z (z.id)}
-          <ToggleGroupItem value={z.id} class="px-2.5 text-xs">{z.label}</ToggleGroupItem>
-        {/each}
-      </ToggleGroup>
+      <ChoiceToggle
+        label={m.projects_zoom()}
+        options={ZOOMS}
+        value={zoom}
+        onChange={(next) => setSearchParams({ zoom: next === 'months' ? null : next })}
+      />
       {#if canWrite}
         <span class="text-xs text-muted-foreground">
           {m.projects_roadmap_drag_hint()}

@@ -1,12 +1,6 @@
-<!--
-  The token step of the API importers (Asana, Shortcut). The token lives in
-  component state only — it's sent with each server call and never stored.
--->
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import type { Snippet } from 'svelte';
   import KeyRoundIcon from '@lucide/svelte/icons/key-round';
-  import Loader2Icon from '@lucide/svelte/icons/loader-circle';
 
   import { Button } from '@/lib/components/ui/button';
   import { Input } from '@/lib/components/ui/input';
@@ -15,11 +9,15 @@
   let {
     provider,
     help,
+    helpLink,
+    helpHref,
     pending,
     onSubmit,
   }: {
     provider: string;
-    help: Snippet;
+    help: string;
+    helpLink: string;
+    helpHref: string;
     pending: boolean;
     onSubmit: (token: string) => void;
   } = $props();
@@ -40,12 +38,14 @@
       <Label for={id}>{m.auth_import_token_label({ provider })}</Label>
       <Input {id} type="password" autocomplete="off" bind:value={token} disabled={pending} />
     </div>
-    <Button type="submit" variant="outline" disabled={pending || !token.trim()}>
-      {#if pending}<Loader2Icon class="animate-spin" />{:else}<KeyRoundIcon />{/if}
+    <Button type="submit" variant="outline" {pending} disabled={!token.trim()}>
+      {#if !pending}<KeyRoundIcon />{/if}
       {m.common_continue()}
     </Button>
   </div>
   <p class="text-xs text-muted-foreground">
-    {@render help()} {m.auth_import_token_note()}
+    {help}
+    <a href={helpHref} target="_blank" rel="noreferrer" class="underline underline-offset-2">{helpLink}</a>.
+    {m.auth_import_token_note()}
   </p>
 </form>

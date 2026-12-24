@@ -6,26 +6,17 @@
   import {
     createProjectTemplate,
     updateProjectTemplate,
-    type ProjectTemplateResult,
     type ProjectTemplateRow,
   } from '@/lib/actions/project-templates';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Button } from '@/lib/components/ui/button';
   import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/lib/components/ui/dialog';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ActionRunner } from '@/lib/svelte/action-runner.svelte';
   import type { TemplateSourceProject, TemplateWorkspaceOption } from './template-types';
   import { invalidateProjectTemplates } from './template-select-state.svelte.ts';
-
-  const PRIVATE = 'private';
 
   type Errors = Partial<
     Record<'name' | 'description' | 'workspaceId' | 'projectId' | 'server', string>
@@ -60,7 +51,7 @@
       workspaceId:
         initialWorkspace && workspaces.some((w) => w.id === initialWorkspace)
           ? initialWorkspace
-          : PRIVATE,
+          : null,
     };
   });
   const editing = initial.editing;
@@ -73,22 +64,23 @@
   // Svelte's autofocus only works when nothing has focus; focus on mount instead.
   const focusOnMount = (node: HTMLElement) => node.focus();
 
-  const projectItems = untrack(() => projects).map((p) => ({ value: p.id, label: `${p.ticketKey} ${p.name}` }));
+  const projectItems = untrack(() => projects).map((p) => ({
+    value: p.id,
+    label: `${p.ticketKey} ${p.name}`,
+    project: p,
+  }));
   const workspaceItems = [
-    { value: PRIVATE, label: m.projects_template_only_me() },
+    { value: null, label: m.projects_template_only_me() },
     ...untrack(() => workspaces).map((w) => ({ value: w.id, label: m.projects_template_everyone_in({ name: w.name }) })),
   ];
-  const selectedProject = $derived(projects.find((p) => p.id === projectId));
-  const selectedWorkspace = $derived(workspaces.find((w) => w.id === workspaceId));
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    const shared = workspaceId === PRIVATE ? null : workspaceId;
     const result = await request.run(
       () =>
         template
-          ? updateProjectTemplate({ id: template.id, name, description, workspaceId: shared })
-          : createProjectTemplate({ projectId, name, description, workspaceId: shared }),
+          ? updateProjectTemplate({ id: template.id, name, description, workspaceId })
+          : createProjectTemplate({ projectId, name, description, workspaceId }),
       (failure) => (errors = { [failure.field ?? 'server']: failure.error }),
       m.common_error_generic(),
     );
@@ -115,30 +107,18 @@
           {m.projects_template_need_admin()}
         </p>
       {:else}
-        <Select bind:value={projectId} items={projectItems}>
-          <SelectTrigger id="template-project" class="w-full">
-            <SelectValue placeholder={m.projects_choose_project()}>
-              {#if selectedProject}
-                <span class="font-mono text-xs text-muted-foreground">
-                  {selectedProject.ticketKey}
-                </span>
-                {selectedProject.name}
-              {:else}
-                <span class="text-muted-foreground">{m.projects_choose_project()}</span>
-              {/if}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {#each projects as project (project.id)}
-              <SelectItem value={project.id}>
-                <span class="font-mono text-xs text-muted-foreground">
-                  {project.ticketKey}
-                </span>
-                {project.name}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <SelectMenu
+          id="template-project"
+          class="w-full"
+          options={projectItems}
+          bind:value={projectId}
+          placeholder={m.projects_choose_project()}
+        >
+          {#snippet option({ project })}
+            <span class="font-mono text-xs text-muted-foreground">{project.ticketKey}</span>
+            {project.name}
+          {/snippet}
+        </SelectMenu>
       {/if}
       {#if errors.projectId}<p class="text-sm text-destructive">{errors.projectId}</p>{/if}
     </div>
@@ -171,25 +151,7 @@
 
   <div class="flex flex-col gap-1.5">
     <Label for="template-share">{m.projects_template_available_to()}</Label>
-    <Select bind:value={workspaceId} items={workspaceItems}>
-      <SelectTrigger id="template-share" class="w-full">
-        <SelectValue>
-          {#if selectedWorkspace}
-            {m.projects_template_everyone_in({ name: selectedWorkspace.name })}
-          {:else}
-            {m.projects_template_only_me()}
-          {/if}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={PRIVATE}>{m.projects_template_only_me()}</SelectItem>
-        {#each workspaces as workspace (workspace.id)}
-          <SelectItem value={workspace.id}>
-            {m.projects_template_everyone_in({ name: workspace.name })}
-          </SelectItem>
-        {/each}
-      </SelectContent>
-    </Select>
+    <SelectMenu id="template-share" class="w-full" options={workspaceItems} bind:value={workspaceId} />
     {#if errors.workspaceId}<p class="text-sm text-destructive">{errors.workspaceId}</p>{/if}
   </div>
 

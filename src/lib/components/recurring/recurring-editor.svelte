@@ -11,9 +11,9 @@
   import PropertyChips from '@/lib/components/productivity/property-chips.svelte';
   import { useProjectData } from '@/lib/components/project/project-data.svelte';
   import Field from '@/lib/components/settings/field.svelte';
+  import SelectMenu from '@/lib/components/select-menu.svelte';
   import { Input } from '@/lib/components/ui/input';
   import { Label } from '@/lib/components/ui/label';
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/lib/components/ui/select';
   import { Textarea } from '@/lib/components/ui/textarea';
   import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import type { IssuePatch } from '@/lib/issue-model';
@@ -52,7 +52,7 @@
     return (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, 2);
   };
   const frequencyItems = FREQUENCIES.map((f) => ({ value: f, label: FREQUENCY_LABEL[f] }));
-  const dayItems = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+  const dayItems = Array.from({ length: 31 }, (_, i) => ({ value: i + 1, label: String(i + 1) }));
 
   let {
     projectId,
@@ -167,23 +167,16 @@
   <fieldset class="flex flex-col gap-3">
     <legend class="mb-1.5 text-sm font-medium">{m.projects_recurring_repeat()}</legend>
     <div class="flex flex-wrap items-center gap-2 text-sm">
-      <Select
-        items={frequencyItems}
+      <SelectMenu
+        class="w-32"
+        options={frequencyItems}
         value={freq}
-        onValueChange={(v: string) => {
-          freq = v as Frequency;
-          every = String(Math.min(Number(every) || 1, INTERVAL_MAX[v as Frequency]));
+        onChange={(next) => {
+          freq = next;
+          every = String(Math.min(Number(every) || 1, INTERVAL_MAX[next]));
         }}
-      >
-        <SelectTrigger class="w-32" aria-label={m.projects_recurring_frequency()}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {#each frequencyItems as f (f.value)}
-            <SelectItem value={f.value}>{f.label}</SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
+        aria-label={m.projects_recurring_frequency()}
+      />
       <span class="text-muted-foreground">{m.projects_recurring_every()}</span>
       <!-- One-way value + oninput keeps the raw string (bind:value would coerce). -->
       <Input
@@ -217,20 +210,12 @@
     {#if freq === 'monthly'}
       <div class="flex items-center gap-2 text-sm">
         <span class="text-muted-foreground">{m.projects_recurring_on_day()}</span>
-        <Select
-          items={dayItems}
-          value={String(dayOfMonth)}
-          onValueChange={(v: string) => (dayOfMonth = Number(v))}
-        >
-          <SelectTrigger class="w-20" aria-label={m.projects_recurring_day_of_month()}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {#each dayItems as d (d.value)}
-              <SelectItem value={d.value}>{d.label}</SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <SelectMenu
+          class="w-20"
+          options={dayItems}
+          bind:value={dayOfMonth}
+          aria-label={m.projects_recurring_day_of_month()}
+        />
         {#if dayOfMonth > 28}
           <span class="text-xs text-muted-foreground">{m.projects_recurring_short_months()}</span>
         {/if}

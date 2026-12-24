@@ -5,12 +5,12 @@
   import TargetIcon from '@lucide/svelte/icons/target';
 
   import EpicProgress from '@/lib/components/epics/epic-progress.svelte';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { Button } from '@/lib/components/ui/button';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
   import { Avatar, EmptyState } from '@/lib/components/ui-icons';
   import { formatDueDate } from '@/lib/dates';
   import type { IssueUser } from '@/lib/issue-model';
-  import { registerHotkeys } from '@/lib/svelte/hotkeys.svelte';
+  import { walkRowsHotkeys } from '@/lib/svelte/hotkeys.svelte';
   import { registerPaletteCommands } from '@/lib/svelte/palette-commands.svelte';
   import { once } from '@/lib/svelte/once.svelte';
   import { setSearchParams, useSearchParams } from '@/lib/svelte/search-params.svelte';
@@ -47,10 +47,7 @@
   let creating = $state(false);
   const createOpened = once(() => creating);
 
-  const setFilter = (value: string) => {
-    if (!isFilter(value)) return;
-    setSearchParams({ status: value === 'all' ? null : value });
-  };
+  const setFilter = (value: FilterId) => setSearchParams({ status: value === 'all' ? null : value });
 
   $effect(() =>
     registerPaletteCommands([
@@ -64,22 +61,21 @@
     ]),
   );
 
-  $effect(() => {
-    const move = (delta: number) => {
-      const rows = [...document.querySelectorAll<HTMLElement>('[data-initiative-row]')];
-      if (rows.length === 0) return;
-      const index = rows.findIndex((row) => row === document.activeElement);
-      const next = index === -1 ? (delta > 0 ? 0 : rows.length - 1) : index + delta;
-      rows[Math.max(0, Math.min(rows.length - 1, next))]?.focus();
-    };
-    return registerHotkeys([
-      { key: 'j', description: m.projects_hotkey_next_initiative(), scope: m.projects_initiatives_section(), handler: () => move(1) },
-      { key: 'k', description: m.projects_hotkey_prev_initiative(), scope: m.projects_initiatives_section(), handler: () => move(-1) },
-    ]);
-  });
+  $effect(() =>
+    walkRowsHotkeys('[data-initiative-row]', m.projects_initiatives_section(), m.projects_hotkey_next_initiative(), m.projects_hotkey_prev_initiative()),
+  );
 
-  const shown = $derived(filter === 'all' ? initiatives : initiatives.filter((i) => i.status === filter));
+  const withStatus = (status: FilterId) =>
+    status === 'all' ? initiatives : initiatives.filter((i) => i.status === status);
+  const shown = $derived(withStatus(filter));
 </script>
+
+{#snippet newInitiative()}
+  <Button size="sm" onclick={() => (creating = true)}>
+    <PlusIcon />
+    {m.projects_initiative_new()}
+  </Button>
+{/snippet}
 
 <div class="flex min-h-full flex-col">
   <div class="mb-1 text-xs text-muted-foreground">
@@ -89,41 +85,26 @@
   </div>
   <h1 class="mb-4 text-xl font-medium">{m.projects_initiatives()}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
-    <ToggleGroup
-      type="single"
-      size="sm"
-      variant="outline"
-      spacing={0}
-      bind:value={() => filter, (value: string) => value && setFilter(value)}
-      aria-label={m.projects_initiatives_filter_by_status()}
-    >
-      {#each FILTERS as f (f)}
-        <ToggleGroupItem value={f} class="gap-1.5 px-2.5 text-xs">
-          {f === 'all' ? m.projects_filter_all() : INITIATIVE_STATUS_LABEL[f]}
-          <span class="text-muted-foreground tabular-nums">
-            {f === 'all' ? initiatives.length : initiatives.filter((i) => i.status === f).length}
-          </span>
-        </ToggleGroupItem>
-      {/each}
-    </ToggleGroup>
-    <Button size="sm" class="ml-auto" onclick={() => (creating = true)}>
-      <PlusIcon />
-      {m.projects_initiative_new()}
-    </Button>
+    <ChoiceToggle
+      label={m.projects_initiatives_filter_by_status()}
+      options={FILTERS.map((f) => ({
+        value: f,
+        label: f === 'all' ? m.projects_filter_all() : INITIATIVE_STATUS_LABEL[f],
+        count: withStatus(f).length,
+      }))}
+      value={filter}
+      onChange={setFilter}
+    />
+    <div class="ml-auto">{@render newInitiative()}</div>
   </div>
 
   {#if initiatives.length === 0}
     <EmptyState
       title={m.projects_initiatives_empty_title()}
       description={m.projects_initiatives_empty_desc()}
+      action={newInitiative}
     >
       {#snippet icon()}<TargetIcon />{/snippet}
-      {#snippet action()}
-        <Button size="sm" onclick={() => (creating = true)}>
-          <PlusIcon />
-          {m.projects_initiative_new()}
-        </Button>
-      {/snippet}
     </EmptyState>
   {:else if shown.length === 0}
     <EmptyState

@@ -31,7 +31,7 @@
 <script lang="ts">
   import { m } from '@/lib/i18n';
   import { cn } from '@/lib/utils';
-  import { CHART_MARGIN as M, niceScale, tickIndexes, useActiveIndex } from './chart-frame.svelte.ts';
+  import { ActiveIndex, CHART_MARGIN as M, niceScale, tickIndexes } from './chart-frame.svelte.ts';
   import ChartLegend from './chart-legend.svelte';
   import ChartTable from './chart-table.svelte';
   import ChartTooltip from './chart-tooltip.svelte';
@@ -60,9 +60,8 @@
   const plotH = $derived(height - M.top - M.bottom);
   const x = (i: number) => M.left + (count <= 1 ? plotW / 2 : (i / (count - 1)) * plotW);
   const y = (v: number) => M.top + plotH - (v / scale.max) * plotH;
-  const indexAt = (px: number) =>
-    count <= 1 ? 0 : Math.min(count - 1, Math.max(0, Math.round(((px - M.left) / plotW) * (count - 1))));
-  const hover = useActiveIndex(() => count, indexAt);
+  const indexAt = (px: number) => Math.round(((px - M.left) / plotW) * (count - 1));
+  const hover = new ActiveIndex(() => count, indexAt);
   const active = $derived(hover.active);
 
   const segments = (values: (number | null)[]) => {
@@ -107,8 +106,7 @@
     role="group"
     aria-label={m.shared_chart_aria({ title })}
     aria-describedby={tableId}
-    onkeydown={hover.onkeydown}
-    onblur={hover.onblur}
+    {...hover.handlers}
   >
     {#if width > 0}
       <svg {width} {height} aria-hidden="true" class="block overflow-visible">
@@ -163,17 +161,6 @@
             {/each}
           </g>
         {/if}
-        <!-- Hit area larger than the marks. -->
-        <rect
-          x={0}
-          y={0}
-          {width}
-          {height}
-          fill="transparent"
-          role="presentation"
-          onpointermove={hover.onpointermove}
-          onpointerleave={hover.onpointerleave}
-        />
       </svg>
     {/if}
     {#if active !== null && width > 0}

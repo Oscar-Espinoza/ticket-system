@@ -19,7 +19,7 @@
     DropdownMenuItem,
     DropdownMenuTrigger,
   } from '@/lib/components/ui/dropdown-menu';
-  import { ToggleGroup, ToggleGroupItem } from '@/lib/components/ui/toggle-group';
+  import ChoiceToggle from '@/lib/components/choice-toggle.svelte';
   import { EmptyState } from '@/lib/components/ui-icons';
   import { relativeTime } from '@/lib/relative-time';
   import {
@@ -290,19 +290,17 @@
   >
     <div class="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
 
-      <ToggleGroup
-        type="single"
-        size="sm"
-        spacing={0}
-        bind:value={() => filter, (value) => value && (filter = value as Filter)}
-        aria-label={m.editor_inbox_filter()}
+      <ChoiceToggle
+        label={m.editor_inbox_filter()}
+        options={[
+          { value: 'all', label: m.editor_inbox_all() },
+          { value: 'unread', label: m.editor_inbox_unread(), count: unreadCount || undefined },
+        ]}
+        value={filter}
+        onChange={(next) => (filter = next)}
+        outline={false}
         class="ml-2"
-      >
-        <ToggleGroupItem value="all" class="h-6 px-2 text-xs">{m.editor_inbox_all()}</ToggleGroupItem>
-        <ToggleGroupItem value="unread" class="h-6 px-2 text-xs">
-          {m.editor_inbox_unread()}{#if unreadCount > 0}<span class="tabular-nums text-muted-foreground">{unreadCount}</span>{/if}
-        </ToggleGroupItem>
-      </ToggleGroup>
+      />
       {#if groups.length}
         <DropdownMenu>
           <DropdownMenuTrigger>
