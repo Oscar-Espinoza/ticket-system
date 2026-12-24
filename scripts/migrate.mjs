@@ -73,11 +73,30 @@ async function connect() {
   return { pool, run: () => migrate(drizzle({ client: pool }), { migrationsFolder }) };
 }
 
+// Two releases can migrate at once: the second waits here for the first, then
+// finds nothing left to do. Same key as src/lib/selfhost/boot.ts. The lock lives
+// in an open transaction, because a pooled connection (PgBouncer) would keep a
+// session lock after we are gone and block every later release.
+const MIGRATE_LOCK = 7_204_101;
+async function oneAtATime(pool, run) {
+  const lock = await pool.connect();
+  lock.on('error', () => undefined); // a lost connection also fails the query below
+  try {
+    await lock.query('begin');
+    await lock.query("set local lock_timeout = '5min'");
+    await lock.query('select pg_advisory_xact_lock($1)', [MIGRATE_LOCK]);
+    await run();
+    await lock.query('commit');
+  } finally {
+    lock.release(true);
+  }
+}
+
 // The database (or its proxy) may still be starting.
 for (let attempt = 1; ; attempt++) {
   const { pool, run } = await connect();
   try {
-    await run();
+    await oneAtATime(pool, run);
     console.log(`Migrations applied (${driver}).`);
     break;
   } catch (err) {

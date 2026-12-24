@@ -19,17 +19,23 @@ for (const file of files.filter((f) => f.endsWith('.sql'))) {
   const number = Number(basename(file).slice(0, 4));
   if (!(number >= FIRST_CHECKED)) continue;
   const raw = readFileSync(file, 'utf8');
-  const sql = raw.replace(/--[^\n]*/g, '');
+  // Without comments and texts, so a default like 'a, b not null' reads as one word.
+  const sql = raw.replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''");
   const created = new Set([...sql.matchAll(/create table\s+(?:if not exists\s+)?(?:"?\w+"?\.)?"?(\w+)"?/gi)].map((m) => m[1]));
   for (const statement of sql.split(/;\s*/)) {
     const table = /alter table\s+(?:only\s+)?(?:"?\w+"?\.)?"?(\w+)"?/i.exec(statement)?.[1];
+    // What each ADD COLUMN says after the column's name.
+    const added = statement.split(/\badd column\s+(?:if not exists\s+)?(?:"[^"]+"|\w+)/i).slice(1);
     const breaks =
       /^\s*drop table/i.test(statement) ||
       (table && !created.has(table) &&
-        (/drop column|rename|set not null|set data type|alter column\s+\S+\s+type/i.test(statement) ||
-          (/add column[^,]*not null/i.test(statement) && !/default|generated/i.test(statement))));
+        (/drop (?:column|default)|rename|set not null|set data type|alter column\s+\S+\s+type/i.test(statement) ||
+          added.some((column) => /\bnot null\b/i.test(column) && !/\s(?:default|generated)\s/i.test(column))));
     if (breaks && !/^-- previous version ok: \S/m.test(raw)) {
       problems.push(`${basename(file)}: the live version may break on "${statement.trim().split('\n')[0].slice(0, 80)}"`);
+    }
+    if (table && !created.has(table) && added.some((column) => /\b(?:references|check)\b/i.test(column))) {
+      problems.push(`${basename(file)}: a column added to existing table ${table} carries its own REFERENCES or CHECK; add it as a NOT VALID constraint`);
     }
     const m = /alter table\s+(?:only\s+)?(?:"?\w+"?\.)?"?(\w+)"?\s+add constraint\s+"?(\w+)"?\s+(check|foreign key)/i.exec(statement);
     if (!m || created.has(m[1]) || /not valid/i.test(statement)) continue;

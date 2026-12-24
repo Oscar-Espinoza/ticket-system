@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { localDb } from './guard';
-import { dropWorlds, makeWorld, snapshot, type World } from './foreign-world';
+import { dropWorlds, hiddenIn, makeWorld, snapshot, type World } from './foreign-world';
 
 const caller = vi.hoisted(() => ({ id: '', apiKey: '' }));
 
@@ -33,6 +33,7 @@ const RUN = Math.random().toString(36).slice(2, 8);
 const VICTIM = `vic${RUN}`;
 const STRANGER = `str${RUN}`;
 const SECRET = `SECRET${RUN}`;
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 let victim: World;
 let stranger: World;
 
@@ -136,9 +137,9 @@ async function actAs(id: string) {
 }
 
 /** Call every action with every id of `w`, claiming to be in `home`, until it works once. Returns what each answered. */
-async function callEveryAction(home: World, w: World) {
+async function callEveryAction(home: World, w: World, except?: string) {
   const answers: { name: string; answer: string }[] = [];
-  await inParallel([...everyAction()], async ({ name, fn }) => {
+  await inParallel([...everyAction()].filter(({ name }) => name !== except), async ({ name, fn }) => {
     for (const id of entityIds(w)) {
       const r = await run(name, fn, inputFor(home, w, id, w.ticket), w);
       answers.push({ name, answer: text(r.value) });
@@ -146,6 +147,14 @@ async function callEveryAction(home: World, w: World) {
     }
   });
   return answers;
+}
+
+function fileForm(projectId: string, ticketId: string) {
+  const form = new FormData();
+  form.set('projectId', projectId);
+  form.set('ticketId', ticketId);
+  form.set('file', new File([PNG], 'typed.png', { type: 'image/png' }));
+  return form;
 }
 
 /** Page loads and API routes, with their [params] filled in: name → what came back. */
@@ -176,12 +185,16 @@ async function openEverything(home: World, w: World, methods = ['GET', 'POST', '
       const graphql = `{ project(id: "${w.project}") { name } issue(id: "${w.ticket}") { title } search(query: "${w.secret}") { title } }`;
       const stop = new AbortController();
       const init: RequestInit = { method, signal: stop.signal };
-      if (method !== 'GET') Object.assign(init, { body: JSON.stringify(file.includes('graphql') ? { query: graphql } : input), headers: { 'content-type': 'application/json' } });
-      const path = `${file.slice('/src/routes'.length, -'/+server.ts'.length)}?scope=project&id=${w.project}&projectId=${w.project}&format=json&query=${encodeURIComponent(graphql)}`;
+      if (method === 'POST' && /(attachments|uploads)\/\+server/.test(file)) init.body = fileForm(home.project, w.ticket);
+      else if (method !== 'GET') Object.assign(init, { body: JSON.stringify(file.includes('graphql') ? { query: graphql } : input), headers: { 'content-type': 'application/json' } });
+      const path = `${file.slice('/src/routes'.length, -'/+server.ts'.length)}?scope=project&id=${w.project}&projectId=${w.project}&format=json&q=${w.secret}&query=${encodeURIComponent(graphql)}`;
       const answer = await outcome(async () => {
         const response = await module[method](eventFor(paramsOf(file), init, path)) as Response;
         setTimeout(() => stop.abort(), 200); // the live stream never ends by itself
-        return `${response.status} ${file.includes('stream') && response.ok ? 'open' : await response.text()}`;
+        if (!response.headers.get('content-type')?.includes('event-stream')) return `${response.status} ${await response.text()}`;
+        const reader = response.body!.getReader();
+        const first = [await reader.read(), await reader.read()].map(({ value }) => new TextDecoder().decode(value)).join('');
+        return `${response.status} ${first}`;
       });
       got.set(`${method} ${file.replace('/src/routes', '')}`, String(answer.value ?? answer.error));
     }
@@ -189,7 +202,10 @@ async function openEverything(home: World, w: World, methods = ['GET', 'POST', '
   return got;
 }
 
-const leaking = (got: Map<string, string>) => [...got].filter(([, answer]) => answer.includes(SECRET)).map(([name]) => name).sort();
+const leaking = (got: Map<string, string>, what = SECRET) => [...got].filter(([, answer]) => answer.includes(what)).map(([name]) => name).sort();
+/** Routes that answered 2xx. The two open ones hold nothing of anyone. */
+const OPEN_TO_ALL = ['GET /api/health/+server.ts', 'POST /api/password-reset/preview/+server.ts'];
+const succeeding = (got: Map<string, string>) => [...got].filter(([, answer]) => /^2\d\d /.test(answer)).map(([name]) => name).sort();
 /** Tables where a row that was there before is changed or gone, and tables with new rows. */
 function difference(before: string[], after: string[]) {
   const [old, now] = [new Set(before), new Set(after)];
@@ -214,6 +230,7 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
     expect(seen).toEqual(expect.arrayContaining([
       'GET /api/attachments/[attachmentId]/+server.ts', 'GET /api/uploads/[uploadId]/+server.ts', 'GET /api/projects/[id]/export/+server.ts',
       'GET /api/audit/+server.ts', 'GET /api/collab/[key]/+server.ts', 'GET /api/graphql/+server.ts', 'GET /api/v1/issues/[key]/+server.ts',
+      '/dashboard/search/+page.server.ts',
     ]));
     expect(seen.length).toBeGreaterThan(50);
   });
@@ -229,7 +246,9 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
     }
     // The public request form answers success and stores nothing without a valid form stamp; the others read as empty.
     expect(allowed.sort()).toEqual(['editor.suggestIssues', 'favorites.isFavorited', 'intake.submitIntakeRequest', 'notifications.getUnreadNotificationCount']);
-    expect(leaking(await openEverything(victim, victim))).toEqual([]);
+    const opened = await openEverything(victim, victim);
+    expect(leaking(opened)).toEqual([]);
+    expect(succeeding(opened)).toEqual(OPEN_TO_ALL);
     expect(await snapshot(VICTIM)).toEqual(before);
   });
 
@@ -241,31 +260,45 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
     const before = await rows();
     const answers = await callEveryAction(home, victim);
     expect(answers.filter(({ answer }) => answer.includes(SECRET)).map(({ name }) => name)).toEqual([]);
-    expect(leaking(await openEverything(home, victim))).toEqual([]);
+    const opened = await openEverything(home, victim);
+    expect(leaking(opened)).toEqual([]);
+    // Beyond the open ones, only routes about the caller (their account, their projects) answer.
+    if (home === victim) expect(succeeding(opened)).toEqual([
+      ...OPEN_TO_ALL, 'DELETE /api/push/subscriptions/+server.ts', 'GET /api/graphql/+server.ts', 'GET /api/v1/me/+server.ts',
+      'GET /api/v1/projects/+server.ts', 'POST /api/graphql/+server.ts',
+    ].sort());
     expect(await rows()).toEqual(before);
   });
 
-  // What a role did to the project, leaving out the caller's own rows (their API key, leaving the project).
+  // What a role did to the project, and what it saw of the owner's keys and private things. Leaves out the caller's own
+  // rows (their API key), except their memberships: nobody gives themselves a higher role.
   async function actionsAs(id: string) {
     await actAs(id);
-    const others = async () => (await snapshot(VICTIM)).filter((row) => !row.includes(`"user_id": "${id}"`));
+    const others = async () => (await snapshot(VICTIM)).filter((row) => /^(project|workspace)_member /.test(row) || !row.includes(`"user_id": "${id}"`));
     const before = await others();
-    await callEveryAction(victim, victim);
-    await openEverything(victim, victim);
-    return difference(before, await others());
+    // Leaving would turn the rest into calls by a stranger; ownership.test.ts covers it.
+    const answers = await callEveryAction(victim, victim, 'workspaces.leaveWorkspace');
+    const opened = await openEverything(victim, victim);
+    const hidden = hiddenIn(SECRET);
+    return {
+      ...difference(before, await others()),
+      saw: [...new Set(answers.filter(({ answer }) => answer.includes(hidden)).map(({ name }) => name)), ...leaking(opened, hidden)],
+    };
   }
 
   it('lets a guest comment and touch nothing that was there', async () => {
-    expect(await actionsAs(victim.users.guest)).toEqual({ touched: [], added: ['activity', 'comment', 'dashboard', 'notification'] });
+    expect(await actionsAs(victim.users.guest)).toEqual({ touched: [], added: ['activity', 'comment', 'dashboard', 'notification', 'upload'], saw: [] });
   });
 
   it('keeps a member out of access, settings, secrets and other people’s things', async () => {
-    const { touched, added } = await actionsAs(victim.users.member);
+    const { touched, added, saw } = await actionsAs(victim.users.member);
+    expect(saw).toEqual([]);
     expect(touched).toContain('ticket');
+    expect(added).toEqual(expect.arrayContaining(['attachment', 'upload']));
     const guarded = [
       'user', 'session', 'api_key', 'workspace', 'workspace_member', 'workspace_invitation', 'project_member', 'invitation', 'workflow_state',
       'webhook', 'webhook_delivery', 'project_integration', 'slack_installation', 'project_template', 'issue_draft', 'notification', 'upload',
     ];
-    expect(guarded.filter((table) => touched.includes(table) || (table !== 'notification' && added.includes(table)))).toEqual([]);
+    expect(guarded.filter((table) => touched.includes(table) || (!['notification', 'upload'].includes(table) && added.includes(table)))).toEqual([]);
   });
 });

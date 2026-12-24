@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fast check on the files an agent touched (the Stop hook in ~/.config/claude-guardrails runs it with their
 # repo-relative paths; run it by hand the same way: .claude/fast-check src/lib/foo.ts). Errors only (the repo has
-# legacy lint warnings). Whole-project checks are `npm run check:all`, and CI runs them on every PR.
+# legacy lint warnings). Whole-project checks are `npm run check:all`.
 set -u
 cd "$(dirname "$0")/.."
 fail=0
@@ -21,9 +21,11 @@ for f in "$@"; do
 done
 [ -d node_modules ] || { echo "node_modules is missing: run npm ci" >&2; exit 0; }
 
+# Style and types do not depend on each other: run both at once.
 if [ ${#code[@]} -gt 0 ]; then
-  note "eslint (${#code[@]} files)"
-  npx eslint --quiet --no-warn-ignored --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache "${code[@]}" || fail=1
+  lint_out=$(mktemp)
+  npx eslint --quiet --no-warn-ignored --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache "${code[@]}" >"$lint_out" 2>&1 &
+  lint_pid=$!
 fi
 
 if [ "$types" = 1 ]; then
@@ -31,6 +33,12 @@ if [ "$types" = 1 ]; then
   [ -f .svelte-kit/tsconfig.json ] || npx svelte-kit sync >/dev/null 2>&1
   node scripts/i18n-compile.mjs >/dev/null 2>&1
   npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental --output machine 2>&1 | grep -E " (ERROR|FAILURE) " && fail=1
+fi
+
+if [ -n "${lint_pid:-}" ]; then
+  note "eslint (${#code[@]} files)"
+  wait "$lint_pid" || fail=1
+  cat "$lint_out"; rm -f "$lint_out"
 fi
 
 if [ "$db" = 1 ]; then
@@ -51,8 +59,8 @@ if [ ${#sql[@]} -gt 0 ]; then
 fi
 
 if [ ${#tests[@]} -gt 0 ]; then
-  note "vitest (touched test files; database suites skip without LOCAL_DB_TESTS=1)"
-  DATABASE_DRIVER=pg DATABASE_URL="${TEST_DATABASE_URL:-postgres://postgres:postgres@localhost:5433/main}" npx vitest run "${tests[@]}" || fail=1
+  note "tests (touched files, on a new local database)"
+  npm run -s test:db -- "${tests[@]}" || fail=1
 fi
 
 [ "$fail" = 0 ] && echo "fast-check: ok"

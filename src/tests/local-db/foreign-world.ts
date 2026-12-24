@@ -14,12 +14,16 @@ async function put(table: string, row: Record<string, unknown>) {
 
 export type World = Awaited<ReturnType<typeof makeWorld>>;
 
+/** What a key, a token or something private to the owner contains; it contains `secret` too. */
+export const hiddenIn = (secret: string) => `${secret}-hidden`;
+
 /** Ids start with `tag`; every text a person typed contains `secret`. */
 export async function makeWorld(tag: string, secret: string) {
   const at = new Date(Date.now() - 86_400_000).toISOString().slice(0, 23);
   const later = '2099-01-01T00:00:00';
   const id = (kind: string) => `${tag}-${kind}`;
   const text = (kind: string) => `${secret} ${kind}`;
+  const hidden = (kind: string) => `${hiddenIn(secret)}-${kind}`;
   const created = { created_at: at };
   const stamps = { created_at: at, updated_at: at };
 
@@ -29,7 +33,7 @@ export async function makeWorld(tag: string, secret: string) {
   for (const u of [user, guest, member]) {
     await put('user', { id: u, name: text(u), email: `${u}@test.local`, email_verified: true, ...stamps });
   }
-  await put('session', { id: id('session'), token: id('session-token'), user_id: user, expires_at: later, ...stamps });
+  await put('session', { id: id('session'), token: hidden('session'), user_id: user, expires_at: later, ...stamps });
   await put('api_key', { id: id('apikey'), user_id: user, name: text('key'), prefix: 'x', key_hash: id('hash'), ...created });
 
   const workspace = id('workspace');
@@ -37,7 +41,7 @@ export async function makeWorld(tag: string, secret: string) {
   await put('workspace_member', { id: id('wsowner'), workspace_id: workspace, user_id: user, role: 'owner', ...created });
   await put('workspace_member', { id: id('wsmember'), workspace_id: workspace, user_id: member, role: 'member', ...created });
   const workspaceInvitation = id('wsinvite');
-  await put('workspace_invitation', { id: workspaceInvitation, workspace_id: workspace, email: `w-${tag}@test.local`, role: 'member', token: `${secret}-wstoken`, expires_at: later, ...created });
+  await put('workspace_invitation', { id: workspaceInvitation, workspace_id: workspace, email: `w-${tag}@test.local`, role: 'member', token: hidden('wstoken'), expires_at: later, ...created });
   const initiative = id('initiative');
   await put('initiative', { id: initiative, workspace_id: workspace, owner_id: user, name: text('initiative'), ...stamps });
 
@@ -46,14 +50,14 @@ export async function makeWorld(tag: string, secret: string) {
   await put('project', {
     id: project, name: text('project'), ticket_key: ticketKey, ticket_counter: 9,
     owner_id: user, workspace_id: workspace, description: text('about'), intake_token: `${secret}-intake`,
-    slack_webhook_url: `https://hooks.slack.com/services/${secret}`, github_webhook_secret: `${secret}-hook`, ...stamps,
+    slack_webhook_url: `https://hooks.slack.com/services/${hidden('slack')}`, github_webhook_secret: hidden('hook'), ...stamps,
   });
   const members = { owner: id('pmowner'), guest: id('pmguest'), member: id('pmmember') };
   await put('project_member', { id: members.owner, project_id: project, user_id: user, role: 'owner', ...created });
   await put('project_member', { id: members.guest, project_id: project, user_id: guest, role: 'guest', ...created });
   await put('project_member', { id: members.member, project_id: project, user_id: member, role: 'member', ...created });
   const invitation = id('invite');
-  await put('invitation', { id: invitation, project_id: project, email: `p-${tag}@test.local`, role: 'member', token: `${secret}-token`, expires_at: later, ...created });
+  await put('invitation', { id: invitation, project_id: project, email: `p-${tag}@test.local`, role: 'member', token: hidden('token'), expires_at: later, ...created });
 
   const state = id('state');
   const states = [state, id('state-triage'), id('state-done'), id('state-canceled')];
@@ -108,9 +112,9 @@ export async function makeWorld(tag: string, secret: string) {
   const template = id('template');
   await put('issue_template', { id: template, project_id: project, name: text('template'), description: text('template'), ...stamps });
   const draft = id('draft');
-  await put('issue_draft', { id: draft, user_id: user, project_id: project, title: text('draft'), description: text('draft'), ...stamps });
+  await put('issue_draft', { id: draft, user_id: user, project_id: project, title: hidden('draft'), description: hidden('draft'), ...stamps });
   const notification = id('notification');
-  await put('notification', { id: notification, user_id: user, project_id: project, ticket_id: ticket, type: 'issue.assigned', data: { title: text('notification') }, ...created });
+  await put('notification', { id: notification, user_id: user, project_id: project, ticket_id: ticket, type: 'issue.assigned', data: { title: hidden('notification') }, ...created });
   const view = id('view');
   await put('saved_view', { id: view, owner_id: user, project_id: project, name: text('view'), shared: true, ...stamps });
   const dashboard = id('dashboard');
@@ -124,13 +128,13 @@ export async function makeWorld(tag: string, secret: string) {
   const recurring = id('recurring');
   await put('recurring_issue', { id: recurring, project_id: project, created_by_id: user, title: text('recurring'), schedule: { freq: 'daily', interval: 1, start: '2026-01-01' }, next_run_at: later, ...stamps });
   const webhook = id('webhook');
-  await put('webhook', { id: webhook, project_id: project, url: `https://example.com/${secret}`, secret: `${secret}-whsec`, enabled: false, ...created });
+  await put('webhook', { id: webhook, project_id: project, url: `https://example.com/${hidden('url')}`, secret: hidden('whsec'), enabled: false, ...created });
   const delivery = id('delivery');
-  await put('webhook_delivery', { id: delivery, webhook_id: webhook, event_type: 'issue.created', payload: { title: text('delivery') }, ...created });
+  await put('webhook_delivery', { id: delivery, webhook_id: webhook, event_type: 'issue.created', payload: { title: hidden('delivery') }, ...created });
   const integration = id('integration');
-  await put('project_integration', { id: integration, project_id: project, provider: 'gitlab', token: `${secret}-token`, secret: `${secret}-secret`, config: { repo: 'g/r' }, ...stamps });
+  await put('project_integration', { id: integration, project_id: project, provider: 'gitlab', token: hidden('gitlab'), secret: hidden('gitlab-secret'), config: { repo: 'g/r' }, ...stamps });
   const team = id('slackteam');
-  await put('slack_installation', { id: id('slack'), team_id: team, team_name: text('slack'), bot_token: `${secret}-bot`, installed_by_id: user, default_project_id: project, ...stamps });
+  await put('slack_installation', { id: id('slack'), team_id: team, team_name: text('slack'), bot_token: hidden('bot'), installed_by_id: user, default_project_id: project, ...stamps });
 
   return {
     tag, secret, users: { owner: user, guest, member }, workspace, slug: `${tag}-slug`, members, states,

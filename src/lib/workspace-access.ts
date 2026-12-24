@@ -152,8 +152,10 @@ export async function revokeWorkspaceMembership(
   const theirMemberships = and(eq(projectMembers.userId, userId), inArray(projectMembers.projectId, workspaceProjectIds));
 
   await db.batch([
-    // An ownership transfer locks the same rows first, so what follows sees it finished or makes it stop.
-    db.select({ id: projectMembers.id }).from(projectMembers).where(theirMemberships).orderBy(projectMembers.id).for('update'),
+    // Everyone locks in this order: workspace, project, members (see lockRoles). The first stops projects from joining,
+    // the second from leaving or changing hands, so every statement below sees the same projects and owners.
+    db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).for('update'),
+    db.select({ id: projects.id }).from(projects).where(inWorkspace).orderBy(projects.id).for('no key update'),
     db
       .delete(workspaceMembers)
       .where(
