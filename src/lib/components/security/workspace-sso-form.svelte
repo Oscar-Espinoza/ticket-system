@@ -72,6 +72,10 @@
     onSaved();
   }
 
+  /** After a switch: the reasons of fields that are no longer on screen go. */
+  const keepErrors = (...fields: string[]) =>
+    (form.errors = Object.fromEntries(fields.map((field) => [field, form.errors[field]])));
+
   const domainPreview = $derived(domain.trim().replace(/^@/, '') || suggestedDomain || 'acme.com');
   const keepingSamlMetadata = $derived(provider?.saml?.hasMetadata && samlMode === 'metadata');
 </script>
@@ -88,7 +92,7 @@
       value={protocol}
       onChange={(next) => {
         protocol = next;
-        form.clear();
+        keepErrors('domain');
       }}
     />
   </div>
@@ -143,7 +147,7 @@
           value={samlMode}
           onChange={(next) => {
             samlMode = next;
-            form.clear();
+            keepErrors('domain', 'samlIssuer');
           }}
           outline={false}
         />
