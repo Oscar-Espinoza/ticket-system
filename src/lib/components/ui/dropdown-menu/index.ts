@@ -1,37 +1,13 @@
 /**
- * DropdownMenu (Radix → bits-ui DropdownMenu).
- *
- * Caller translation:
- * - `<DropdownMenuTrigger asChild><Button …/></DropdownMenuTrigger>` →
- *   `<DropdownMenuTrigger>{#snippet child({ props })}<Button {...props} …/>{/snippet}</DropdownMenuTrigger>`.
- * - DropdownMenuTrigger defaults `type="button"` like Radix (also in the `child` snippet props).
- * - `<DropdownMenuItem asChild><Link href>…</Link></DropdownMenuItem>` →
- *   `<DropdownMenuItem>{#snippet child({ props })}<a {...props} href>…</a>{/snippet}</DropdownMenuItem>`.
- * - `open` / `onOpenChange` on DropdownMenu and DropdownMenuSub work (also
- *   `bind:open`, `defaultOpen`).
- * - `DropdownMenuItem onSelect={(e) => …}` unchanged: `e.preventDefault()` keeps the menu open.
- *   Props `variant` ("default" | "destructive"), `inset`, `disabled`, `textValue`.
- * - DropdownMenuCheckboxItem: `checked: boolean | "indeterminate"` + `onCheckedChange` (or
- *   `bind:checked`); closes on select like Radix (bits `closeOnSelect` default true kept).
- * - DropdownMenuRadioGroup: `value` + `onValueChange` (or `bind:value`); RadioItem `value`.
- * - DropdownMenuContent: Portal is built in. Defaults `align="start"`,
- *   `sideOffset={4}`, `loop={false}` (Radix default; bits defaults to true). `side`,
- *   `alignOffset`, `collisionPadding`, `avoidCollisions` pass through; `portalProps` → Portal.
- *   `onCloseAutoFocus` unchanged; `onEscapeKeyDown` → `onEscapeKeydown`;
- *   `onPointerDownOutside`/`onInteractOutside` → `onInteractOutside`.
- * - DropdownMenuSubContent renders in place (no portal; Radix needed an explicit Portal too).
- * - DropdownMenuLabel is a plain div (Radix Label was a div with no role).
- * - CSS vars: `--radix-dropdown-menu-*` → `--bits-dropdown-menu-*`
- *   (`trigger-width` → `anchor-width`).
+ * An item's `onSelect` can call `e.preventDefault()` to keep the menu open. DropdownMenuTrigger is
+ * `type="button"`, also through the `child` snippet's `props`. Arrow keys stop at the ends.
  */
 import DropdownMenu from "./dropdown-menu.svelte"
 import DropdownMenuPortal from "./dropdown-menu-portal.svelte"
 import DropdownMenuTrigger from "./dropdown-menu-trigger.svelte"
 import DropdownMenuContent from "./dropdown-menu-content.svelte"
-import DropdownMenuGroup from "./dropdown-menu-group.svelte"
 import DropdownMenuLabel from "./dropdown-menu-label.svelte"
 import DropdownMenuItem from "./dropdown-menu-item.svelte"
-import DropdownMenuCheckboxItem from "./dropdown-menu-checkbox-item.svelte"
 import DropdownMenuRadioGroup from "./dropdown-menu-radio-group.svelte"
 import DropdownMenuRadioItem from "./dropdown-menu-radio-item.svelte"
 import DropdownMenuSeparator from "./dropdown-menu-separator.svelte"
@@ -45,10 +21,8 @@ export {
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuItem,
-  DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,

@@ -354,14 +354,6 @@ export function issueMatcher(
   };
 }
 
-export function matchesFilters(
-  issue: IssueRow,
-  filters: IssueFilterInput,
-  context: FilterContext = {},
-): boolean {
-  return issueMatcher(filters, context)(issue);
-}
-
 export function filterIssues(
   issues: IssueRow[],
   filters: IssueFilterInput,

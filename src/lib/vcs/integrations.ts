@@ -35,8 +35,6 @@ export interface BitbucketConfig {
   username: string | null;
 }
 
-export type SentryConfig = Record<string, never>;
-
 export interface IntegrationRow<C = Record<string, unknown>> {
   id: string;
   projectId: string;

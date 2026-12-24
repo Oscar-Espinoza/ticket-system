@@ -25,7 +25,6 @@
   "issues_customer_remove_request": "Quitar solicitud",
   "issues_customer_remove_request_from": "Quitar solicitud de {name}",
   "issues_github_connect_repo": "Conectar un repositorio",
-  "issues_github_no_permission": "No tienes permiso para crear ramas",
   "issues_github_connect_account": "Conectar tu cuenta de GitHub",
   "issues_github_branch_copied": "Nombre de la rama copiado",
   "issues_github_copy_failed": "Selecciona el nombre de la rama y cópialo manualmente.",

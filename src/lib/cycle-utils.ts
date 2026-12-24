@@ -178,10 +178,6 @@ export function completedOf(t: CycleTotals, unit: ChartUnit): number {
   return unit === 'points' ? t.completedPoints : t.completed;
 }
 
-export function startedOf(t: CycleTotals, unit: ChartUnit): number {
-  return unit === 'points' ? t.startedPoints : t.started;
-}
-
 export function percent(part: number, whole: number): number {
   return whole > 0 ? Math.round((part / whole) * 100) : 0;
 }

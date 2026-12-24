@@ -7,7 +7,7 @@
 // restarts). Completed / canceled issues stop the clock.
 
 import { m } from '@/lib/i18n';
-import { PRIORITY_LABEL, type Priority, type StateType } from '@/lib/issue-model';
+import type { Priority, StateType } from '@/lib/issue-model';
 import { HOUR_MS } from '@/lib/time';
 import { isClosed } from '@/lib/workflow';
 
@@ -31,10 +31,6 @@ export function normalizeSlaPolicy(raw: unknown): SlaPolicy | null {
     policy[priority] = hours as number;
   }
   return policy;
-}
-
-export function slaPolicyLabel(priority: SlaPriority): string {
-  return PRIORITY_LABEL[priority];
 }
 
 // ---------------------------------------------------------------------------

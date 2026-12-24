@@ -1,7 +1,7 @@
 <!--
   Root layout. The <html>/<body> classes, PWA and
   theme-color metas, icons, manifest and the density boot script live in
-  src/app.html; Geist / Geist Mono come from src/app.css (@fontsource).
+  src/app.html; Geist Mono comes from src/app.css (@fontsource).
 -->
 <script lang="ts">
   import { m } from '@/lib/i18n';

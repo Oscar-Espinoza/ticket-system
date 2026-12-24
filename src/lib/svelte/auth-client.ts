@@ -17,7 +17,6 @@ import { isSafeUrlScheme } from '@better-auth/core/utils/url';
 import type { BetterFetchPlugin } from '@better-fetch/fetch';
 import { twoFactorClient } from 'better-auth/client/plugins';
 import { oauthProviderClient } from '@better-auth/oauth-provider/client';
-import { scimClient } from '@better-auth/scim/client';
 import { ssoClient } from '@better-auth/sso/client';
 
 /**
@@ -66,7 +65,7 @@ export const authClient = createAuthClient({
       },
     }),
     ssoClient(),
-    scimClient(),
+    // Never called by name: it adds the consent page's signed query to sign-in requests.
     oauthProviderClient(),
   ],
 });

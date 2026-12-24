@@ -118,14 +118,6 @@ export interface AuditFilters {
   issue: string | null;
 }
 
-export const EMPTY_AUDIT_FILTERS: AuditFilters = {
-  actor: null,
-  category: null,
-  from: null,
-  to: null,
-  issue: null,
-};
-
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ISSUE_KEY_RE = /^([A-Z][A-Z0-9]{0,9})-(\d{1,9})$/;
 

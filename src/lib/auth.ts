@@ -13,7 +13,7 @@
 //     session stays valid for that window; Better Auth falls back to the DB
 //     when the cache is stale, so a signed-in refresh never bounces to /login.
 //   - NO `runtime = 'edge'` anywhere in the auth path — Better Auth's password
-//     hashing relies on the Node runtime (bcryptjs is not Edge-safe).
+//     hashing relies on the Node runtime (scrypt from node:crypto).
 //
 // GitHub OAuth (socialProviders.github) signs in with MINIMAL scopes only
 // (read:user, user:email). The elevated scopes (`repo`,

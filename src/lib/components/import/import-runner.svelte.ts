@@ -78,5 +78,3 @@ export function useImportRunner(projectId: string | (() => string)) {
     },
   };
 }
-
-export type ImportRunner = ReturnType<typeof useImportRunner>;

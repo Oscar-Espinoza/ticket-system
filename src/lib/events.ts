@@ -71,12 +71,6 @@ export interface IssueChange {
   removed?: unknown[];
 }
 
-export interface IssueUpdatedData {
-  key: string;
-  title: string;
-  changes: IssueChange[];
-}
-
 type Dispatcher = (events: StoredIssueEvent[]) => Promise<void>;
 
 const DISPATCHERS: [string, Dispatcher][] = [

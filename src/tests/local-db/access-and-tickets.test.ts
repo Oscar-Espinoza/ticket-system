@@ -26,7 +26,7 @@ import { localDb } from './guard';
 import { db } from '@/lib/db';
 import { apiKeys, invitations, notifications, projectMembers, projects, tickets, users, workflowStates, workspaceMembers, workspaces } from '@/db/schema';
 import { generateApiKey } from '@/lib/api-auth';
-import { getMemberProject, ProjectAccessError, requireProjectMember, requireProjectOwner } from '@/lib/project-access';
+import { getMemberProject, ProjectAccessError, requireProjectMember } from '@/lib/project-access';
 import { getProjectsForUser } from '@/lib/components/project-list.server';
 import { createProject } from '@/lib/server/actions/projects';
 import { generateInviteLink } from '@/lib/server/actions/invite';
@@ -105,14 +105,10 @@ beforeEach(() => {
 });
 
 describe.skipIf(!localDb)('project & role access control', () => {
-  it('enforces requireProjectMember, requireProjectOwner, getMemberProject, and getProjectsForUser', async () => {
+  it('enforces requireProjectMember, getMemberProject, and getProjectsForUser', async () => {
     expect((await requireProjectMember(project.id, owner)).role).toBe('owner');
     expect((await requireProjectMember(project.id, member)).role).toBe('member');
     await expect(requireProjectMember(project.id, outsider)).rejects.toBeInstanceOf(ProjectAccessError);
-
-    expect((await requireProjectOwner(project.id, owner)).role).toBe('owner');
-    await expect(requireProjectOwner(project.id, member)).rejects.toBeInstanceOf(ProjectAccessError);
-    await expect(requireProjectOwner(project.id, outsider)).rejects.toBeInstanceOf(ProjectAccessError);
 
     expect(await getMemberProject(project.id, member)).toMatchObject({ id: project.id, role: 'member' });
     expect(await getMemberProject(project.id, outsider)).toBeNull();

@@ -28,8 +28,6 @@ export interface McpCredential {
   scopes: ReadonlySet<ApiScope>;
 }
 
-export type ViewName = 'issue-list' | 'issue-detail' | 'project-overview' | 'project-list' | 'project-metadata';
-
 export interface UserRef {
   id: string;
   name: string;

@@ -62,10 +62,3 @@ export const PROJECT_SETTINGS_NAV = [
   { segment: 'import-export', get label() { return m.editor_nav_import_export(); } },
   { segment: 'audit', get label() { return m.editor_nav_audit_log(); } },
 ] as const;
-
-export function labelFor(
-  list: readonly { segment: string; label: string }[],
-  segment: string | undefined,
-) {
-  return list.find((item) => item.segment === (segment ?? ''))?.label;
-}

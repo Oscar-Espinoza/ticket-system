@@ -2,7 +2,6 @@
   import { Popover as PopoverPrimitive, type WithoutChildrenOrChild } from 'bits-ui';
   import type { ComponentProps } from 'svelte';
   import { cn } from '@/lib/utils';
-  import { getPopoverAnchorContext } from './popover-context.svelte';
 
   type Props = PopoverPrimitive.ContentProps & {
     /** Props for the portal Radix rendered implicitly (e.g. `to`, `disabled`). */
@@ -16,14 +15,12 @@
     sideOffset = 4,
     // Radix's (non-modal) Popover does not trap focus; bits defaults to true.
     trapFocus = false,
-    customAnchor,
+    customAnchor = null,
     portalProps,
     onInteractOutside,
     onCloseAutoFocus,
     ...restProps
   }: Props = $props();
-
-  const anchor = getPopoverAnchorContext();
 
   // Radix's non-modal Popover returns focus to the trigger on close only when
   // the user did NOT click/focus outside — otherwise focus stays where they
@@ -48,7 +45,7 @@
     {align}
     {sideOffset}
     {trapFocus}
-    customAnchor={customAnchor ?? anchor?.element ?? null}
+    {customAnchor}
     onInteractOutside={handleInteractOutside}
     onCloseAutoFocus={handleCloseAutoFocus}
     class={cn(

@@ -25,7 +25,6 @@
   "issues_customer_remove_request": "Remove request",
   "issues_customer_remove_request_from": "Remove request from {name}",
   "issues_github_connect_repo": "Connect a repository",
-  "issues_github_no_permission": "You don't have permission to create branches",
   "issues_github_connect_account": "Connect your GitHub account",
   "issues_github_branch_copied": "Copied git branch name",
   "issues_github_copy_failed": "Select the branch name and copy it manually.",

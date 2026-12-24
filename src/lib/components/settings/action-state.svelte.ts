@@ -51,8 +51,6 @@ export function createActionState<S>(action: (prev: S, data: FormData) => Promis
   };
 }
 
-export type ActionStateHandle<S> = ReturnType<typeof createActionState<S>>;
-
 /**
  * Toast once per successful action (server and field errors render
  * inline). Call during component init; `getState` is read reactively.

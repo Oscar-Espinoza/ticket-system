@@ -8,11 +8,6 @@
 <script module lang="ts">
   import type { MarkdownFormat } from '@/lib/components/editor/text-edits';
 
-  export interface RawEditorHandle {
-    focus: () => void;
-    format: (kind: MarkdownFormat) => void;
-  }
-
   const SHORTCUTS = new Map<string, MarkdownFormat>([
     ['b', 'bold'],
     ['i', 'italic'],

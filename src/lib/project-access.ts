@@ -84,22 +84,6 @@ export async function requireProjectMember(
 }
 
 /**
- * Like requireProjectMember, but only for the project's owner.
- *
- * @throws ProjectAccessError if userId is not a member, or is a member but not owner
- */
-export async function requireProjectOwner(
-  projectId: string,
-  userId: string,
-): Promise<ProjectMembership> {
-  const membership = await requireProjectMember(projectId, userId);
-  if (membership.role !== 'owner') {
-    throw new ProjectAccessError('Not the project owner');
-  }
-  return membership;
-}
-
-/**
  * The project as seen by one member, or null when `userId` is not a member.
  *
  * The inner join on project_member is the authorization filter (same pattern

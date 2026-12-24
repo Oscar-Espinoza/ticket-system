@@ -83,13 +83,6 @@ export interface TriageNeighbor {
   score: number;
 }
 
-export const EMPTY_SUGGESTIONS: TriageSuggestions = {
-  labels: [],
-  assignee: null,
-  priority: null,
-  duplicate: null,
-};
-
 /** Minimum weighted share for a property suggestion. */
 const MIN_CONFIDENCE = 0.4;
 /** A single neighbour only counts on its own when it is this similar. */
