@@ -1,7 +1,7 @@
 // Who is calling a workspace action: session → workspace membership → minimum
 // role. Workspace counterpart of authorizeProjectAction (src/lib/action-auth.ts).
 
-import { FORBIDDEN, NOT_AUTHENTICATED, type AuthFail } from '@/lib/server/action-kit';
+import { FORBIDDEN, NOT_AUTHENTICATED, answer, type AuthFail } from '@/lib/server/action-kit';
 import { sessionUserId } from '@/lib/session';
 import { getWorkspaceMembership, type WorkspaceMembership } from '@/lib/workspace-access';
 import { workspaceRoleAllows, type WorkspaceRole } from '@/lib/workspace-types';
@@ -20,4 +20,16 @@ export async function authorizeWorkspaceAction(
   if (!membership || membership.workspaceId !== workspaceId) return FORBIDDEN;
   if (!workspaceRoleAllows(membership.role, min)) return FORBIDDEN;
   return { ok: true, userId, membership };
+}
+
+/** An action for members of `input.workspaceId` with at least the role `min`; see projectAction. */
+export function workspaceAction<I extends { workspaceId: string }, R>(
+  min: WorkspaceRole,
+  body: (input: I, caller: { userId: string; membership: WorkspaceMembership }) => Promise<R>,
+) {
+  return (input: I) =>
+    answer<R>(async () => {
+      const caller = await authorizeWorkspaceAction(input?.workspaceId, min);
+      return caller.ok ? body(input, caller) : caller;
+    });
 }

@@ -6,8 +6,8 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { favorites, savedViews } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
-import { fail, refreshesData, type ActionResult } from '@/lib/server/action-kit';
+import { authorizeProjectAction, userAction } from '@/lib/action-auth';
+import { fail, refreshesData, refuse, sentFields, type ActionResult } from '@/lib/server/action-kit';
 import { clippedText } from '@/lib/text';
 import { m } from '@/lib/i18n';
 
@@ -68,74 +68,54 @@ export async function createView(input: {
   return { ok: true, id, projectId: input.projectId };
 }
 
-/** Loads the view and checks the caller owns it and still belongs to its project. */
-async function authorizeOwner(viewId: unknown, level: 'read' | 'write' = 'read') {
-  if (typeof viewId !== 'string' || !viewId) return fail(m.issues_err_view_not_found());
+/** The view, when the caller owns it and still has `level` on its project. */
+async function ownView(id: unknown, level: 'read' | 'write') {
+  if (typeof id !== 'string' || !id) refuse(m.issues_err_view_not_found());
   const [view] = await db
     .select({ id: savedViews.id, ownerId: savedViews.ownerId, projectId: savedViews.projectId })
     .from(savedViews)
-    .where(eq(savedViews.id, viewId))
+    .where(eq(savedViews.id, id))
     .limit(1);
-  if (!view?.projectId) return fail(m.issues_err_view_not_found());
+  if (!view?.projectId) return refuse(m.issues_err_view_not_found());
   const authz = await authorizeProjectAction(view.projectId, level);
-  if (!authz.ok) {
-    // Don't reveal views of projects the caller can't see.
-    return fail(authz.error === 'Forbidden' ? m.issues_err_view_not_found() : authz.error);
-  }
-  if (view.ownerId !== authz.userId) {
-    return fail(m.issues_err_view_owner());
-  }
-  return { ok: true as const, view: { id: view.id, projectId: view.projectId }, userId: authz.userId };
+  // Don't reveal views of projects the caller can't see.
+  if (!authz.ok) return refuse(authz.error === 'Forbidden' ? m.issues_err_view_not_found() : authz.error);
+  return view.ownerId === authz.userId ? { ...view, projectId: view.projectId } : refuse(m.issues_err_view_owner());
 }
 
-export async function updateView(input: {
+export const updateView = userAction(async (input: {
   id: string;
   name?: string;
   description?: string | null;
   shared?: boolean;
   filters?: Json;
   display?: Json;
-}): Promise<ViewActionResult> {
-  const auth = await authorizeOwner(input?.id, input?.shared ? 'write' : 'read');
-  if (!auth.ok) return auth;
-
-  const set: Partial<typeof savedViews.$inferInsert> = { updatedAt: new Date() };
-  if (input.name !== undefined) {
-    const name = clippedText(input.name, MAX_NAME);
-    if (!name) return fail(m.issues_err_view_name());
-    set.name = name;
-  }
-  if (input.description !== undefined) set.description = clippedText(input.description, MAX_DESCRIPTION);
-  if (input.shared !== undefined) set.shared = input.shared === true;
-  if (input.filters !== undefined) {
-    if (!isPlainJson(input.filters)) return fail(m.issues_err_view_settings());
-    set.filters = input.filters;
-  }
-  if (input.display !== undefined) {
-    if (!isPlainJson(input.display)) return fail(m.issues_err_view_settings());
-    set.display = input.display;
-  }
+}): Promise<ViewActionResult> => {
+  const { id, ownerId, projectId } = await ownView(input?.id, input?.shared ? 'write' : 'read');
+  const plainJson = (value: unknown) => (isPlainJson(value) ? value : refuse(m.issues_err_view_settings()));
+  const changes = await sentFields(input, {
+    name: (value) => clippedText(value, MAX_NAME) ?? refuse(m.issues_err_view_name()),
+    description: (value) => clippedText(value, MAX_DESCRIPTION),
+    shared: (value) => value === true,
+    filters: plainJson,
+    display: plainJson,
+  });
 
   await db
     .update(savedViews)
-    .set(set)
-    .where(and(eq(savedViews.id, auth.view.id), eq(savedViews.ownerId, auth.userId)));
+    .set({ ...changes, updatedAt: new Date() })
+    .where(and(eq(savedViews.id, id), eq(savedViews.ownerId, ownerId)));
   refreshesData();
-  return { ok: true, id: auth.view.id, projectId: auth.view.projectId };
-}
+  return { ok: true, id, projectId };
+});
 
-export async function deleteView(input: { id: string }): Promise<ViewActionResult> {
-  const auth = await authorizeOwner(input?.id);
-  if (!auth.ok) return auth;
+export const deleteView = userAction(async (input: { id: string }): Promise<ViewActionResult> => {
+  const { id, ownerId, projectId } = await ownView(input?.id, 'read');
   await db.batch([
-    db
-      .delete(savedViews)
-      .where(and(eq(savedViews.id, auth.view.id), eq(savedViews.ownerId, auth.userId))),
+    db.delete(savedViews).where(and(eq(savedViews.id, id), eq(savedViews.ownerId, ownerId))),
     // Everyone's stars on it would otherwise linger (the sidebar skips them anyway).
-    db
-      .delete(favorites)
-      .where(and(eq(favorites.targetType, 'view'), eq(favorites.targetId, auth.view.id))),
+    db.delete(favorites).where(and(eq(favorites.targetType, 'view'), eq(favorites.targetId, id))),
   ]);
   refreshesData();
-  return { ok: true, id: auth.view.id, projectId: auth.view.projectId };
-}
+  return { ok: true, id, projectId };
+});

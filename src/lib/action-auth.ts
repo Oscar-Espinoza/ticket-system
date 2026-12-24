@@ -10,8 +10,8 @@
 
 import { ProjectAccessError, requireProjectMember } from '@/lib/project-access';
 import { roleAllows, type AccessLevel, type ProjectRole } from '@/lib/roles';
-import { FORBIDDEN, NOT_AUTHENTICATED, type AuthFail } from '@/lib/server/action-kit';
-import { getSession } from '@/lib/session';
+import { FORBIDDEN, NOT_AUTHENTICATED, answer, fail, type AuthFail } from '@/lib/server/action-kit';
+import { getSession, type SessionUser } from '@/lib/session';
 
 export type { AccessLevel, ProjectRole };
 export { roleAllows };
@@ -35,4 +35,33 @@ export async function authorizeProjectAction(
     if (err instanceof ProjectAccessError) return FORBIDDEN;
     throw err;
   }
+}
+
+/**
+ * An action for whoever has `level` on `input.projectId`. Nothing in `body`
+ * runs before that is checked. `forbidden` replaces the general message.
+ */
+export function projectAction<I extends { projectId: string }, R>(
+  gate: AccessLevel | { level: AccessLevel; forbidden: () => string },
+  body: (input: I, caller: { userId: string; role: ProjectRole }) => Promise<R>,
+) {
+  const { level, forbidden } = typeof gate === 'string' ? { level: gate, forbidden: null } : gate;
+  return (input: I) =>
+    answer<R>(async () => {
+      const caller = await authorizeProjectAction(input?.projectId, level);
+      if (caller.ok) return body(input, caller);
+      return forbidden && caller.error === 'Forbidden' ? fail(forbidden()) : caller;
+    });
+}
+
+/** An action for any signed-in user; the body itself must only touch what is theirs. */
+export function userAction<I, R>(
+  body: (input: I, caller: { userId: string; user: SessionUser; sessionId: string }) => Promise<R>,
+) {
+  return (input: I) =>
+    answer<R>(async () => {
+      const session = await getSession();
+      if (!session?.user) return NOT_AUTHENTICATED;
+      return body(input, { userId: session.user.id, user: session.user, sessionId: session.session.id });
+    });
 }

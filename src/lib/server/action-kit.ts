@@ -24,6 +24,32 @@ export function fail<Field extends string = never>(error: string, field?: Field)
 export const isFail = (value: unknown): value is Fail =>
   typeof value === 'object' && value !== null && (value as { ok?: unknown }).ok === false;
 
+/** What refuse() throws. */
+export class Refusal extends Error {
+  constructor(readonly answer: Fail) {
+    super(answer.error);
+  }
+}
+
+/**
+ * Stops the action from inside a check or a helper: the user gets this message.
+ * Works in actions built with userAction, projectAction or workspaceAction;
+ * the action's own body can also `return fail(…)`.
+ */
+export function refuse(error: string, field?: string): never {
+  throw new Refusal(field === undefined ? { ok: false, error } : { ok: false, error, field });
+}
+
+/** Runs an action's body and turns a refuse() inside it into the answer. */
+export async function answer<R>(body: () => Promise<R | Fail>): Promise<R> {
+  try {
+    return (await body()) as R;
+  } catch (err) {
+    if (err instanceof Refusal) return err.answer as R;
+    throw err;
+  }
+}
+
 const wrote = new WeakSet<Request>();
 
 /**
@@ -43,7 +69,7 @@ export function refreshesData(): void {
 export const didWrite = (request: Request) => wrote.has(request);
 
 // ---------------------------------------------------------------------------
-// Input checks. Each returns the cleaned value or a Fail naming the field.
+// Input checks. Each returns the cleaned value or refuses, naming the field.
 // ---------------------------------------------------------------------------
 
 /** The field's name as the user sees it, in the current language. */
@@ -65,17 +91,17 @@ export const formField = (formData: FormData, key: string) =>
   ((formData.get(key) as string | null) ?? '').trim();
 
 /** Trimmed, non-empty, at most `max` characters: "Name is required." / "Name must be 40 characters or fewer." */
-export function requiredText<F extends string>(value: unknown, field: F, max: number): string | Fail<F> {
+export function requiredText(value: unknown, field: string, max: number): string {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return fail(m.common_err_required({ field: labelOf(field) }), field);
-  if (text.length > max) return fail(m.common_err_too_long({ field: labelOf(field), max }), field);
+  if (!text) refuse(m.common_err_required({ field: labelOf(field) }), field);
+  if (text.length > max) refuse(m.common_err_too_long({ field: labelOf(field), max }), field);
   return text;
 }
 
 /** Trimmed, at most `max` characters, blank → null (anything but text counts as blank). */
-export function optionalText<F extends string>(value: unknown, field: F, max: number): string | null | Fail<F> {
+export function optionalText(value: unknown, field: string, max: number): string | null {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (text.length > max) return fail(m.common_err_too_long({ field: labelOf(field), max }), field);
+  if (text.length > max) refuse(m.common_err_too_long({ field: labelOf(field), max }), field);
   return text || null;
 }
 
@@ -83,18 +109,18 @@ export function optionalText<F extends string>(value: unknown, field: F, max: nu
  * Description that may be absent (null/undefined → null); unlike optionalText it
  * rejects non-text and measures the untrimmed length.
  */
-export function descriptionOrNull(value: unknown, max: number): string | null | Fail<'description'> {
+export function descriptionOrNull(value: unknown, max: number): string | null {
   if (value == null) return null;
   if (typeof value !== 'string' || value.length > max) {
-    return fail(m.common_err_too_long({ field: labelOf('description'), max }), 'description');
+    refuse(m.common_err_too_long({ field: labelOf('description'), max }), 'description');
   }
   return value.trim() || null;
 }
 
 /** `#rrggbb`, returned lower-cased. */
-export function hexColor(value: unknown): string | Fail<'color'> {
+export function hexColor(value: unknown): string {
   if (typeof value !== 'string' || !HEX_COLOR_RE.test(value)) {
-    return fail(m.common_err_hex_color(), 'color');
+    refuse(m.common_err_hex_color(), 'color');
   }
   return value.toLowerCase();
 }
@@ -102,8 +128,24 @@ export function hexColor(value: unknown): string | Fail<'color'> {
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Trimmed, lower-cased address of at most 254 characters. */
-export function emailAddress(value: unknown): string | Fail<'email'> {
+export function emailAddress(value: unknown): string {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (!EMAIL_RE.test(email) || email.length > 254) return fail(m.common_err_email(), 'email');
+  if (!EMAIL_RE.test(email) || email.length > 254) refuse(m.common_err_email(), 'email');
   return email;
+}
+
+/**
+ * The fields the caller sent, each through its check, in the order written;
+ * a field left out stays out, so it keeps its value.
+ */
+export async function sentFields<Checks extends Record<string, (value: unknown) => unknown>>(
+  input: object,
+  checks: Checks,
+): Promise<{ [K in keyof Checks]?: Awaited<ReturnType<Checks[K]>> }> {
+  const sent: Record<string, unknown> = {};
+  for (const [name, check] of Object.entries(checks)) {
+    const value = (input as Record<string, unknown>)[name];
+    if (value !== undefined) sent[name] = await check(value);
+  }
+  return sent as { [K in keyof Checks]?: Awaited<ReturnType<Checks[K]>> };
 }

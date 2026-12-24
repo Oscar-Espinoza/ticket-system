@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projects } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { ensureUpcomingCycles, getProjectCycles, rescheduleUpcomingCycles } from '@/lib/cycles';
 import {
   AUTOMATION_MONTHS,
@@ -36,11 +36,9 @@ export interface PlanningSettingsInput {
   triageEnabled: boolean;
 }
 
-export async function updatePlanningSettings(
+export const updatePlanningSettings = projectAction('admin', async (
   input: PlanningSettingsInput,
-): Promise<SettingsActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+): Promise<SettingsActionResult> => {
   const { projectId } = input;
 
   const duration = input.durationWeeks;
@@ -105,19 +103,17 @@ export async function updatePlanningSettings(
 
   refreshesData();
   return { ok: true };
-}
+});
 
 function validMonths(value: unknown): value is number | null {
   return value === null || (AUTOMATION_MONTHS as readonly unknown[]).includes(value);
 }
 
-export async function updateAutomationSettings(input: {
+export const updateAutomationSettings = projectAction('admin', async (input: {
   projectId: string;
   autoArchiveMonths: number | null;
   autoCloseMonths: number | null;
-}): Promise<SettingsActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}): Promise<SettingsActionResult> => {
   if (!validMonths(input.autoArchiveMonths) || !validMonths(input.autoCloseMonths)) {
     return fail(m.settings_err_period());
   }
@@ -131,4 +127,4 @@ export async function updateAutomationSettings(input: {
     .where(eq(projects.id, input.projectId));
   refreshesData();
   return { ok: true };
-}
+});

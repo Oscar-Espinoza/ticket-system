@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projectMembers, projects } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { moveIssue } from '@/lib/issue-service';
 import { rolesAllowing } from '@/lib/roles';
 import { fail, refreshesData, type ActionResult } from '@/lib/server/action-kit';
@@ -46,18 +46,16 @@ export async function listMoveTargets(projectId: string): Promise<MoveTargetsRes
   return { ok: true, projects: rows };
 }
 
-export async function moveIssueToProject(input: {
+export const moveIssueToProject = projectAction('write', async (input: {
   projectId: string;
   id: string;
   toProjectId: string;
-}): Promise<MoveIssueActionResult> {
-  const from = await authorizeProjectAction(input?.projectId, 'write');
-  if (!from.ok) return from;
+}, { userId }): Promise<MoveIssueActionResult> => {
   const to = await authorizeProjectAction(input.toProjectId, 'write');
   if (!to.ok) return fail(m.issues_err_move_forbidden());
   if (typeof input.id !== 'string' || !input.id) return fail(m.issues_err_issue_not_found());
 
-  const result = await moveIssue({ userId: from.userId }, input.projectId, input.id, input.toProjectId);
+  const result = await moveIssue({ userId }, input.projectId, input.id, input.toProjectId);
   if (!result.ok) return fail(result.error);
 
   refreshesData();
@@ -69,4 +67,4 @@ export async function moveIssueToProject(input: {
     moved: result.moved,
     droppedLabels: result.droppedLabels,
   };
-}
+});

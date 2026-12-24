@@ -8,17 +8,17 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { epics, initiatives, projects } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { isDateString } from '@/lib/dates';
 import {
   fail,
-  isFail,
   refreshesData,
+  refuse,
   requiredText,
+  sentFields,
   type ActionResult,
-  type Fail,
 } from '@/lib/server/action-kit';
-import { authorizeWorkspaceAction } from '@/lib/server/workspace-authz';
+import { workspaceAction } from '@/lib/server/workspace-authz';
 import { getWorkspaceMembership } from '@/lib/workspace-access';
 import { workspaceRoleAllows } from '@/lib/workspace-types';
 import {
@@ -44,62 +44,34 @@ export interface InitiativeInput {
   targetDate?: string | null;
 }
 
-type InitiativeChanges = Partial<{
-  name: string;
-  description: string | null;
-  status: InitiativeStatus;
-  ownerId: string | null;
-  targetDate: string | null;
-}>;
-
-async function validate(
-  workspaceId: string,
-  input: InitiativeInput,
-): Promise<InitiativeChanges | Fail> {
-  const changes: InitiativeChanges = {};
-  if (input.name !== undefined) {
-    const value = requiredText(input.name, 'name', INITIATIVE_NAME_MAX);
-    if (isFail(value)) return value;
-    changes.name = value;
-  }
-  if (input.description !== undefined) {
-    const value = input.description;
-    if (value !== null && (typeof value !== 'string' || value.length > INITIATIVE_DESCRIPTION_MAX)) {
-      return fail(m.projects_err_description_long(), 'description');
-    }
-    changes.description = value?.trim() ? value : null;
-  }
-  if (input.status !== undefined) {
-    if (!isInitiativeStatus(input.status)) return fail(m.projects_err_invalid_status(), 'status');
-    changes.status = input.status;
-  }
-  if (input.ownerId !== undefined) {
-    if (
-      input.ownerId !== null &&
-      (typeof input.ownerId !== 'string' || !(await isWorkspaceMember(workspaceId, input.ownerId)))
-    ) {
-      return fail(m.projects_err_owner_member(), 'ownerId');
-    }
-    changes.ownerId = input.ownerId;
-  }
-  if (input.targetDate !== undefined) {
-    if (input.targetDate !== null && !isDateString(input.targetDate)) {
-      return fail(m.projects_err_invalid_date(), 'targetDate');
-    }
-    changes.targetDate = input.targetDate;
-  }
-  return changes;
+function validate(workspaceId: string, input: InitiativeInput) {
+  return sentFields(input, {
+    name: (value) => requiredText(value, 'name', INITIATIVE_NAME_MAX),
+    description: (value) => {
+      if (value !== null && (typeof value !== 'string' || value.length > INITIATIVE_DESCRIPTION_MAX)) {
+        refuse(m.projects_err_description_long(), 'description');
+      }
+      return value?.trim() ? value : null;
+    },
+    status: (value) => (isInitiativeStatus(value) ? value : refuse(m.projects_err_invalid_status(), 'status')),
+    ownerId: async (value) => {
+      if (value !== null && (typeof value !== 'string' || !(await isWorkspaceMember(workspaceId, value)))) {
+        refuse(m.projects_err_owner_member(), 'ownerId');
+      }
+      return value;
+    },
+    targetDate: (value) =>
+      value === null || isDateString(value) ? value : refuse(m.projects_err_invalid_date(), 'targetDate'),
+  });
 }
 
-export async function createInitiative(
+export const createInitiative = workspaceAction('member', async (
   input: InitiativeInput & { workspaceId: string },
-): Promise<InitiativeActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-  const { workspaceId, userId } = authz.membership;
+  { membership },
+): Promise<InitiativeActionResult> => {
+  const { workspaceId, userId } = membership;
 
   const changes = await validate(workspaceId, { ...input, name: input.name ?? '' });
-  if (isFail(changes)) return changes;
   const now = new Date();
   const id = crypto.randomUUID();
   await db.insert(initiatives).values({
@@ -115,19 +87,16 @@ export async function createInitiative(
   });
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function updateInitiative(input: {
+export const updateInitiative = workspaceAction('member', async (input: {
   workspaceId: string;
   id: string;
   patch: InitiativeInput;
-}): Promise<InitiativeActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-  const { workspaceId } = authz.membership;
+}, { membership }): Promise<InitiativeActionResult> => {
+  const { workspaceId } = membership;
 
   const changes = await validate(workspaceId, input.patch ?? {});
-  if (isFail(changes)) return changes;
   if (Object.keys(changes).length === 0) return { ok: true, id: input.id };
   const updated = await db
     .update(initiatives)
@@ -137,16 +106,14 @@ export async function updateInitiative(input: {
   if (updated.length === 0) return fail(m.projects_err_initiative_not_found());
   refreshesData();
   return { ok: true, id: input.id };
-}
+});
 
 /** Workspace admins or the initiative's owner. Linked epics are unlinked (FK set null). */
-export async function deleteInitiative(input: {
+export const deleteInitiative = workspaceAction('member', async (input: {
   workspaceId: string;
   id: string;
-}): Promise<InitiativeActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-  const { workspaceId, userId, role } = authz.membership;
+}, { membership }): Promise<InitiativeActionResult> => {
+  const { workspaceId, userId, role } = membership;
 
   const [initiative] = await db
     .select({ id: initiatives.id, ownerId: initiatives.ownerId })
@@ -160,17 +127,14 @@ export async function deleteInitiative(input: {
   await db.delete(initiatives).where(eq(initiatives.id, initiative.id));
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Link (or with null, unlink) an epic to an initiative of its project's workspace. */
-export async function setEpicInitiative(input: {
+export const setEpicInitiative = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   initiativeId: string | null;
-}): Promise<InitiativeActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-
+}, { userId }): Promise<InitiativeActionResult> => {
   const [epic] = await db
     .select({
       id: epics.id,
@@ -193,7 +157,7 @@ export async function setEpicInitiative(input: {
         and(eq(initiatives.id, input.initiativeId), eq(initiatives.workspaceId, epic.workspaceId)),
       )
       .limit(1);
-    if (!initiative || !(await isWorkspaceMember(initiative.workspaceId, authz.userId))) {
+    if (!initiative || !(await isWorkspaceMember(initiative.workspaceId, userId))) {
       return fail(m.projects_err_initiative_not_found());
     }
   }
@@ -205,4 +169,4 @@ export async function setEpicInitiative(input: {
 
   refreshesData();
   return { ok: true };
-}
+});

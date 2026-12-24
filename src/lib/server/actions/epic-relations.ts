@@ -10,7 +10,7 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/lib/db';
 import { epicRelations, epics, projects } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { deleteWithEpicEvent } from '@/lib/epic-writes';
 import { insertEventIf, publishIssueEvents, toStored } from '@/lib/events';
 import { fail, refreshesData, type ActionResult } from '@/lib/server/action-kit';
@@ -20,14 +20,12 @@ export type EpicRelationActionResult = ActionResult<{ id?: string }>;
 
 const relatedEpics = alias(epics, 'related_epic');
 
-export async function addEpicRelation(input: {
+export const addEpicRelation = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   otherEpicId: string;
   kind: EpicRelationKind;
-}): Promise<EpicRelationActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicRelationActionResult> => {
   const { projectId, epicId, otherEpicId, kind } = input;
   if (!isEpicRelationKind(kind)) return fail(m.projects_err_invalid_relation());
   if (typeof epicId !== 'string' || typeof otherEpicId !== 'string' || !epicId || !otherEpicId) {
@@ -47,7 +45,7 @@ export async function addEpicRelation(input: {
   const [event] = toStored([{
     projectId,
     ticketId: null,
-    actorId: authz.userId,
+    actorId: userId,
     type: 'epic.relation_added',
     data: {
       summary:
@@ -86,7 +84,7 @@ export async function addEpicRelation(input: {
         epicId: sql<string>`${blocker.id}`.as('epicId'),
         relatedEpicId: sql<string>`${blocked.id}`.as('relatedEpicId'),
         type: sql<string>`${kind === 'related' ? 'related' : 'blocks'}`.as('type'),
-        createdById: sql<string>`${authz.userId}`.as('createdById'),
+        createdById: sql<string>`${userId}`.as('createdById'),
         createdAt: sql<Date>`${event.createdAt.toISOString()}::timestamp`.as('createdAt'),
       }).from(projects).where(and(
         eq(projects.id, projectId), notExists(linked), kind === 'related' ? undefined : noCycle,
@@ -101,14 +99,12 @@ export async function addEpicRelation(input: {
   publishIssueEvents([event]);
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function removeEpicRelation(input: {
+export const removeEpicRelation = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<EpicRelationActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicRelationActionResult> => {
   if (typeof input.id !== 'string' || !input.id) return fail(m.projects_err_dependency_not_found());
 
   // Both ends must be the project's epics.
@@ -137,7 +133,7 @@ export async function removeEpicRelation(input: {
   const deleted = await deleteWithEpicEvent(epicRelations, relation.id, {
     projectId: input.projectId,
     ticketId: null,
-    actorId: authz.userId,
+    actorId: userId,
     type: 'epic.relation_removed',
     data: {
       summary:
@@ -155,4 +151,4 @@ export async function removeEpicRelation(input: {
   if (!deleted) return fail(m.projects_err_dependency_not_found());
   refreshesData();
   return { ok: true };
-}
+});

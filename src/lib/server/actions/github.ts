@@ -12,7 +12,7 @@ import { db } from '@/lib/db';
 import { hasPgCode } from '@/lib/db-errors';
 import { MINUTE_MS } from '@/lib/time';
 import { projects, tickets, users, workflowStates } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { PR_EVENT } from '@/lib/event-names';
 import { commitWithEvents } from '@/lib/events';
 import { getTicketById, lockLiveIssue } from '@/lib/tickets';
@@ -72,13 +72,11 @@ export async function getGithubViewer(projectId: string): Promise<GithubViewer |
 }
 
 /** Remember the issue's branch name the first time it's copied (first writer wins). */
-export async function saveBranchName(input: {
+export const saveBranchName = projectAction('write', async (input: {
   projectId: string;
   ticketId: string;
   name: string;
-}): Promise<{ ok: true; branch: string } | Fail> {
-  const authz = await authorizeProjectAction(input.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<{ ok: true; branch: string } | Fail> => {
   if (!isValidBranchName(input.name)) return fail(m.settings_err_branch_name());
   if (typeof input.ticketId !== 'string' || !input.ticketId) return fail(m.settings_err_issue_not_found());
 
@@ -86,7 +84,7 @@ export async function saveBranchName(input: {
   if (!choice.ok) return choice;
   refreshesData();
   return { ok: true, branch: choice.branch };
-}
+});
 
 // Copy saves the name immediately. Creation holds an expiring lease, never a
 // database transaction across an HTTP call. A failed or abandoned request
@@ -113,17 +111,14 @@ export type CreateBranchResult =
   | { ok: true; branch: string; url: string; existed: boolean }
   | Fail;
 
-export async function createBranch(input: {
+export const createBranch = projectAction('write', async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<CreateBranchResult> {
-  const authz = await authorizeProjectAction(input.projectId, 'write');
-  if (!authz.ok) return authz;
-
+}, { userId }): Promise<CreateBranchResult> => {
   const [project, issue, octokit] = await Promise.all([
     loadProjectGithub(input.projectId),
     getTicketById(input.projectId, input.ticketId),
-    userOctokit(authz.userId),
+    userOctokit(userId),
   ]);
   if (!issue || issue.deletedAt) return fail(m.settings_err_issue_not_found());
   const target = project?.repo ? splitRepo(project.repo) : null;
@@ -138,7 +133,7 @@ export async function createBranch(input: {
     if (!branch) {
       const [{ data: me }, [viewer]] = await Promise.all([
         octokit.rest.users.getAuthenticated(),
-        db.select({ name: users.name }).from(users).where(eq(users.id, authz.userId)).limit(1),
+        db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1),
       ]);
       branch = branchNameFor(branchPrefix(me.login, viewer?.name), issue.key, issue.title);
     }
@@ -189,7 +184,7 @@ export async function createBranch(input: {
             {
               projectId: input.projectId,
               ticketId: issue.id,
-              actorId: authz.userId,
+              actorId: userId,
               type: PR_EVENT.branchCreated,
               data: {
                 key: issue.key,
@@ -222,7 +217,7 @@ export async function createBranch(input: {
         .catch((err) => console.error('[github] branch lease release failed', err));
     }
   }
-}
+});
 
 export interface GithubRepoOption {
   fullName: string;
@@ -308,19 +303,17 @@ async function registerFor(
   }
 }
 
-export async function connectRepository(input: {
+export const connectRepository = projectAction('admin', async (input: {
   projectId: string;
   repo: string;
-}): Promise<ConnectResult> {
-  const authz = await authorizeProjectAction(input.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<ConnectResult> => {
   const repoName = typeof input.repo === 'string' ? input.repo.trim() : '';
   const target = splitRepo(repoName);
   if (!target) return fail(m.settings_err_owner_name());
 
   const [project, octokit] = await Promise.all([
     loadProjectGithub(input.projectId),
-    userOctokit(authz.userId),
+    userOctokit(userId),
   ]);
   if (!project) return fail(m.settings_err_project_not_found());
   if (!octokit) return fail(m.settings_err_connect_github_first());
@@ -341,7 +334,7 @@ export async function connectRepository(input: {
     .update(projects)
     .set({
       githubRepo: fullName,
-      githubConnectedById: authz.userId,
+      githubConnectedById: userId,
       githubWebhookId: null,
       githubWebhookSecret: null,
       updatedAt: new Date(),
@@ -353,7 +346,7 @@ export async function connectRepository(input: {
   const webhook = await registerFor(input.projectId, fullName, sameRepoHook, octokit);
   refreshesData();
   return { ok: true, repo: fullName, ...webhook };
-}
+});
 
 export async function registerWebhook(projectId: string): Promise<ConnectResult> {
   const authz = await authorizeProjectAction(projectId, 'admin');
@@ -402,14 +395,11 @@ export async function disconnectRepository(
 }
 
 /** `null` = default state, AUTOMATION_OFF = no action, else a state id of this project. */
-export async function updateGithubAutomation(input: {
+export const updateGithubAutomation = projectAction('admin', async (input: {
   projectId: string;
   prOpenStateId: string | null;
   prMergeStateId: string | null;
-}): Promise<{ ok: true } | Fail> {
-  const authz = await authorizeProjectAction(input.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}): Promise<{ ok: true } | Fail> => {
   const settings = [input.prOpenStateId, input.prMergeStateId];
   if (!settings.every((value) => value === null || typeof value === 'string')) {
     return fail(m.settings_err_invalid_state());
@@ -434,5 +424,5 @@ export async function updateGithubAutomation(input: {
     .where(eq(projects.id, input.projectId));
   refreshesData();
   return { ok: true };
-}
+});
 

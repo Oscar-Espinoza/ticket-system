@@ -26,6 +26,9 @@ export async function deleteTicket(...args: Parameters<typeof impl.deleteTicket>
 export async function restoreIssue(...args: Parameters<typeof impl.restoreIssue>): Promise<Awaited<ReturnType<typeof impl.restoreIssue>>> {
   return settle(await untrack(() => remote.restoreIssue(args)), true);
 }
+export async function purgeIssue(...args: Parameters<typeof impl.purgeIssue>): Promise<Awaited<ReturnType<typeof impl.purgeIssue>>> {
+  return settle(await untrack(() => remote.purgeIssue(args)), true);
+}
 export async function archiveIssues(...args: Parameters<typeof impl.archiveIssues>): Promise<Awaited<ReturnType<typeof impl.archiveIssues>>> {
   return settle(await untrack(() => remote.archiveIssues(args)), true);
 }
@@ -37,9 +40,6 @@ export async function deleteTickets(...args: Parameters<typeof impl.deleteTicket
 }
 export async function restoreIssues(...args: Parameters<typeof impl.restoreIssues>): Promise<Awaited<ReturnType<typeof impl.restoreIssues>>> {
   return settle(await untrack(() => remote.restoreIssues(args)), true);
-}
-export async function purgeIssue(...args: Parameters<typeof impl.purgeIssue>): Promise<Awaited<ReturnType<typeof impl.purgeIssue>>> {
-  return settle(await untrack(() => remote.purgeIssue(args)), true);
 }
 export async function markDescriptionProjected(...args: Parameters<typeof impl.markDescriptionProjected>): Promise<Awaited<ReturnType<typeof impl.markDescriptionProjected>>> {
   return settle(await untrack(() => remote.markDescriptionProjected(args)), false);

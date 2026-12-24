@@ -5,13 +5,12 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { issueTemplates } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { DESCRIPTION_MAX, TITLE_MAX } from '@/lib/issue-service';
 import {
-  fail,
-  isFail,
   optionalText,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -30,14 +29,16 @@ export type TemplateResult = ActionResult<{ template: IssueTemplate }, 'name' | 
 
 const NAME_MAX = 60;
 
-function validate(input: { name?: unknown; title?: unknown; description?: unknown }) {
-  const name = requiredText(input.name, 'name', NAME_MAX);
-  if (isFail(name)) return name;
-  const title = optionalText(input.title, 'title', TITLE_MAX);
-  if (isFail(title)) return title;
-  const description = optionalText(input.description, 'description', DESCRIPTION_MAX);
-  if (isFail(description)) return description;
-  return { ok: true as const, name, title: title ?? '', description };
+const notFound = () => refuse(m.issues_err_template_not_found());
+
+/** What create and update both write. */
+async function readFields(input: { projectId: string; name: string; title?: string; description?: string; data?: unknown }) {
+  return {
+    name: requiredText(input.name, 'name', NAME_MAX),
+    title: optionalText(input.title, 'title', TITLE_MAX) ?? '',
+    description: optionalText(input.description, 'description', DESCRIPTION_MAX),
+    data: await sanitizeIssueDefaults(input.projectId, input.data, TEMPLATE_FIELDS),
+  };
 }
 
 export async function listTemplates(
@@ -48,79 +49,63 @@ export async function listTemplates(
   return { ok: true, templates: await readIssueTemplates(projectId) };
 }
 
-export async function createTemplate(input: {
+export const createTemplate = projectAction('write', async (input: {
   projectId: string;
   name: string;
   title?: string;
   description?: string;
   data?: unknown;
-}): Promise<TemplateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const fields = validate(input);
-  if (!fields.ok) return fields;
-  const data = await sanitizeIssueDefaults(input.projectId, input.data, TEMPLATE_FIELDS);
+}, { userId }): Promise<TemplateResult> => {
+  const fields = await readFields(input);
   const now = new Date();
   const [row] = await db
     .insert(issueTemplates)
     .values({
       id: crypto.randomUUID(),
       projectId: input.projectId,
-      name: fields.name,
-      title: fields.title,
-      description: fields.description,
-      data,
-      createdById: authz.userId,
+      ...fields,
+      createdById: userId,
       createdAt: now,
       updatedAt: now,
     })
     .returning(issueTemplateColumns);
   refreshesData();
   return { ok: true, template: toIssueTemplate(row) };
-}
+});
 
-export async function updateTemplate(input: {
+export const updateTemplate = projectAction('write', async (input: {
   projectId: string;
   id: string;
   name: string;
   title?: string;
   description?: string;
   data?: unknown;
-}): Promise<TemplateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  if (typeof input.id !== 'string') return fail(m.issues_err_template_not_found());
-  const fields = validate(input);
-  if (!fields.ok) return fields;
-  const data = await sanitizeIssueDefaults(input.projectId, input.data, TEMPLATE_FIELDS);
+}): Promise<TemplateResult> => {
+  if (typeof input.id !== 'string') return notFound();
+  const fields = await readFields(input);
   const [row] = await db
     .update(issueTemplates)
     .set({
-      name: fields.name,
-      title: fields.title,
-      description: fields.description,
-      data,
+      ...fields,
       updatedAt: new Date(),
     })
     .where(and(eq(issueTemplates.id, input.id), eq(issueTemplates.projectId, input.projectId)))
     .returning(issueTemplateColumns);
-  if (!row) return fail(m.issues_err_template_not_found());
+  if (!row) return notFound();
   refreshesData();
   return { ok: true, template: toIssueTemplate(row) };
-}
+});
 
-export async function deleteTemplate(input: {
+export const deleteTemplate = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<ActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  if (typeof input.id !== 'string') return fail(m.issues_err_template_not_found());
+}): Promise<ActionResult> => {
+  if (typeof input.id !== 'string') return notFound();
   const deleted = await db
     .delete(issueTemplates)
     .where(and(eq(issueTemplates.id, input.id), eq(issueTemplates.projectId, input.projectId)))
     .returning({ id: issueTemplates.id });
-  if (deleted.length === 0) return fail(m.issues_err_template_not_found());
+  if (deleted.length === 0) return notFound();
   refreshesData();
   return { ok: true };
-}
+});

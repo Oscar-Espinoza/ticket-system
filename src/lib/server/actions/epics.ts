@@ -8,7 +8,7 @@ import { and, desc, eq, exists, gte, isNull, lte, ne, or, sql } from 'drizzle-or
 
 import { db } from '@/lib/db';
 import { epicUpdates, epics, milestones } from '@/db/schema';
-import { authorizeProjectAction, roleAllows } from '@/lib/action-auth';
+import { projectAction, roleAllows } from '@/lib/action-auth';
 import { isHexColor } from '@/lib/colors';
 import { isDateString } from '@/lib/dates';
 import { getCrossProjectEpicOptions } from '@/lib/epics';
@@ -16,11 +16,11 @@ import { commitWithEvents } from '@/lib/events';
 import { getMemberProject } from '@/lib/project-access';
 import {
   fail,
-  isFail,
   refreshesData,
+  refuse,
   requiredText,
+  sentFields,
   type ActionResult,
-  type Fail,
 } from '@/lib/server/action-kit';
 import {
   DEFAULT_EPIC_COLOR,
@@ -40,20 +40,20 @@ export type EpicActionResult = ActionResult<{ id?: string }>;
 
 const MILESTONE_NAME_MAX = 80;
 
-function looseText(value: unknown, max: number, field: string): string | null | Fail {
+function looseText(value: unknown, max: number, field: string): string | null {
   if (value == null) return null;
-  if (typeof value !== 'string') return fail(m.projects_err_invalid_text(), field);
-  if (value.length > max) return fail(m.projects_err_max_chars({ max }), field);
+  if (typeof value !== 'string') refuse(m.projects_err_invalid_text(), field);
+  if (value.length > max) refuse(m.projects_err_max_chars({ max }), field);
   return value.trim() ? value : null;
 }
 
-function optionalDate(value: unknown, field: string): string | null | Fail {
+function optionalDate(value: unknown, field: string): string | null {
   if (value == null || value === '') return null;
-  return isDateString(value) ? value : fail(m.projects_err_invalid_date(), field);
+  return isDateString(value) ? value : refuse(m.projects_err_invalid_date(), field);
 }
 
 async function loadEpic(projectId: string, epicId: unknown) {
-  if (typeof epicId !== 'string' || !epicId) return null;
+  if (typeof epicId !== 'string' || !epicId) refuse(m.projects_err_epic_not_found());
   const [epic] = await db
     .select({
       id: epics.id,
@@ -64,19 +64,19 @@ async function loadEpic(projectId: string, epicId: unknown) {
     .from(epics)
     .where(and(eq(epics.id, epicId), eq(epics.projectId, projectId)))
     .limit(1);
-  return epic ?? null;
+  return epic ?? refuse(m.projects_err_epic_not_found());
 }
 
 /** The milestone, only when its epic belongs to the project. */
 async function loadMilestone(projectId: string, milestoneId: unknown) {
-  if (typeof milestoneId !== 'string' || !milestoneId) return null;
+  if (typeof milestoneId !== 'string' || !milestoneId) refuse(m.projects_err_milestone_not_found());
   const [milestone] = await db
     .select({ id: milestones.id, epicId: milestones.epicId })
     .from(milestones)
     .innerJoin(epics, eq(milestones.epicId, epics.id))
     .where(and(eq(milestones.id, milestoneId), eq(epics.projectId, projectId)))
     .limit(1);
-  return milestone ?? null;
+  return milestone ?? refuse(m.projects_err_milestone_not_found());
 }
 
 // ---------------------------------------------------------------------------
@@ -94,75 +94,39 @@ export interface EpicInput {
   color?: string | null;
 }
 
-type EpicChanges = Partial<{
-  name: string;
-  description: string | null;
-  status: EpicStatus;
-  health: Health | null;
-  leadId: string | null;
-  startDate: string | null;
-  targetDate: string | null;
-  color: string | null;
-}>;
-
 /** Validates the provided fields (absent = untouched). */
-async function validateEpicInput(
-  projectId: string,
-  input: EpicInput,
-): Promise<EpicChanges | Fail> {
-  const changes: EpicChanges = {};
-  if (input.name !== undefined) {
-    const value = requiredText(input.name, 'name', EPIC_NAME_MAX);
-    if (isFail(value)) return value;
-    changes.name = value;
-  }
-  if (input.description !== undefined) {
-    const value = looseText(input.description, EPIC_DESCRIPTION_MAX, 'description');
-    if (isFail(value)) return value;
-    changes.description = value;
-  }
-  if (input.status !== undefined) {
-    if (!isEpicStatus(input.status)) return fail(m.projects_err_invalid_status(), 'status');
-    changes.status = input.status;
-  }
-  if (input.health !== undefined) {
-    if (input.health !== null && !isHealth(input.health)) return fail(m.projects_err_invalid_health(), 'health');
-    changes.health = input.health;
-  }
-  if (input.leadId !== undefined) {
-    if (input.leadId !== null) {
-      if (typeof input.leadId !== 'string' || !(await getMemberProject(projectId, input.leadId))) {
-        return fail(m.projects_err_lead_member(), 'leadId');
+function validateEpicInput(projectId: string, input: EpicInput) {
+  return sentFields(input, {
+    name: (value) => requiredText(value, 'name', EPIC_NAME_MAX),
+    description: (value) => looseText(value, EPIC_DESCRIPTION_MAX, 'description'),
+    status: (value) => (isEpicStatus(value) ? value : refuse(m.projects_err_invalid_status(), 'status')),
+    health: (value) =>
+      value === null || isHealth(value) ? value : refuse(m.projects_err_invalid_health(), 'health'),
+    leadId: async (value) => {
+      if (value !== null && (typeof value !== 'string' || !(await getMemberProject(projectId, value)))) {
+        refuse(m.projects_err_lead_member(), 'leadId');
       }
-    }
-    changes.leadId = input.leadId;
-  }
-  for (const field of ['startDate', 'targetDate'] as const) {
-    if (input[field] === undefined) continue;
-    const value = optionalDate(input[field], field);
-    if (isFail(value)) return value;
-    changes[field] = value;
-  }
-  if (input.color !== undefined) {
-    if (input.color !== null && !isHexColor(input.color)) {
-      return fail(m.projects_err_invalid_color(), 'color');
-    }
-    changes.color = input.color?.toLowerCase() ?? null;
-  }
-  return changes;
+      return value;
+    },
+    startDate: (value) => optionalDate(value, 'startDate'),
+    targetDate: (value) => optionalDate(value, 'targetDate'),
+    color: (value) => {
+      if (value !== null && !isHexColor(value)) refuse(m.projects_err_invalid_color(), 'color');
+      return value?.toLowerCase() ?? null;
+    },
+  });
 }
 
 function datesInOrder(start: string | null | undefined, target: string | null | undefined) {
   return !start || !target || start <= target;
 }
 
-export async function createEpic(input: EpicInput & { projectId: string }): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+export const createEpic = projectAction('write', async (
+  input: EpicInput & { projectId: string },
+): Promise<EpicActionResult> => {
   const { projectId } = input;
 
   const changes = await validateEpicInput(projectId, { ...input, name: input.name ?? '' });
-  if (isFail(changes)) return changes;
   if (!datesInOrder(changes.startDate, changes.targetDate)) {
     return fail(m.projects_err_target_after_start(), 'targetDate');
   }
@@ -190,21 +154,17 @@ export async function createEpic(input: EpicInput & { projectId: string }): Prom
   });
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function updateEpic(input: {
+export const updateEpic = projectAction('write', async (input: {
   projectId: string;
   id: string;
   patch: EpicInput;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<EpicActionResult> => {
   const { projectId } = input;
 
   const epic = await loadEpic(projectId, input.id);
-  if (!epic) return fail(m.projects_err_epic_not_found());
   const changes = await validateEpicInput(projectId, input.patch ?? {});
-  if (isFail(changes)) return changes;
   if (Object.keys(changes).length === 0) return { ok: true, id: epic.id };
 
   const start = changes.startDate !== undefined ? changes.startDate : epic.startDate;
@@ -230,32 +190,23 @@ export async function updateEpic(input: {
   if (!updated) return fail(m.projects_err_target_after_start(), 'targetDate');
   refreshesData();
   return { ok: true, id: epic.id };
-}
+});
 
-async function setArchived(
-  input: { projectId: string; id: string },
-  archivedAt: Date | null,
-): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const updated = await db
-    .update(epics)
-    .set({ archivedAt, updatedAt: new Date() })
-    .where(and(eq(epics.id, input.id), eq(epics.projectId, input.projectId)))
-    .returning({ id: epics.id });
-  if (updated.length === 0) return fail(m.projects_err_epic_not_found());
-  refreshesData();
-  return { ok: true, id: input.id };
-}
+const setArchivedAction = (archivedAt: () => Date | null) =>
+  projectAction('write', async (input: { projectId: string; id: string }): Promise<EpicActionResult> => {
+    const updated = await db
+      .update(epics)
+      .set({ archivedAt: archivedAt(), updatedAt: new Date() })
+      .where(and(eq(epics.id, input.id), eq(epics.projectId, input.projectId)))
+      .returning({ id: epics.id });
+    if (updated.length === 0) return fail(m.projects_err_epic_not_found());
+    refreshesData();
+    return { ok: true, id: input.id };
+  });
 
 /** Hides the epic from pickers and the roadmap; its issues keep the link. */
-export async function archiveEpic(input: { projectId: string; id: string }) {
-  return setArchived(input, new Date());
-}
-
-export async function unarchiveEpic(input: { projectId: string; id: string }) {
-  return setArchived(input, null);
-}
+export const archiveEpic = setArchivedAction(() => new Date());
+export const unarchiveEpic = setArchivedAction(() => null);
 
 // ---------------------------------------------------------------------------
 // Cross-project epics
@@ -266,32 +217,25 @@ export async function unarchiveEpic(input: { projectId: string; id: string }) {
  * join (the issue pickers load them lazily). Read level: guests see the
  * current value's name too.
  */
-export async function listAvailableEpics(input: {
+export const listAvailableEpics = projectAction('read', async (input: {
   projectId: string;
-}): Promise<{ ok: true; epics: ForeignEpicOption[] } | { ok: false; error: string }> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
-  return { ok: true, epics: await getCrossProjectEpicOptions(input.projectId, authz.userId) };
-}
+}, { userId }): Promise<{ ok: true; epics: ForeignEpicOption[] } | { ok: false; error: string }> => {
+  return { ok: true, epics: await getCrossProjectEpicOptions(input.projectId, userId) };
+});
 
 // ---------------------------------------------------------------------------
 // Milestones
 // ---------------------------------------------------------------------------
 
-export async function createMilestone(input: {
+export const createMilestone = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   name: string;
   targetDate?: string | null;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<EpicActionResult> => {
   const epic = await loadEpic(input.projectId, input.epicId);
-  if (!epic) return fail(m.projects_err_epic_not_found());
   const milestoneName = requiredText(input.name, 'name', MILESTONE_NAME_MAX);
-  if (isFail(milestoneName)) return milestoneName;
   const targetDate = optionalDate(input.targetDate, 'targetDate');
-  if (isFail(targetDate)) return targetDate;
 
   const [{ max }] = await db
     .select({ max: sql<number | null>`max(${milestones.sortOrder})` })
@@ -308,69 +252,49 @@ export async function createMilestone(input: {
   });
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function updateMilestone(input: {
+export const updateMilestone = projectAction('write', async (input: {
   projectId: string;
   id: string;
   name?: string;
   description?: string | null;
   targetDate?: string | null;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<EpicActionResult> => {
   const milestone = await loadMilestone(input.projectId, input.id);
-  if (!milestone) return fail(m.projects_err_milestone_not_found());
 
-  const changes: { name?: string; description?: string | null; targetDate?: string | null } = {};
-  if (input.name !== undefined) {
-    const value = requiredText(input.name, 'name', MILESTONE_NAME_MAX);
-    if (isFail(value)) return value;
-    changes.name = value;
-  }
-  if (input.description !== undefined) {
-    const value = looseText(input.description, EPIC_DESCRIPTION_MAX, 'description');
-    if (isFail(value)) return value;
-    changes.description = value;
-  }
-  if (input.targetDate !== undefined) {
-    const value = optionalDate(input.targetDate, 'targetDate');
-    if (isFail(value)) return value;
-    changes.targetDate = value;
-  }
+  const changes = await sentFields(input, {
+    name: (value) => requiredText(value, 'name', MILESTONE_NAME_MAX),
+    description: (value) => looseText(value, EPIC_DESCRIPTION_MAX, 'description'),
+    targetDate: (value) => optionalDate(value, 'targetDate'),
+  });
   if (Object.keys(changes).length === 0) return { ok: true, id: milestone.id };
 
   await db.update(milestones).set(changes).where(eq(milestones.id, milestone.id));
   refreshesData();
   return { ok: true, id: milestone.id };
-}
+});
 
 /** Issues on the milestone keep their epic; milestone_id is set null by the FK. */
-export async function deleteMilestone(input: {
+export const deleteMilestone = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<EpicActionResult> => {
   const milestone = await loadMilestone(input.projectId, input.id);
-  if (!milestone) return fail(m.projects_err_milestone_not_found());
   const [deleted] = await db.delete(milestones).where(eq(milestones.id, milestone.id))
     .returning({ id: milestones.id });
   if (!deleted) return fail(m.projects_err_milestone_not_found());
   refreshesData();
   return { ok: true };
-}
+});
 
 /** `ids` must be exactly the epic's milestones, in their new order. */
-export async function reorderMilestones(input: {
+export const reorderMilestones = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   ids: string[];
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<EpicActionResult> => {
   const epic = await loadEpic(input.projectId, input.epicId);
-  if (!epic) return fail(m.projects_err_epic_not_found());
   if (!Array.isArray(input.ids) || input.ids.some((id) => typeof id !== 'string')) {
     return fail(m.projects_err_invalid_order());
   }
@@ -398,7 +322,7 @@ export async function reorderMilestones(input: {
   await db.batch([first, ...rest]);
   refreshesData();
   return { ok: true };
-}
+});
 
 // ---------------------------------------------------------------------------
 // Epic updates (health posts)
@@ -418,16 +342,13 @@ function latestHealth(epicId: string, excluding?: string) {
   return sql`coalesce((${latest}), ${epics.health})`;
 }
 
-export async function postEpicUpdate(input: {
+export const postEpicUpdate = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   health: Health;
   body: string;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicActionResult> => {
   const epic = await loadEpic(input.projectId, input.epicId);
-  if (!epic) return fail(m.projects_err_epic_not_found());
   if (!isHealth(input.health)) return fail(m.projects_err_pick_health(), 'health');
   const body = typeof input.body === 'string' ? input.body.trim() : '';
   if (!body) return fail(m.projects_err_write_update(), 'body');
@@ -445,7 +366,7 @@ export async function postEpicUpdate(input: {
       db.insert(epicUpdates).values({
         id,
         epicId: epic.id,
-        authorId: authz.userId,
+        authorId: userId,
         health: input.health,
         body,
         createdAt: now,
@@ -459,7 +380,7 @@ export async function postEpicUpdate(input: {
       {
         projectId: input.projectId,
         ticketId: null,
-        actorId: authz.userId,
+        actorId: userId,
         type: 'epic.update_posted',
         data: {
           summary: `posted an update on ${epic.name} (${HEALTH_LABEL[input.health]})`,
@@ -473,15 +394,13 @@ export async function postEpicUpdate(input: {
   );
   refreshesData();
   return { ok: true, id };
-}
+});
 
 /** Author or project admin. The epic's health falls back to the newest remaining update. */
-export async function deleteEpicUpdate(input: {
+export const deleteEpicUpdate = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<EpicActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { role, userId }): Promise<EpicActionResult> => {
   if (typeof input.id !== 'string' || !input.id) return fail(m.projects_err_update_not_found());
 
   const [update] = await db
@@ -491,7 +410,7 @@ export async function deleteEpicUpdate(input: {
     .where(and(eq(epicUpdates.id, input.id), eq(epics.projectId, input.projectId)))
     .limit(1);
   if (!update) return fail(m.projects_err_update_not_found());
-  if (!canDeleteUpdate(roleAllows(authz.role, 'admin'), update.authorId, authz.userId)) {
+  if (!canDeleteUpdate(roleAllows(role, 'admin'), update.authorId, userId)) {
     return fail(m.projects_err_update_delete_forbidden());
   }
 
@@ -512,4 +431,4 @@ export async function deleteEpicUpdate(input: {
   if (!deleted.length) return fail(m.projects_err_update_not_found());
   refreshesData();
   return { ok: true };
-}
+});

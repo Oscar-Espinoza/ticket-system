@@ -1,6 +1,7 @@
 // Delivery settings: email digest cadence, account-wide push switch and a
 // test push. Everything is pinned to the session user.
 
+import { userAction } from '@/lib/action-auth';
 import { m } from '@/lib/i18n';
 import { eq } from 'drizzle-orm';
 
@@ -11,12 +12,10 @@ import { fail, NOT_AUTHENTICATED, refreshesData, type ActionResult } from '@/lib
 import { isDigestFrequency, type DigestFrequency } from '@/lib/notifications/types';
 import { getSession } from '@/lib/session';
 
-export async function updateDeliverySettings(input: {
+export const updateDeliverySettings = userAction(async (input: {
   digest?: DigestFrequency;
   push?: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session?.user) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ActionResult> => {
   const { digest, push } = input ?? {};
   if (digest !== undefined && !isDigestFrequency(digest)) return fail(m.settings_err_invalid_request());
   if (push !== undefined && typeof push !== 'boolean') return fail(m.settings_err_invalid_request());
@@ -29,12 +28,12 @@ export async function updateDeliverySettings(input: {
   };
   await db
     .insert(userProfiles)
-    .values({ userId: session.user.id, ...set, createdAt: now, updatedAt: now })
+    .values({ userId, ...set, createdAt: now, updatedAt: now })
     .onConflictDoUpdate({ target: userProfiles.userId, set: { ...set, updatedAt: now } });
 
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Pushes to every device of the caller, ignoring the pause switch (it's a test). */
 export async function sendTestPush(): Promise<ActionResult<{ sent: number; devices: number }>> {

@@ -13,7 +13,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { projectMembers, projects, users } from '@/db/schema';
 import { hasPgCode } from '@/lib/db-errors';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { commitWithEvents, prepareIssueEvents, publishIssueEvents } from '@/lib/events';
 import {
   fail,
@@ -126,14 +126,11 @@ export async function removeMember(
   return { success: true };
 }
 
-export async function updateMemberRole(input: {
+export const updateMemberRole = projectAction('admin', async (input: {
   projectId: string;
   memberId: string;
   role: ProjectRole;
-}): Promise<MemberActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, authz): Promise<MemberActionResult> => {
   const target = await loadTarget(input.projectId, input.memberId);
   if (!target) return fail(m.projects_err_member_not_found());
   if (target.userId === authz.userId) {
@@ -172,15 +169,13 @@ export async function updateMemberRole(input: {
 
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Owner only. The new owner's row becomes owner, the old owner becomes admin. */
-export async function transferOwnership(input: {
+export const transferOwnership = projectAction('admin', async (input: {
   projectId: string;
   memberId: string;
-}): Promise<MemberActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, authz): Promise<MemberActionResult> => {
   if (authz.role !== 'owner') return fail(m.projects_err_only_owner_transfer());
 
   const target = await loadTarget(input.projectId, input.memberId);
@@ -230,4 +225,4 @@ export async function transferOwnership(input: {
 
   refreshesData();
   return { ok: true };
-}
+});

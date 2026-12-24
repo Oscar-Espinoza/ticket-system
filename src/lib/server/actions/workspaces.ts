@@ -23,19 +23,19 @@ import {
   workspaces,
 } from '@/db/schema';
 import { getSession } from '@/lib/session';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, userAction } from '@/lib/action-auth';
 import {
   emailAddress,
   fail,
   FORBIDDEN,
-  isFail,
   NOT_AUTHENTICATED,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
 import { createProjectRecord, firstProjectError } from '@/lib/server/project-create';
-import { authorizeWorkspaceAction } from '@/lib/server/workspace-authz';
+import { workspaceAction } from '@/lib/server/workspace-authz';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { getSharedProjects } from '@/lib/project-access';
 import {
@@ -75,15 +75,11 @@ const NAME_MAX = 60;
 // Workspace lifecycle
 // ---------------------------------------------------------------------------
 
-export async function createWorkspace(input: {
+export const createWorkspace = userAction(async (input: {
   name: string;
   slug?: string;
-}): Promise<WorkspaceActionResult> {
-  const session = await getSession();
-  if (!session?.user) return NOT_AUTHENTICATED;
-
+}, { userId }): Promise<WorkspaceActionResult> => {
   const name = requiredText(input?.name, 'name', NAME_MAX);
-  if (isFail(name)) return name;
   const slug = (typeof input.slug === 'string' && input.slug.trim()) || slugify(name);
   if (!isValidSlug(slug)) {
     return fail(m.auth_ws_slug_invalid(), 'slug');
@@ -97,14 +93,14 @@ export async function createWorkspace(input: {
         id,
         name,
         slug,
-        ownerId: session.user.id,
+        ownerId: userId,
         createdAt: now,
         updatedAt: now,
       }),
       db.insert(workspaceMembers).values({
         id: crypto.randomUUID(),
         workspaceId: id,
-        userId: session.user.id,
+        userId,
         role: 'owner',
         createdAt: now,
       }),
@@ -118,86 +114,78 @@ export async function createWorkspace(input: {
 
   refreshesData();
   return { ok: true, slug };
-}
+});
 
-export async function saveBranding(input: {
+export const saveBranding = workspaceAction('admin', async (input: {
   workspaceId: string;
   branding: Brand | null;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
+}, { membership, userId }): Promise<WorkspaceActionResult> => {
   const branding = parseBrand(input.branding);
   if (input.branding !== null && !branding) return fail(m.settings_brand_invalid());
 
-  const { workspaceId } = authz.membership;
+  const { workspaceId } = membership;
   const [updated] = await db.update(workspaces)
     .set({ branding, updatedAt: new Date() })
     .where(and(eq(workspaces.id, workspaceId), sql`exists (
       select 1 from ${workspaceMembers} where workspace_id = ${workspaceId}
-        and user_id = ${authz.userId} and role in ('admin', 'owner')
+        and user_id = ${userId} and role in ('admin', 'owner')
     )`))
     .returning({ id: workspaces.id });
   if (!updated) return FORBIDDEN;
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function renameWorkspace(input: {
+export const renameWorkspace = workspaceAction('admin', async (input: {
   workspaceId: string;
   name: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
+}, { membership }): Promise<WorkspaceActionResult> => {
   const name = requiredText(input.name, 'name', NAME_MAX);
-  if (isFail(name)) return name;
 
   await db
     .update(workspaces)
     .set({ name, updatedAt: new Date() })
-    .where(eq(workspaces.id, authz.membership.workspaceId));
+    .where(eq(workspaces.id, membership.workspaceId));
   refreshesData();
-  return { ok: true, slug: authz.membership.slug };
-}
+  return { ok: true, slug: membership.slug };
+});
 
 /** Owner only; the typed name is re-checked here. Projects are un-grouped (FK set null). */
-export async function deleteWorkspace(input: {
+export const deleteWorkspace = workspaceAction('owner', async (input: {
   workspaceId: string;
   confirm: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'owner');
-  if (!authz.ok) return authz;
-  if ((input.confirm ?? '').trim() !== authz.membership.name) {
+}, { membership }): Promise<WorkspaceActionResult> => {
+  if ((input.confirm ?? '').trim() !== membership.name) {
     return fail(m.auth_ws_confirm_name(), 'confirm');
   }
 
-  await db.delete(workspaces).where(eq(workspaces.id, authz.membership.workspaceId));
+  await db.delete(workspaces).where(eq(workspaces.id, membership.workspaceId));
   refreshesData();
   redirect('/dashboard');
-}
+});
 
-export async function leaveWorkspace(input: { workspaceId: string }): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-  if (authz.membership.role === 'owner') {
+export const leaveWorkspace = workspaceAction('member', async (
+  input: { workspaceId: string },
+  { membership, userId },
+): Promise<WorkspaceActionResult> => {
+  if (membership.role === 'owner') {
     return fail(m.auth_ws_owner_cant_leave());
   }
 
-  const revoked = await revokeWorkspaceMembership(authz.membership.workspaceId, authz.userId);
+  const revoked = await revokeWorkspaceMembership(membership.workspaceId, userId);
   if (!revoked) return fail(m.auth_ws_owner_cant_leave());
   refreshesData();
   redirect('/dashboard');
-}
+});
 
 // ---------------------------------------------------------------------------
 // Projects (teams) in the workspace
 // ---------------------------------------------------------------------------
 
-export async function addProjectToWorkspace(input: {
+export const addProjectToWorkspace = workspaceAction('admin', async (input: {
   workspaceId: string;
   projectId: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
+}, { membership }): Promise<WorkspaceActionResult> => {
   const project = await authorizeProjectAction(input.projectId, 'admin');
   if (!project.ok) {
     return fail(m.auth_ws_need_project_admin(), 'projectId');
@@ -210,22 +198,20 @@ export async function addProjectToWorkspace(input: {
     db.select({ id: projects.id }).from(projects).where(or(eq(projects.id, input.projectId), eq(projects.parentId, input.projectId))).orderBy(projects.id).for('no key update'),
     db
       .update(projects)
-      .set({ workspaceId: authz.membership.workspaceId, parentId: null, updatedAt: new Date() })
+      .set({ workspaceId: membership.workspaceId, parentId: null, updatedAt: new Date() })
       .where(eq(projects.id, input.projectId)),
-    detachSubTeams(input.projectId, authz.membership.workspaceId),
+    detachSubTeams(input.projectId, membership.workspaceId),
   ]);
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Workspace admins, or the project's own admins, can take a project out. */
-export async function removeProjectFromWorkspace(input: {
+export const removeProjectFromWorkspace = workspaceAction('member', async (input: {
   workspaceId: string;
   projectId: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-  if (!workspaceRoleAllows(authz.membership.role, 'admin')) {
+}, { membership }): Promise<WorkspaceActionResult> => {
+  if (!workspaceRoleAllows(membership.role, 'admin')) {
     const project = await authorizeProjectAction(input.projectId, 'admin');
     if (!project.ok) return FORBIDDEN;
   }
@@ -234,7 +220,7 @@ export async function removeProjectFromWorkspace(input: {
   const updated = await db
     .update(projects)
     .set({ workspaceId: null, parentId: null, updatedAt: new Date() })
-    .where(and(eq(projects.id, projectId), eq(projects.workspaceId, authz.membership.workspaceId)))
+    .where(and(eq(projects.id, projectId), eq(projects.workspaceId, membership.workspaceId)))
     .returning({ id: projects.id });
   if (updated.length === 0) return fail(m.auth_ws_project_not_in_ws());
   // Only once the project is confirmed to have been in this workspace.
@@ -242,7 +228,7 @@ export async function removeProjectFromWorkspace(input: {
 
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Sub-teams of `projectId` outside `workspaceId` (null = any) lose their parent. */
 function detachSubTeams(projectId: string, workspaceId: string | null) {
@@ -260,40 +246,35 @@ function detachSubTeams(projectId: string, workspaceId: string | null) {
 }
 
 /** createProject inside the workspace; `templateId` seeds it from a project template. */
-export async function createWorkspaceProject(input: {
+export const createWorkspaceProject = workspaceAction('member', async (input: {
   workspaceId: string;
   name: string;
   ticketKey: string;
   templateId?: string;
-}): Promise<WorkspaceActionResult & { projectId?: string }> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
-
+}, { userId, membership }): Promise<WorkspaceActionResult & { projectId?: string }> => {
   const created = await createProjectRecord({
-    userId: authz.userId,
+    userId,
     name: typeof input.name === 'string' ? input.name.trim() : '',
     ticketKey: typeof input.ticketKey === 'string' ? input.ticketKey.trim() : '',
     templateId: typeof input.templateId === 'string' ? input.templateId : '',
-    workspaceId: authz.membership.workspaceId,
+    workspaceId: membership.workspaceId,
   });
   if (!created.ok) return firstProjectError(created.errors);
   const { projectId } = created;
 
   refreshesData();
   return { ok: true, projectId };
-}
+});
 
 /**
  * Private teams: any workspace member may join a project of the
  * workspace whose visibility is 'workspace', as a member. Private projects
  * answer "not found" so their existence doesn't leak.
  */
-export async function joinWorkspaceProject(input: {
+export const joinWorkspaceProject = workspaceAction('member', async (input: {
   workspaceId: string;
   projectId: string;
-}): Promise<WorkspaceActionResult & { projectId?: string }> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'member');
-  if (!authz.ok) return authz;
+}, { membership, userId }): Promise<WorkspaceActionResult & { projectId?: string }> => {
   const projectId = typeof input.projectId === 'string' ? input.projectId : '';
   const [project] = await db
     .select({ id: projects.id })
@@ -301,7 +282,7 @@ export async function joinWorkspaceProject(input: {
     .where(
       and(
         eq(projects.id, projectId),
-        eq(projects.workspaceId, authz.membership.workspaceId),
+        eq(projects.workspaceId, membership.workspaceId),
         eq(projects.visibility, 'workspace'),
       ),
     )
@@ -313,14 +294,14 @@ export async function joinWorkspaceProject(input: {
     .values({
       id: crypto.randomUUID(),
       projectId,
-      userId: authz.userId,
+      userId,
       role: 'member',
       createdAt: new Date(),
     })
     .onConflictDoNothing();
   refreshesData();
   return { ok: true, projectId };
-}
+});
 
 // ---------------------------------------------------------------------------
 // Members
@@ -332,21 +313,17 @@ export async function joinWorkspaceProject(input: {
  * (a workspace_invitation row — re-inviting replaces the pending one). The
  * reply doesn't say whether an account exists for the address.
  */
-export async function inviteWorkspaceMember(input: {
+export const inviteWorkspaceMember = workspaceAction('admin', async (input: {
   workspaceId: string;
   email: string;
   role: 'admin' | 'member';
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { membership, userId }): Promise<WorkspaceActionResult> => {
   const email = emailAddress(input.email);
-  if (isFail(email)) return email;
   const role = input.role;
-  if ((role !== 'admin' && role !== 'member') || !inviteRolesFor(authz.membership.role).includes(role)) {
+  if ((role !== 'admin' && role !== 'member') || !inviteRolesFor(membership.role).includes(role)) {
     return fail(m.auth_invite_role_not_allowed(), 'role');
   }
-  const workspaceId = authz.membership.workspaceId;
+  const workspaceId = membership.workspaceId;
 
   const [target] = await db
     .select({ id: users.id, name: users.name })
@@ -355,7 +332,7 @@ export async function inviteWorkspaceMember(input: {
     .limit(1);
 
   const knownToCaller =
-    target && (target.id === authz.userId || (await getSharedProjects(authz.userId, target.id)).length > 0);
+    target && (target.id === userId || (await getSharedProjects(userId, target.id)).length > 0);
 
   if (target && knownToCaller) {
     const [existing] = await db
@@ -399,7 +376,7 @@ export async function inviteWorkspaceMember(input: {
         email,
         role,
         token,
-        invitedById: authz.userId,
+        invitedById: userId,
         expiresAt: new Date(now.getTime() + WORKSPACE_INVITE_TTL_MS),
         createdAt: now,
       }),
@@ -411,14 +388,14 @@ export async function inviteWorkspaceMember(input: {
 
   const emailed = await sendWorkspaceInviteEmail({
     to: email,
-    workspaceName: authz.membership.name,
-    inviterId: authz.userId,
+    workspaceName: membership.name,
+    inviterId: userId,
     role,
     token,
   });
   refreshesData();
   return { ok: true, added: false, emailed, url: workspaceInviteUrl(token) };
-}
+});
 
 async function sendWorkspaceInviteEmail(opts: {
   to: string;
@@ -450,11 +427,8 @@ async function sendWorkspaceInviteEmail(opts: {
 }
 
 /** A pending invitation of the caller's workspace that the caller may manage. */
-async function manageableInvitation(
-  authz: { membership: WorkspaceMembership },
-  invitationId: unknown,
-) {
-  if (typeof invitationId !== 'string' || !invitationId) return null;
+async function manageableInvitation(membership: WorkspaceMembership, invitationId: unknown) {
+  if (typeof invitationId !== 'string' || !invitationId) return refuse(m.auth_invite_not_found());
   const [row] = await db
     .select({
       id: workspaceInvitations.id,
@@ -466,85 +440,77 @@ async function manageableInvitation(
     .where(
       and(
         eq(workspaceInvitations.id, invitationId),
-        eq(workspaceInvitations.workspaceId, authz.membership.workspaceId),
+        eq(workspaceInvitations.workspaceId, membership.workspaceId),
         isNull(workspaceInvitations.acceptedAt),
       ),
     )
     .limit(1);
   // Admins handle member invitations; admin invitations are the owner's.
-  return row && inviteRolesFor(authz.membership.role).includes(row.role) ? row : null;
+  return row && inviteRolesFor(membership.role).includes(row.role) ? row : refuse(m.auth_invite_not_found());
 }
 
 /** New 7-day expiry (same token, so the earlier email keeps working) + a fresh email. */
-export async function resendWorkspaceInvitation(input: {
+export const resendWorkspaceInvitation = workspaceAction('admin', async (input: {
   workspaceId: string;
   invitationId: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
-  const invitation = await manageableInvitation(authz, input.invitationId);
-  if (!invitation) return fail(m.auth_invite_not_found());
+}, { membership, userId }): Promise<WorkspaceActionResult> => {
+  const invitation = await manageableInvitation(membership, input.invitationId);
 
   await db
     .update(workspaceInvitations)
-    .set({ expiresAt: new Date(Date.now() + WORKSPACE_INVITE_TTL_MS), invitedById: authz.userId })
+    .set({ expiresAt: new Date(Date.now() + WORKSPACE_INVITE_TTL_MS), invitedById: userId })
     .where(
       and(
         eq(workspaceInvitations.id, invitation.id),
-        eq(workspaceInvitations.workspaceId, authz.membership.workspaceId),
+        eq(workspaceInvitations.workspaceId, membership.workspaceId),
       ),
     );
   const emailed = await sendWorkspaceInviteEmail({
     to: invitation.email,
-    workspaceName: authz.membership.name,
-    inviterId: authz.userId,
+    workspaceName: membership.name,
+    inviterId: userId,
     role: invitation.role,
     token: invitation.token,
   });
   refreshesData();
   return { ok: true, emailed, url: workspaceInviteUrl(invitation.token) };
-}
+});
 
-export async function revokeWorkspaceInvitation(input: {
+export const revokeWorkspaceInvitation = workspaceAction('admin', async (input: {
   workspaceId: string;
   invitationId: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
-  const invitation = await manageableInvitation(authz, input.invitationId);
-  if (!invitation) return fail(m.auth_invite_not_found());
+}, { membership }): Promise<WorkspaceActionResult> => {
+  const invitation = await manageableInvitation(membership, input.invitationId);
 
   await db
     .delete(workspaceInvitations)
     .where(
       and(
         eq(workspaceInvitations.id, invitation.id),
-        eq(workspaceInvitations.workspaceId, authz.membership.workspaceId),
+        eq(workspaceInvitations.workspaceId, membership.workspaceId),
       ),
     );
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Owner only: switch a non-owner member between admin and member. */
-export async function updateWorkspaceMemberRole(input: {
+export const updateWorkspaceMemberRole = workspaceAction('owner', async (input: {
   workspaceId: string;
   userId: string;
   role: 'admin' | 'member';
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'owner');
-  if (!authz.ok) return authz;
+}, { userId, membership }): Promise<WorkspaceActionResult> => {
   if (input.role !== 'admin' && input.role !== 'member') {
     return fail(m.auth_ws_pick_role(), 'role');
   }
-  if (input.userId === authz.userId) return fail(m.auth_ws_own_role());
+  if (input.userId === userId) return fail(m.auth_ws_own_role());
 
   const updated = await db
     .update(workspaceMembers)
     .set({ role: input.role })
     .where(
       and(
-        eq(workspaceMembers.workspaceId, authz.membership.workspaceId),
+        eq(workspaceMembers.workspaceId, membership.workspaceId),
         eq(workspaceMembers.userId, typeof input.userId === 'string' ? input.userId : ''),
         sql`${workspaceMembers.role} <> 'owner'`,
       ),
@@ -552,28 +518,26 @@ export async function updateWorkspaceMemberRole(input: {
     .returning({ id: workspaceMembers.id });
   if (updated.length === 0) return fail(m.auth_member_not_found());
 
-  await recordWorkspaceEvent(authz.membership.workspaceId, {
-    actorId: authz.userId,
+  await recordWorkspaceEvent(membership.workspaceId, {
+    actorId: userId,
     type: 'workspace.role_changed',
     summary: `changed a member's workspace role to ${input.role}`,
     data: { userId: input.userId, role: input.role },
   });
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Admins remove members; only the owner removes admins; nobody removes the owner. */
-export async function removeWorkspaceMember(input: {
+export const removeWorkspaceMember = workspaceAction('admin', async (input: {
   workspaceId: string;
   userId: string;
-}): Promise<WorkspaceActionResult> {
-  const authz = await authorizeWorkspaceAction(input?.workspaceId, 'admin');
-  if (!authz.ok) return authz;
-  if (input.userId === authz.userId) {
+}, { userId, membership }): Promise<WorkspaceActionResult> => {
+  if (input.userId === userId) {
     return fail(m.auth_ws_use_leave());
   }
 
-  const workspaceId = authz.membership.workspaceId;
+  const workspaceId = membership.workspaceId;
   const [target] = await db
     .select({ role: workspaceMembers.role })
     .from(workspaceMembers)
@@ -586,19 +550,19 @@ export async function removeWorkspaceMember(input: {
     .limit(1);
   if (!target) return fail(m.auth_member_not_found());
   if (target.role === 'owner') return fail(m.auth_ws_owner_cant_remove());
-  if (target.role === 'admin' && authz.membership.role !== 'owner') return FORBIDDEN;
+  if (target.role === 'admin' && membership.role !== 'owner') return FORBIDDEN;
 
   const revoked = await revokeWorkspaceMembership(workspaceId, input.userId);
   if (!revoked) return fail(m.auth_ws_owner_cant_remove());
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: 'workspace.member_removed',
     summary: 'removed a member from the workspace',
     data: { userId: input.userId },
   });
   refreshesData();
   return { ok: true };
-}
+});
 
 // ---------------------------------------------------------------------------
 // Accepting an emailed workspace invitation (/invite/workspace/[token])

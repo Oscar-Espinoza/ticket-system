@@ -1,7 +1,7 @@
 // Attachment actions (list, add link, delete). File uploads go through
 // POST /api/attachments instead: server actions cap request bodies at 1 MB.
 
-import { authorizeProjectAction, roleAllows } from '@/lib/action-auth';
+import { projectAction, roleAllows } from '@/lib/action-auth';
 import {
   addLinkAttachment,
   readAttachments,
@@ -11,40 +11,34 @@ import {
 } from '@/lib/attachments';
 import { refreshesData } from '@/lib/server/action-kit';
 
-export async function getIssueAttachments(input: {
+export const getIssueAttachments = projectAction('read', async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<AttachmentsResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
+}): Promise<AttachmentsResult> => {
   return readAttachments(input.projectId, input.ticketId);
-}
+});
 
-export async function addLink(input: {
+export const addLink = projectAction('write', async (input: {
   projectId: string;
   ticketId: string;
   url: string;
   title?: string;
-}): Promise<AttachmentResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await addLinkAttachment(authz.userId, input.projectId, input);
+}, { userId }): Promise<AttachmentResult> => {
+  const result = await addLinkAttachment(userId, input.projectId, input);
   // The issue's updatedAt moved (timeline refresh).
   if (result.ok) refreshesData();
   return result;
-}
+});
 
-export async function deleteAttachment(input: {
+export const deleteAttachment = projectAction('write', async (input: {
   projectId: string;
   attachmentId: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId, role }): Promise<{ ok: true } | { ok: false; error: string }> => {
   const result = await removeAttachment(
-    { userId: authz.userId, canAdminister: roleAllows(authz.role, 'admin') },
+    { userId, canAdminister: roleAllows(role, 'admin') },
     input.projectId,
     input.attachmentId,
   );
   if (result.ok) refreshesData();
   return result;
-}
+});

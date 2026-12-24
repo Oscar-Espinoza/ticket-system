@@ -4,13 +4,14 @@
 import { isRedirect } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
 import type { Transported } from '@/lib/action-transport';
-import { didWrite } from '@/lib/server/action-kit';
+import { answer, didWrite } from '@/lib/server/action-kit';
 import { getChangeToken } from '@/lib/sync/change-token';
 
 /** Runs the action; a thrown redirect() travels as data, anything else rethrows. */
 export async function run<T>(fn: () => T): Promise<Transported<Awaited<T>>> {
   try {
-    const value = await fn();
+    // Builders like projectAction already answer a refuse(); this covers an action written without one.
+    const value = await answer(async () => fn());
     return { ok: true, value, token: await tokenAfterWrite() };
   } catch (err) {
     if (isRedirect(err)) return { ok: false, redirect: err.location };

@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { issueDrafts } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction, userAction } from '@/lib/action-auth';
 import {
   fail,
   NOT_AUTHENTICATED,
@@ -38,15 +38,13 @@ const text = (value: unknown, max: number) =>
  * Upsert by a client-generated id, so saves racing each other (debounced
  * autosave while a previous save is in flight) land on the same row.
  */
-export async function saveDraft(input: {
+export const saveDraft = projectAction('write', async (input: {
   projectId: string;
   id: string;
   title: string;
   description: string;
   data: unknown;
-}): Promise<ActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<ActionResult> => {
   if (!isUuid(input.id)) {
     return fail(m.issues_err_invalid_draft());
   }
@@ -60,7 +58,7 @@ export async function saveDraft(input: {
     .insert(issueDrafts)
     .values({
       id: input.id,
-      userId: authz.userId,
+      userId,
       projectId: input.projectId,
       title,
       description: description || null,
@@ -73,21 +71,19 @@ export async function saveDraft(input: {
       set: { title, description: description || null, data, updatedAt: now },
       // Never overwrite a row that belongs to another user or project.
       setWhere: and(
-        eq(issueDrafts.userId, authz.userId),
+        eq(issueDrafts.userId, userId),
         eq(issueDrafts.projectId, input.projectId),
       ),
     })
     .returning({ id: issueDrafts.id });
   if (rows.length === 0) return fail(m.issues_err_invalid_draft());
   return { ok: true };
-}
+});
 
-export async function getDraft(input: {
+export const getDraft = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<ActionResult<{ draft: DraftSnapshot }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<ActionResult<{ draft: DraftSnapshot }>> => {
   if (typeof input.id !== 'string') return fail(m.issues_err_draft_not_found());
 
   const [row] = await db
@@ -96,7 +92,7 @@ export async function getDraft(input: {
     .where(
       and(
         eq(issueDrafts.id, input.id),
-        eq(issueDrafts.userId, authz.userId),
+        eq(issueDrafts.userId, userId),
         eq(issueDrafts.projectId, input.projectId),
       ),
     )
@@ -112,18 +108,16 @@ export async function getDraft(input: {
       data: row.data as IssueDefaults,
     },
   };
-}
+});
 
-export async function deleteDraft(input: { id: string }): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const deleteDraft = userAction(async (input: { id: string }, { userId }): Promise<ActionResult> => {
   if (typeof input?.id !== 'string') return fail(m.issues_err_draft_not_found());
   await db
     .delete(issueDrafts)
     .where(and(eq(issueDrafts.id, input.id), eq(issueDrafts.userId, userId)));
   refreshesData();
   return { ok: true };
-}
+});
 
 export async function discardAllDrafts(): Promise<ActionResult> {
   const userId = await sessionUserId();

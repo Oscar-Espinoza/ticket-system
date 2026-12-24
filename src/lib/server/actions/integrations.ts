@@ -8,8 +8,8 @@ import { and, count, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projects, webhookDeliveries, webhooks } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
-import { fail, refreshesData, type ActionResult, type Fail as KitFail } from '@/lib/server/action-kit';
+import { projectAction } from '@/lib/action-auth';
+import { fail, refreshesData, refuse, sentFields, type ActionResult, type Fail as KitFail } from '@/lib/server/action-kit';
 import {
   isWebhookEventType,
   normalizeSlackEvents,
@@ -88,11 +88,6 @@ function toView(row: {
   };
 }
 
-async function admin(projectId: unknown): Promise<Fail | null> {
-  const gate = await authorizeProjectAction(projectId, 'admin');
-  return gate.ok ? null : gate;
-}
-
 function statusError(status: number, service: string): Fail {
   return fail(
     status === 0
@@ -101,13 +96,11 @@ function statusError(status: number, service: string): Fail {
   );
 }
 
-export async function saveSlackSettings(input: {
+export const saveSlackSettings = projectAction('admin', async (input: {
   projectId: string;
   url: string;
   events: string[];
-}): Promise<Result<{ connected: boolean }>> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+}): Promise<Result<{ connected: boolean }>> => {
   const { projectId } = input;
 
   const url = typeof input.url === 'string' ? input.url.trim() : '';
@@ -139,12 +132,9 @@ export async function saveSlackSettings(input: {
     .where(eq(projects.id, projectId));
   refreshesData();
   return { ok: true, connected: true };
-}
+});
 
-export async function sendSlackTest(input: { projectId: string }): Promise<Result> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
-
+export const sendSlackTest = projectAction('admin', async (input: { projectId: string }): Promise<Result> => {
   const [project] = await db
     .select({
       name: projects.name,
@@ -170,27 +160,28 @@ export async function sendSlackTest(input: { projectId: string }): Promise<Resul
     ],
   });
   return status >= 200 && status < 300 ? { ok: true } : statusError(status, 'Slack');
-}
+});
 
-function normalizeEvents(raw: unknown): string[] | Fail {
-  if (!Array.isArray(raw)) return fail(m.settings_err_invalid_events(), 'events');
+function normalizeEvents(raw: unknown): string[] {
+  if (!Array.isArray(raw)) refuse(m.settings_err_invalid_events(), 'events');
   return [...new Set(raw.filter(isWebhookEventType))];
 }
 
-export async function createWebhook(input: {
+function readUrl(value: unknown): string {
+  const checked = checkOutgoingUrl(value);
+  return checked.ok ? checked.url : refuse(checked.error, 'url');
+}
+
+export const createWebhook = projectAction('admin', async (input: {
   projectId: string;
   url: string;
   events: string[];
   enabled?: boolean;
-}): Promise<Result<{ webhook: WebhookView; secret: string }>> {
-  const auth = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!auth.ok) return auth;
+}, { userId }): Promise<Result<{ webhook: WebhookView; secret: string }>> => {
   const { projectId } = input;
 
-  const url = checkOutgoingUrl(input.url);
-  if (!url.ok) return fail(url.error, 'url');
+  const url = readUrl(input.url);
   const events = normalizeEvents(input.events);
-  if (!Array.isArray(events)) return events;
 
   const [{ total }] = await db
     .select({ total: count() })
@@ -206,41 +197,32 @@ export async function createWebhook(input: {
     .values({
       id: crypto.randomUUID(),
       projectId,
-      url: url.url,
+      url,
       secret,
       events,
       enabled: input.enabled !== false,
-      createdById: auth.userId,
+      createdById: userId,
       createdAt: new Date(),
     })
     .returning(webhookColumns);
   refreshesData();
   return { ok: true, webhook: toView(row), secret };
-}
+});
 
-export async function updateWebhook(input: {
+export const updateWebhook = projectAction('admin', async (input: {
   projectId: string;
   id: string;
   url?: string;
   events?: string[];
   enabled?: boolean;
-}): Promise<Result<{ webhook: WebhookView }>> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+}): Promise<Result<{ webhook: WebhookView }>> => {
   const { projectId } = input;
 
-  const set: Partial<typeof webhooks.$inferInsert> = {};
-  if (input.url !== undefined) {
-    const url = checkOutgoingUrl(input.url);
-    if (!url.ok) return fail(url.error, 'url');
-    set.url = url.url;
-  }
-  if (input.events !== undefined) {
-    const events = normalizeEvents(input.events);
-    if (!Array.isArray(events)) return events;
-    set.events = events;
-  }
-  if (input.enabled !== undefined) set.enabled = input.enabled === true;
+  const set = await sentFields(input, {
+    url: readUrl,
+    events: normalizeEvents,
+    enabled: (value) => value === true,
+  });
   if (typeof input.id !== 'string' || Object.keys(set).length === 0) {
     return fail(m.settings_err_nothing_to_update());
   }
@@ -253,11 +235,11 @@ export async function updateWebhook(input: {
   if (!row) return fail(m.settings_err_webhook_not_found());
   refreshesData();
   return { ok: true, webhook: toView(row) };
-}
+});
 
-export async function deleteWebhook(input: { projectId: string; id: string }): Promise<Result> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+export const deleteWebhook = projectAction('admin', async (
+  input: { projectId: string; id: string },
+): Promise<Result> => {
   if (typeof input.id !== 'string') return fail(m.settings_err_webhook_not_found());
 
   const [row] = await db
@@ -267,14 +249,12 @@ export async function deleteWebhook(input: { projectId: string; id: string }): P
   if (!row) return fail(m.settings_err_webhook_not_found());
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function revealWebhookSecret(input: {
+export const revealWebhookSecret = projectAction('admin', async (input: {
   projectId: string;
   id: string;
-}): Promise<Result<{ secret: string }>> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+}): Promise<Result<{ secret: string }>> => {
   if (typeof input.id !== 'string') return fail(m.settings_err_webhook_not_found());
 
   const [row] = await db
@@ -283,16 +263,13 @@ export async function revealWebhookSecret(input: {
     .where(and(eq(webhooks.id, input.id), eq(webhooks.projectId, input.projectId)))
     .limit(1);
   return row ? { ok: true, secret: row.secret } : fail(m.settings_err_webhook_not_found());
-}
+});
 
-export async function sendWebhookTest(input: {
+export const sendWebhookTest = projectAction('admin', async (input: {
   projectId: string;
   id: string;
-}): Promise<Result<{ webhook: WebhookView; delivery: WebhookDeliveryView }>> {
-  const auth = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!auth.ok) return auth;
+}): Promise<Result<{ webhook: WebhookView; delivery: WebhookDeliveryView }>> => {
   const hook = await findWebhook(input.projectId, input.id);
-  if (!hook) return fail(m.settings_err_webhook_not_found());
 
   // Logged like any delivery, but never retried.
   const delivery = await sendLoggedDelivery(
@@ -322,16 +299,16 @@ export async function sendWebhookTest(input: {
     );
   }
   return { ok: true, webhook: toView(row), delivery: toDeliveryView(delivery) };
-}
+});
 
-async function findWebhook(projectId: string, id: unknown) {
-  if (typeof id !== 'string' || !id) return null;
+async function findWebhook(projectId: string, id: unknown, missing = m.settings_err_webhook_not_found()) {
+  if (typeof id !== 'string' || !id) return refuse(missing);
   const [hook] = await db
     .select({ id: webhooks.id, url: webhooks.url, secret: webhooks.secret })
     .from(webhooks)
     .where(and(eq(webhooks.id, id), eq(webhooks.projectId, projectId)))
     .limit(1);
-  return hook ?? null;
+  return hook ?? refuse(missing);
 }
 
 function toDeliveryView(row: typeof webhookDeliveries.$inferSelect): WebhookDeliveryView {
@@ -349,28 +326,23 @@ function toDeliveryView(row: typeof webhookDeliveries.$inferSelect): WebhookDeli
 }
 
 /** The last 20 deliveries of a webhook, newest first. */
-export async function listWebhookDeliveries(input: {
+export const listWebhookDeliveries = projectAction('admin', async (input: {
   projectId: string;
   webhookId: string;
-}): Promise<Result<{ deliveries: WebhookDeliveryView[] }>> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+}): Promise<Result<{ deliveries: WebhookDeliveryView[] }>> => {
   const hook = await findWebhook(input.projectId, input.webhookId);
-  if (!hook) return fail(m.settings_err_webhook_not_found());
   const rows = await recentDeliveries(hook.id, 20);
   return { ok: true, deliveries: rows.map(toDeliveryView) };
-}
+});
 
 /** Resend a logged delivery now (its next attempt). */
-export async function redeliverWebhookDelivery(input: {
+export const redeliverWebhookDelivery = projectAction('admin', async (input: {
   projectId: string;
   webhookId: string;
   deliveryId: string;
-}): Promise<Result<{ delivery: WebhookDeliveryView; webhook: WebhookView }>> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
-  const hook = await findWebhook(input.projectId, input.webhookId);
-  if (!hook || typeof input.deliveryId !== 'string') return fail(m.settings_err_delivery_not_found());
+}): Promise<Result<{ delivery: WebhookDeliveryView; webhook: WebhookView }>> => {
+  const hook = await findWebhook(input.projectId, input.webhookId, m.settings_err_delivery_not_found());
+  if (typeof input.deliveryId !== 'string') return fail(m.settings_err_delivery_not_found());
 
   const [delivery] = await db
     .select()
@@ -387,16 +359,14 @@ export async function redeliverWebhookDelivery(input: {
     .limit(1);
   refreshesData();
   return { ok: true, delivery: toDeliveryView(updated), webhook: toView(row) };
-}
+});
 
 /**
  * Lazy retry hook for the settings page: resend this project's due deliveries
  * after the response (no queue on the free tier; the daily cron also sweeps).
  */
-export async function retryWebhookDeliveries(input: { projectId: string }): Promise<Result> {
-  const denied = await admin(input?.projectId);
-  if (denied) return denied;
+export const retryWebhookDeliveries = projectAction('admin', async (input: { projectId: string }): Promise<Result> => {
   const { projectId } = input;
   after(() => retryDueDeliveries({ projectId, limit: 20 }).then(() => undefined));
   return { ok: true };
-}
+});

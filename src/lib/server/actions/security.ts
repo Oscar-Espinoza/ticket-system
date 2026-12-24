@@ -5,6 +5,7 @@
 // (`sso-<workspaceId>`, `scim-<workspaceId>`), so client ids can't reach
 // another workspace's configuration. See src/lib/sso.ts for the trust model.
 
+import { userAction } from '@/lib/action-auth';
 import { m } from '@/lib/i18n';
 import { headers } from '@/lib/kit/request';
 import { isAPIError } from 'better-auth/api';
@@ -14,18 +15,15 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { scimProviders, sessions, ssoProviders, users, workspaceSso, workspaces } from '@/db/schema';
 import { getSession } from '@/lib/session';
-import type { WorkspaceMembership } from '@/lib/workspace-access';
 import {
   fail,
   FORBIDDEN,
-  isFail,
   NOT_AUTHENTICATED,
   refreshesData,
+  refuse,
   type ActionResult,
-  type AuthFail,
-  type Fail,
 } from '@/lib/server/action-kit';
-import { authorizeWorkspaceAction } from '@/lib/server/workspace-authz';
+import { workspaceAction } from '@/lib/server/workspace-authz';
 import { recordWorkspaceEvent } from '@/lib/audit';
 import {
   discoverOidcEndpoints,
@@ -57,8 +55,6 @@ export type SecurityField =
   | 'oidcClientId'
   | 'oidcClientSecret';
 
-type SecurityFailure = Fail<SecurityField>;
-
 export type SecurityResult<T extends object = object> = ActionResult<T, SecurityField>;
 
 function apiErrorMessage(err: unknown, fallback: string): string {
@@ -72,18 +68,19 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 // ---------------------------------------------------------------------------
 
 /** Revoke one of the viewer's other sessions (by id — tokens never reach the client). */
-export async function revokeSession(input: { sessionId: string }): Promise<SecurityResult> {
-  const session = await getSession();
-  if (!session?.user) return NOT_AUTHENTICATED;
+export const revokeSession = userAction(async (
+  input: { sessionId: string },
+  { sessionId: current, userId },
+): Promise<SecurityResult> => {
   const sessionId = typeof input?.sessionId === 'string' ? input.sessionId : '';
   if (!sessionId) return FORBIDDEN;
-  if (sessionId === session.session.id) {
+  if (sessionId === current) {
     return fail(m.settings_err_current_session());
   }
   const [row] = await db
     .select({ token: sessions.token })
     .from(sessions)
-    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, session.user.id)))
+    .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
     .limit(1);
   if (!row) return fail(m.settings_err_session_not_found());
   try {
@@ -93,7 +90,7 @@ export async function revokeSession(input: { sessionId: string }): Promise<Secur
   }
   refreshesData();
   return { ok: true };
-}
+});
 
 export async function revokeOtherSessions(): Promise<SecurityResult> {
   const session = await getSession();
@@ -110,35 +107,6 @@ export async function revokeOtherSessions(): Promise<SecurityResult> {
 // ---------------------------------------------------------------------------
 // Workspace SSO
 // ---------------------------------------------------------------------------
-
-type WorkspaceAdmin = {
-  ok: true;
-  userId: string;
-  userName: string;
-  email: string;
-  emailVerified: boolean;
-  membership: WorkspaceMembership;
-};
-
-async function authorizeWorkspaceAdmin(workspaceId: unknown): Promise<WorkspaceAdmin | AuthFail> {
-  const authz = await authorizeWorkspaceAction(workspaceId, 'admin');
-  if (!authz.ok) return authz;
-  // Fresh from the DB — the session cookie cache may be minutes old.
-  const [user] = await db
-    .select({ name: users.name, email: users.email, emailVerified: users.emailVerified })
-    .from(users)
-    .where(eq(users.id, authz.userId))
-    .limit(1);
-  if (!user) return NOT_AUTHENTICATED;
-  return {
-    ok: true,
-    userId: authz.userId,
-    userName: user.name,
-    email: user.email,
-    emailVerified: user.emailVerified,
-    membership: authz.membership,
-  };
-}
 
 export interface SaveSsoInput {
   workspaceId: string;
@@ -182,7 +150,7 @@ function buildSamlConfig(
   input: SaveSsoInput,
   urls: ReturnType<typeof workspaceSsoUrls>,
   existing: StoredSamlConfig | null,
-): { issuer: string; config: StoredSamlConfig } | SecurityFailure {
+): { issuer: string; config: StoredSamlConfig } {
   const entryPointInput = clippedTextOrEmpty(input.samlEntryPoint, FIELD_MAX);
   // Blank metadata / certificate on edit = keep the stored one.
   const metadata =
@@ -198,14 +166,14 @@ function buildSamlConfig(
 
   if (metadata) {
     if (new TextEncoder().encode(metadata).length > METADATA_MAX_BYTES) {
-      return fail(m.settings_err_metadata_large(), 'samlMetadata');
+      return refuse(m.settings_err_metadata_large(), 'samlMetadata');
     }
     if (!/<(?:\w+:)?EntityDescriptor[\s>]/.test(metadata) || !/IDPSSODescriptor/.test(metadata)) {
-      return fail(m.settings_err_metadata_invalid(), 'samlMetadata');
+      return refuse(m.settings_err_metadata_invalid(), 'samlMetadata');
     }
     const entityId = /entityID\s*=\s*"([^"]+)"/.exec(metadata)?.[1] ?? '';
     const issuer = clippedTextOrEmpty(input.samlIssuer, 500) || entityId;
-    if (!issuer) return fail(m.settings_err_add_entity_id(), 'samlIssuer');
+    if (!issuer) return refuse(m.settings_err_add_entity_id(), 'samlIssuer');
     const entryPoint = /SingleSignOnService[^>]*Location\s*=\s*"([^"]+)"/.exec(metadata)?.[1];
     return {
       issuer,
@@ -215,12 +183,12 @@ function buildSamlConfig(
 
   const entryPoint = httpUrl(entryPointInput);
   if (!entryPoint) {
-    return fail(m.settings_err_metadata_or_url(), 'samlEntryPoint');
+    return refuse(m.settings_err_metadata_or_url(), 'samlEntryPoint');
   }
   const issuer = clippedTextOrEmpty(input.samlIssuer, 500);
-  if (!issuer) return fail(m.settings_err_enter_entity_id(), 'samlIssuer');
+  if (!issuer) return refuse(m.settings_err_enter_entity_id(), 'samlIssuer');
   const cert = normalizeCert(clippedTextOrEmpty(input.samlCert, 25_000) || existing?.cert || '');
-  if (!cert) return fail(m.settings_err_paste_cert(), 'samlCert');
+  if (!cert) return refuse(m.settings_err_paste_cert(), 'samlCert');
   return {
     issuer,
     config: {
@@ -239,25 +207,21 @@ function buildSamlConfig(
 async function buildOidcConfig(
   input: SaveSsoInput,
   existing: StoredOidcConfig | null,
-): Promise<{ issuer: string; config: StoredOidcConfig } | SecurityFailure> {
+): Promise<{ issuer: string; config: StoredOidcConfig }> {
   const issuer = httpUrl(clippedTextOrEmpty(input.oidcIssuer, FIELD_MAX));
-  if (!issuer) return fail(m.settings_err_issuer_url(), 'oidcIssuer');
+  if (!issuer) return refuse(m.settings_err_issuer_url(), 'oidcIssuer');
   const clientId = clippedTextOrEmpty(input.oidcClientId, 256);
-  if (!clientId) return fail(m.settings_err_client_id(), 'oidcClientId');
+  if (!clientId) return refuse(m.settings_err_client_id(), 'oidcClientId');
   const clientSecret = clippedTextOrEmpty(input.oidcClientSecret, 1_000) || existing?.clientSecret || '';
   if (!clientSecret) {
-    return fail(m.settings_err_client_secret(), 'oidcClientSecret');
+    return refuse(m.settings_err_client_secret(), 'oidcClientSecret');
   }
   let discovered: Awaited<ReturnType<typeof discoverOidcEndpoints>>;
   try {
     discovered = await discoverOidcEndpoints(issuer);
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'unknown error';
-    return {
-      ok: false,
-      error: m.settings_err_oidc_discovery({ issuer, reason }),
-      field: 'oidcIssuer',
-    };
+    return refuse(m.settings_err_oidc_discovery({ issuer, reason }), 'oidcIssuer');
   }
   return {
     issuer,
@@ -277,10 +241,11 @@ async function buildOidcConfig(
   };
 }
 
-export async function saveWorkspaceSso(input: SaveSsoInput): Promise<SecurityResult> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+export const saveWorkspaceSso = workspaceAction('admin', async (
+  input: SaveSsoInput,
+  { membership, userId },
+): Promise<SecurityResult> => {
+  const workspaceId = membership.workspaceId;
   if (input.protocol !== 'saml' && input.protocol !== 'oidc') return FORBIDDEN;
 
   const domain = normalizeDomain(input.domain);
@@ -326,12 +291,10 @@ export async function saveWorkspaceSso(input: SaveSsoInput): Promise<SecurityRes
   let oidcConfig: string | null = null;
   if (input.protocol === 'saml') {
     const built = buildSamlConfig(input, urls, parseStored<StoredSamlConfig>(existing?.samlConfig));
-    if (isFail(built)) return built;
     issuer = built.issuer;
     samlConfig = JSON.stringify(built.config);
   } else {
     const built = await buildOidcConfig(input, parseStored<StoredOidcConfig>(existing?.oidcConfig));
-    if (isFail(built)) return built;
     issuer = built.issuer;
     oidcConfig = JSON.stringify(built.config);
   }
@@ -357,19 +320,20 @@ export async function saveWorkspaceSso(input: SaveSsoInput): Promise<SecurityRes
   ]);
 
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: 'security.sso_configured',
     summary: `${existing ? 'updated' : 'set up'} ${input.protocol.toUpperCase()} single sign-on for ${domain}`,
     data: { protocol: input.protocol, domain, issuer },
   });
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function removeWorkspaceSso(input: { workspaceId: string }): Promise<SecurityResult> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+export const removeWorkspaceSso = workspaceAction('admin', async (
+  input: { workspaceId: string },
+  { membership, userId },
+): Promise<SecurityResult> => {
+  const workspaceId = membership.workspaceId;
   const providerId = ssoProviderIdFor(workspaceId);
 
   const [provider] = await db
@@ -388,22 +352,26 @@ export async function removeWorkspaceSso(input: { workspaceId: string }): Promis
       .where(eq(workspaceSso.workspaceId, workspaceId)),
   ]);
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: 'security.sso_removed',
     summary: `removed single sign-on for ${provider.domain}`,
     data: { domain: provider.domain },
   });
   refreshesData();
   return { ok: true };
+});
+
+/** From the database: the session cookie may be minutes old. */
+async function freshEmailDomain(userId: string) {
+  const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+  return emailDomain(user?.email ?? '');
 }
 
-export async function setSsoEnforced(input: {
+export const setSsoEnforced = workspaceAction('admin', async (input: {
   workspaceId: string;
   enforced: boolean;
-}): Promise<SecurityResult> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+}, { membership, userId }): Promise<SecurityResult> => {
+  const workspaceId = membership.workspaceId;
   const enforced = input.enforced === true;
 
   const view = await getWorkspaceSso(workspaceId);
@@ -422,8 +390,8 @@ export async function setSsoEnforced(input: {
   // Lock-out guard: an admin on the domain must have used SSO successfully.
   if (
     enforced &&
-    domainMatches(emailDomain(authz.email), view.provider.domain) &&
-    !view.ssoMemberIds.includes(authz.userId)
+    domainMatches(await freshEmailDomain(userId), view.provider.domain) &&
+    !view.ssoMemberIds.includes(userId)
   ) {
     return {
       ok: false,
@@ -436,7 +404,7 @@ export async function setSsoEnforced(input: {
     .set({ enforced, updatedAt: new Date() })
     .where(eq(workspaceSso.workspaceId, workspaceId));
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: enforced ? 'security.sso_enforced' : 'security.sso_enforcement_disabled',
     summary: enforced
       ? `required SSO for @${view.provider.domain} sign-ins`
@@ -445,7 +413,7 @@ export async function setSsoEnforced(input: {
   });
   refreshesData();
   return { ok: true };
-}
+});
 
 // ---------------------------------------------------------------------------
 // AI assistant connectors (MCP, docs/MCP.md)
@@ -456,13 +424,11 @@ export async function setSsoEnforced(input: {
  * the workspace. Blocked: MCP tools treat its projects as nonexistent
  * (src/lib/server/mcp/access.ts), effective on the next tool call.
  */
-export async function setAiConnectorsAllowed(input: {
+export const setAiConnectorsAllowed = workspaceAction('admin', async (input: {
   workspaceId: string;
   allowed: boolean;
-}): Promise<SecurityResult> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+}, { membership, userId }): Promise<SecurityResult> => {
+  const workspaceId = membership.workspaceId;
   const allowed = input.allowed === true;
   const [updated] = await db
     .update(workspaces)
@@ -471,26 +437,24 @@ export async function setAiConnectorsAllowed(input: {
     .returning({ id: workspaces.id });
   if (updated) {
     await recordWorkspaceEvent(workspaceId, {
-      actorId: authz.userId,
+      actorId: userId,
       type: allowed ? 'security.ai_connectors_allowed' : 'security.ai_connectors_blocked',
       summary: allowed ? 'allowed AI assistant connectors' : 'blocked AI assistant connectors',
     });
   }
   refreshesData();
   return { ok: true };
-}
+});
 
 // ---------------------------------------------------------------------------
 // SCIM
 // ---------------------------------------------------------------------------
 
 /** Generates (or rotates) the workspace's SCIM token — returned once, stored hashed. */
-export async function generateScimToken(input: {
+export const generateScimToken = workspaceAction('admin', async (input: {
   workspaceId: string;
-}): Promise<SecurityResult<{ token: string }>> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+}, { membership, userId }): Promise<SecurityResult<{ token: string }>> => {
+  const workspaceId = membership.workspaceId;
   const providerId = scimProviderIdFor(workspaceId);
 
   const [previous] = await db
@@ -521,18 +485,19 @@ export async function generateScimToken(input: {
       set: { scimProviderId: providerId, updatedAt: now },
     });
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: 'security.scim_token_generated',
     summary: previous ? 'rotated the SCIM token' : 'enabled SCIM provisioning',
   });
   refreshesData();
   return { ok: true, token };
-}
+});
 
-export async function revokeScimToken(input: { workspaceId: string }): Promise<SecurityResult> {
-  const authz = await authorizeWorkspaceAdmin(input?.workspaceId);
-  if (!authz.ok) return authz;
-  const workspaceId = authz.membership.workspaceId;
+export const revokeScimToken = workspaceAction('admin', async (
+  input: { workspaceId: string },
+  { membership, userId },
+): Promise<SecurityResult> => {
+  const workspaceId = membership.workspaceId;
   const providerId = scimProviderIdFor(workspaceId);
 
   await db.batch([
@@ -543,10 +508,10 @@ export async function revokeScimToken(input: { workspaceId: string }): Promise<S
       .where(eq(workspaceSso.workspaceId, workspaceId)),
   ]);
   await recordWorkspaceEvent(workspaceId, {
-    actorId: authz.userId,
+    actorId: userId,
     type: 'security.scim_revoked',
     summary: 'revoked the SCIM token',
   });
   refreshesData();
   return { ok: true };
-}
+});

@@ -9,12 +9,12 @@ import { asc, eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { labels, projectMembers, users } from '@/db/schema';
 import { projectStatesQuery } from '@/lib/workflow-server';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { updateIssueFields } from '@/lib/issue-service';
 import type { IssuePatch, IssueRow, Priority } from '@/lib/issue-model';
 import { isPriority } from '@/lib/issue-model';
 import { stripMentions } from '@/lib/mentions';
-import { fail, refreshesData, type ActionResult } from '@/lib/server/action-kit';
+import { fail, refreshesData, refuse, type ActionResult } from '@/lib/server/action-kit';
 import { createIssueRelation } from '@/lib/relations';
 import { findSimilarIssues } from '@/lib/similarity';
 import { getTicketById } from '@/lib/tickets';
@@ -30,28 +30,20 @@ import { m } from '@/lib/i18n';
 export type TriageActionResult = ActionResult<{ warning?: string }>;
 
 /** The issue, if it's in this project, active, and still in triage. */
-async function triageIssue(
-  projectId: string,
-  id: unknown,
-): Promise<{ issue: IssueRow } | { error: string }> {
-  if (typeof id !== 'string' || !id) return { error: m.issues_err_issue_not_found() };
-  const issue = await getTicketById(projectId, id);
-  if (!issue || issue.deletedAt) return { error: m.issues_err_issue_not_found() };
-  if (issue.state.type !== 'triage') return { error: m.issues_err_not_in_triage({ key: issue.key }) };
-  return { issue };
+async function triageIssue(projectId: string, id: unknown): Promise<IssueRow> {
+  const issue = typeof id === 'string' && id ? await getTicketById(projectId, id) : null;
+  if (!issue || issue.deletedAt) return refuse(m.issues_err_issue_not_found());
+  return issue.state.type === 'triage' ? issue : refuse(m.issues_err_not_in_triage({ key: issue.key }));
 }
 
-export async function acceptTriageIssue(input: {
+export const acceptTriageIssue = projectAction('write', async (input: {
   projectId: string;
   id: string;
   stateId: string;
   priority?: Priority;
   assigneeId?: string | null;
-}): Promise<TriageActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const found = await triageIssue(input.projectId, input.id);
-  if ('error' in found) return fail(found.error);
+}, { userId }): Promise<TriageActionResult> => {
+  const issue = await triageIssue(input.projectId, input.id);
 
   const states = await projectStatesQuery(input.projectId);
   if (!acceptStates(states).some((s) => s.id === input.stateId)) {
@@ -65,21 +57,18 @@ export async function acceptTriageIssue(input: {
   // Membership of the assignee is validated by the issue service.
   if (input.assigneeId !== undefined) patch.assigneeId = input.assigneeId;
 
-  const result = await updateIssueFields({ userId: authz.userId }, input.projectId, found.issue.id, patch);
+  const result = await updateIssueFields({ userId }, input.projectId, issue.id, patch);
   if (!result.ok) return fail(result.error);
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function declineTriageIssue(input: {
+export const declineTriageIssue = projectAction('write', async (input: {
   projectId: string;
   id: string;
   reason?: string;
-}): Promise<TriageActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const found = await triageIssue(input.projectId, input.id);
-  if ('error' in found) return fail(found.error);
+}, { userId }): Promise<TriageActionResult> => {
+  const issue = await triageIssue(input.projectId, input.id);
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   if (reason.length > TRIAGE_REASON_MAX) {
     return fail(m.issues_err_reason_length({ max: TRIAGE_REASON_MAX }));
@@ -87,10 +76,9 @@ export async function declineTriageIssue(input: {
 
   const target = declineState(await projectStatesQuery(input.projectId));
   if (!target) return fail(m.issues_err_no_canceled());
-  const { issue } = found;
   // The decline line commits with the state change.
   const result = await updateIssueFields(
-    { userId: authz.userId },
+    { userId },
     input.projectId,
     issue.id,
     { stateId: target.id },
@@ -99,7 +87,7 @@ export async function declineTriageIssue(input: {
         {
           projectId: input.projectId,
           ticketId: issue.id,
-          actorId: authz.userId,
+          actorId: userId,
           type: 'triage.declined',
           data: {
             key: issue.key,
@@ -114,36 +102,33 @@ export async function declineTriageIssue(input: {
   if (!result.ok) return fail(result.error);
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function markTriageDuplicate(input: {
+export const markTriageDuplicate = projectAction('write', async (input: {
   projectId: string;
   id: string;
   originalId: string;
-}): Promise<TriageActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const found = await triageIssue(input.projectId, input.id);
-  if ('error' in found) return fail(found.error);
+}, { userId }): Promise<TriageActionResult> => {
+  const issue = await triageIssue(input.projectId, input.id);
   if (typeof input.originalId !== 'string' || !input.originalId) {
     return fail(m.issues_err_pick_original());
   }
-  if (input.originalId === found.issue.id) {
+  if (input.originalId === issue.id) {
     return fail(m.issues_err_self_duplicate());
   }
 
   // The relation service checks the original is in this project and not
   // trashed, writes relation.created on both issues and moves this one to the
   // "Duplicate" state.
-  const result = await createIssueRelation(authz.userId, input.projectId, {
-    ticketId: found.issue.id,
+  const result = await createIssueRelation(userId, input.projectId, {
+    ticketId: issue.id,
     relatedTicketId: input.originalId,
     kind: 'duplicate_of',
   });
   if (!result.ok) return result;
   refreshesData();
   return result;
-}
+});
 
 export type TriageSuggestionsResult = ActionResult<{ suggestions: TriageSuggestions }>;
 
@@ -155,18 +140,14 @@ const SUGGESTION_NEIGHBORS = 8;
  * triage issue, voted by its most similar issues. Read level: anyone who can
  * see the queue sees them; applying goes through the normal write actions.
  */
-export async function getTriageSuggestions(input: {
+export const getTriageSuggestions = projectAction('read', async (input: {
   projectId: string;
   id: string;
-}): Promise<TriageSuggestionsResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
-  const found = await triageIssue(input.projectId, input.id);
-  if ('error' in found) return fail(found.error);
-  const { issue } = found;
+}, { userId }): Promise<TriageSuggestionsResult> => {
+  const issue = await triageIssue(input.projectId, input.id);
 
   const [similar, [projectLabels, members]] = await Promise.all([
-    findSimilarIssues(authz.userId, input.projectId, {
+    findSimilarIssues(userId, input.projectId, {
       title: issue.title,
       description: issue.description ? stripMentions(issue.description) : null,
       excludeIds: [issue.id],
@@ -191,4 +172,4 @@ export async function getTriageSuggestions(input: {
     ok: true,
     suggestions: suggestTriage(issue, similar, { labels: projectLabels, members }),
   };
-}
+});

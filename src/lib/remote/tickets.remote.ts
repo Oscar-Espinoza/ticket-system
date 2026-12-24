@@ -25,6 +25,9 @@ export const deleteTicket = command('unchecked', (args: Parameters<typeof impl.d
 export const restoreIssue = command('unchecked', (args: Parameters<typeof impl.restoreIssue>) =>
   run(() => impl.restoreIssue(...args)),
 );
+export const purgeIssue = command('unchecked', (args: Parameters<typeof impl.purgeIssue>) =>
+  run(() => impl.purgeIssue(...args)),
+);
 export const archiveIssues = command('unchecked', (args: Parameters<typeof impl.archiveIssues>) =>
   run(() => impl.archiveIssues(...args)),
 );
@@ -36,9 +39,6 @@ export const deleteTickets = command('unchecked', (args: Parameters<typeof impl.
 );
 export const restoreIssues = command('unchecked', (args: Parameters<typeof impl.restoreIssues>) =>
   run(() => impl.restoreIssues(...args)),
-);
-export const purgeIssue = command('unchecked', (args: Parameters<typeof impl.purgeIssue>) =>
-  run(() => impl.purgeIssue(...args)),
 );
 export const markDescriptionProjected = command('unchecked', (args: Parameters<typeof impl.markDescriptionProjected>) =>
   run(() => impl.markDescriptionProjected(...args)),

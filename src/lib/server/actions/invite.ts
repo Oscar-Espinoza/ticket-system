@@ -13,7 +13,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { invitations, projectMembers, projects, users } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { sendEmail } from '@/lib/email';
 import { m } from '@/lib/i18n';
@@ -26,7 +26,6 @@ import {
   fail,
   FORBIDDEN,
   formField,
-  isFail,
   refreshesData,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -117,16 +116,12 @@ async function sendInviteEmail(opts: {
   return sendEmail({ to: opts.to, ...message });
 }
 
-export async function inviteByEmail(input: {
+export const inviteByEmail = projectAction('admin', async (input: {
   projectId: string;
   email: string;
   role: string;
-}): Promise<InviteActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, authz): Promise<InviteActionResult> => {
   const email = emailAddress(input.email);
-  if (isFail(email)) return email;
   const role = input.role;
   if (!isAssignableRole(role) || !assignableRoles(authz.role).includes(role)) {
     return fail(m.auth_invite_role_not_allowed(), 'role');
@@ -183,7 +178,7 @@ export async function inviteByEmail(input: {
   });
   refreshesData();
   return { ok: true, emailed, url: inviteUrl(token) };
-}
+});
 
 async function loadPendingInvitation(projectId: string, invitationId: unknown) {
   if (typeof invitationId !== 'string' || !invitationId) return null;
@@ -208,45 +203,39 @@ async function loadPendingInvitation(projectId: string, invitationId: unknown) {
 }
 
 /** New 7-day expiry (same token, so earlier emails keep working) + a fresh email. */
-export async function resendInvitation(input: {
+export const resendInvitation = projectAction('admin', async (input: {
   projectId: string;
   invitationId: string;
-}): Promise<InviteActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { role, userId }): Promise<InviteActionResult> => {
   const invitation = await loadPendingInvitation(input.projectId, input.invitationId);
   if (!invitation?.email) return fail(m.auth_invite_not_found());
-  if (!assignableRoles(authz.role).includes(invitation.role)) {
+  if (!assignableRoles(role).includes(invitation.role)) {
     return FORBIDDEN;
   }
 
   await db
     .update(invitations)
-    .set({ expiresAt: new Date(Date.now() + EMAIL_TTL_MS), invitedById: authz.userId })
+    .set({ expiresAt: new Date(Date.now() + EMAIL_TTL_MS), invitedById: userId })
     .where(and(eq(invitations.id, invitation.id), eq(invitations.projectId, input.projectId)));
 
   const emailed = await sendInviteEmail({
     to: invitation.email,
     projectId: input.projectId,
-    inviterId: authz.userId,
+    inviterId: userId,
     role: invitation.role,
     token: invitation.token,
   });
   refreshesData();
   return { ok: true, emailed, url: inviteUrl(invitation.token) };
-}
+});
 
-export async function revokeInvitation(input: {
+export const revokeInvitation = projectAction('admin', async (input: {
   projectId: string;
   invitationId: string;
-}): Promise<InviteActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { role }): Promise<InviteActionResult> => {
   const invitation = await loadPendingInvitation(input.projectId, input.invitationId);
   if (!invitation) return fail(m.auth_invite_not_found());
-  if (!assignableRoles(authz.role).includes(invitation.role)) {
+  if (!assignableRoles(role).includes(invitation.role)) {
     return FORBIDDEN;
   }
 
@@ -255,4 +244,4 @@ export async function revokeInvitation(input: {
     .where(and(eq(invitations.id, invitation.id), eq(invitations.projectId, input.projectId)));
   refreshesData();
   return { ok: true };
-}
+});

@@ -14,12 +14,15 @@ import {
   starterWidgets,
   type Widget,
 } from '@/lib/widget-model';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, userAction } from '@/lib/action-auth';
 import { getDashboardForViewer } from '@/lib/dashboards';
 import {
+  answer,
   fail,
   NOT_AUTHENTICATED,
   refreshesData,
+  refuse,
+  sentFields,
   type ActionResult,
 } from '@/lib/server/action-kit';
 import { sessionUserId } from '@/lib/session';
@@ -39,17 +42,17 @@ async function validWidgets(
   raw: unknown,
   scopeProjectId: string | null,
   userId: string,
-): Promise<ActionResult<{ widgets: Widget[] }>> {
+): Promise<Widget[]> {
   if (!Array.isArray(raw) || raw.length > MAX_WIDGETS) {
-    return fail(m.editor_dash_max_widgets({ max: MAX_WIDGETS }));
+    refuse(m.editor_dash_max_widgets({ max: MAX_WIDGETS }));
   }
   let size = 0;
   try {
     size = JSON.stringify(raw).length;
   } catch {
-    return fail(m.editor_err_invalid_widgets());
+    refuse(m.editor_err_invalid_widgets());
   }
-  if (size > MAX_JSON) return fail(m.editor_err_widgets_too_large());
+  if (size > MAX_JSON) refuse(m.editor_err_widgets_too_large());
 
   const widgets = normalizeWidgets(raw);
   const referenced = [...new Set(widgets.map((w) => w.config.projectId).filter((id): id is string => !!id))];
@@ -62,9 +65,9 @@ async function validWidgets(
       .from(projectMembers)
       .where(and(eq(projectMembers.userId, userId), inArray(projectMembers.projectId, referenced)));
     const allowed = new Set(rows.map((r) => r.projectId));
-    if (referenced.some((id) => !allowed.has(id))) return fail(m.editor_err_widget_project());
+    if (referenced.some((id) => !allowed.has(id))) refuse(m.editor_err_widget_project());
   }
-  return { ok: true, widgets };
+  return widgets;
 }
 
 export async function createDashboard(input: {
@@ -102,83 +105,64 @@ export async function createDashboard(input: {
   return { ok: true, id };
 }
 
-/** Loads the dashboard and checks the caller owns it (and can still see it). */
-async function authorizeOwner(dashboardId: unknown) {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
-  if (typeof dashboardId !== 'string' || !dashboardId) return fail(m.editor_err_dash_not_found());
-  const dashboard = await getDashboardForViewer(dashboardId, userId);
-  if (!dashboard) return fail(m.editor_err_dash_not_found());
-  if (dashboard.ownerId !== userId) {
-    return fail(m.editor_err_dash_owner_only());
-  }
-  return { ok: true as const, dashboard, userId };
+/** The dashboard, when the caller owns it (and can still see it). */
+async function ownDashboard(id: unknown, userId: string) {
+  const dashboard = typeof id === 'string' && id ? await getDashboardForViewer(id, userId) : null;
+  if (!dashboard) return refuse(m.editor_err_dash_not_found());
+  return dashboard.ownerId === userId ? dashboard : refuse(m.editor_err_dash_owner_only());
 }
 
-export async function updateDashboard(input: {
+export const updateDashboard = userAction(async (input: {
   id: string;
   name?: string;
   description?: string | null;
   shared?: boolean;
   widgets?: unknown;
-}): Promise<DashboardActionResult> {
-  const auth = await authorizeOwner(input?.id);
-  if (!auth.ok) return auth;
-  const { dashboard, userId } = auth;
-
-  const set: Partial<typeof dashboards.$inferInsert> = { updatedAt: new Date() };
-  if (input.name !== undefined) {
-    const name = clippedText(input.name, MAX_NAME);
-    if (!name) return fail(m.editor_err_dash_name());
-    set.name = name;
-  }
-  if (input.description !== undefined) set.description = clippedText(input.description, MAX_DESCRIPTION);
-  if (input.shared !== undefined) {
-    if (input.shared === true) {
-      if (!dashboard.projectId) {
-        return fail(m.editor_err_dash_project_only());
-      }
+}, { userId }): Promise<DashboardActionResult> => {
+  const dashboard = await ownDashboard(input?.id, userId);
+  const { widgets, ...changes } = await sentFields(input, {
+    name: (value) => clippedText(value, MAX_NAME) ?? refuse(m.editor_err_dash_name()),
+    description: (value) => clippedText(value, MAX_DESCRIPTION),
+    shared: async (value) => {
+      if (value !== true) return false;
+      if (!dashboard.projectId) refuse(m.editor_err_dash_project_only());
       const authz = await authorizeProjectAction(dashboard.projectId, 'write');
-      if (!authz.ok) return fail(m.editor_err_dash_share_denied());
-    }
-    set.shared = input.shared === true;
-  }
-  if (input.widgets !== undefined) {
-    const result = await validWidgets(input.widgets, dashboard.projectId, userId);
-    if (!result.ok) return result;
-    set.widgets = result.widgets as unknown as Record<string, unknown>[];
-  }
+      return authz.ok || refuse(m.editor_err_dash_share_denied());
+    },
+    widgets: (value) => validWidgets(value, dashboard.projectId, userId),
+  });
 
   await db
     .update(dashboards)
-    .set(set)
+    .set({ ...changes, widgets: widgets as Record<string, unknown>[] | undefined, updatedAt: new Date() })
     .where(and(eq(dashboards.id, dashboard.id), eq(dashboards.ownerId, userId)));
   refreshesData();
   return { ok: true, id: dashboard.id };
-}
+});
 
-export async function deleteDashboard(input: { id: string }): Promise<DashboardActionResult> {
-  const auth = await authorizeOwner(input?.id);
-  if (!auth.ok) return auth;
-  await db
-    .delete(dashboards)
-    .where(and(eq(dashboards.id, auth.dashboard.id), eq(dashboards.ownerId, auth.userId)));
+export const deleteDashboard = userAction(async (input: { id: string }, { userId }): Promise<DashboardActionResult> => {
+  const { id } = await ownDashboard(input?.id, userId);
+  await db.delete(dashboards).where(and(eq(dashboards.id, id), eq(dashboards.ownerId, userId)));
   refreshesData();
-  return { ok: true, id: auth.dashboard.id };
-}
+  return { ok: true, id };
+});
 
 /** A private copy for the caller (any dashboard they can see). */
-export async function duplicateDashboard(input: { id: string }): Promise<DashboardActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const duplicateDashboard = userAction(async (
+  input: { id: string },
+  { userId },
+): Promise<DashboardActionResult> => {
   if (typeof input?.id !== 'string' || !input.id) return fail(m.editor_err_dash_not_found());
   const source = await getDashboardForViewer(input.id, userId);
   if (!source) return fail(m.editor_err_dash_not_found());
 
   // A copied cross-project dashboard may point at projects the caller isn't in.
-  const result = await validWidgets(source.widgets, source.projectId, userId);
-  const widgets = result.ok
-    ? result.widgets
+  const valid = await answer<ActionResult<{ widgets: Widget[] }>>(async () => ({
+    ok: true,
+    widgets: await validWidgets(source.widgets, source.projectId, userId),
+  }));
+  const widgets = valid.ok
+    ? valid.widgets
     : source.widgets.map((w) => ({ ...w, config: { ...w.config, projectId: null } }));
 
   const now = new Date();
@@ -196,4 +180,4 @@ export async function duplicateDashboard(input: { id: string }): Promise<Dashboa
   });
   refreshesData();
   return { ok: true, id };
-}
+});

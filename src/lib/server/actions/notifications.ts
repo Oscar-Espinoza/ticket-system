@@ -8,7 +8,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { m } from '@/lib/i18n';
 import { notifications, projects, tickets, userProfiles } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction, userAction } from '@/lib/action-auth';
 import { fail, NOT_AUTHENTICATED, refreshesData, type ActionResult } from '@/lib/server/action-kit';
 import { sendEmail } from '@/lib/email';
 import { settingsUrl, testEmail } from '@/lib/notifications/email-templates';
@@ -48,12 +48,10 @@ export async function getUnreadNotificationCount(): Promise<number> {
   return countUnreadNotifications(userId);
 }
 
-export async function markNotificationsRead(input: {
+export const markNotificationsRead = userAction(async (input: {
   ids: string[];
   read: boolean;
-}): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ActionResult> => {
   const ids = idList(input?.ids);
   if (!ids || typeof input.read !== 'boolean') return invalid();
 
@@ -62,7 +60,7 @@ export async function markNotificationsRead(input: {
     .set({ readAt: input.read ? new Date() : null })
     .where(and(eq(notifications.userId, userId), inArray(notifications.id, ids)));
   return { ok: true };
-}
+});
 
 export async function markAllNotificationsRead(): Promise<ActionResult> {
   const userId = await sessionUserId();
@@ -74,12 +72,10 @@ export async function markAllNotificationsRead(): Promise<ActionResult> {
   return { ok: true };
 }
 
-export async function archiveNotifications(input: {
+export const archiveNotifications = userAction(async (input: {
   ids: string[];
   archived: boolean;
-}): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ActionResult> => {
   const ids = idList(input?.ids);
   if (!ids || typeof input.archived !== 'boolean') return invalid();
 
@@ -88,7 +84,7 @@ export async function archiveNotifications(input: {
     .set({ archivedAt: input.archived ? new Date() : null })
     .where(and(eq(notifications.userId, userId), inArray(notifications.id, ids)));
   return { ok: true };
-}
+});
 
 export async function archiveReadNotifications(): Promise<ActionResult<{ count: number }>> {
   const userId = await sessionUserId();
@@ -102,12 +98,10 @@ export async function archiveReadNotifications(): Promise<ActionResult<{ count: 
 }
 
 /** Hide until `until` (ISO); it comes back unread. `until: null` un-snoozes. */
-export async function snoozeNotifications(input: {
+export const snoozeNotifications = userAction(async (input: {
   ids: string[];
   until: string | null;
-}): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ActionResult> => {
   const ids = idList(input?.ids);
   const until = input?.until === null ? null : futureDate(input?.until);
   if (!ids || (input.until !== null && !until)) return invalid();
@@ -117,17 +111,14 @@ export async function snoozeNotifications(input: {
     .set(until ? { snoozedUntil: until, readAt: null } : { snoozedUntil: null })
     .where(and(eq(notifications.userId, userId), inArray(notifications.id, ids)));
   return { ok: true };
-}
+});
 
 const PREF_TYPES = new Set<string>(NOTIFICATION_PREFS.map((pref) => pref.type));
 
-export async function updateNotificationPrefs(input: {
+export const updateNotificationPrefs = userAction(async (input: {
   email?: boolean;
   prefs?: Record<string, boolean>;
-}): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
-
+}, { userId }): Promise<ActionResult> => {
   const email = input?.email;
   if (email !== undefined && typeof email !== 'boolean') return invalid();
   const prefs: Record<string, boolean> = {};
@@ -158,7 +149,7 @@ export async function updateNotificationPrefs(input: {
 
   refreshesData();
   return { ok: true };
-}
+});
 
 export async function sendTestEmail(): Promise<ActionResult<{ delivered: boolean }>> {
   const user = (await getSession())?.user;
@@ -192,28 +183,26 @@ function pendingReminder(userId: string, ticketId: string) {
 
 type ReminderInput = { projectId: string; ticketId: string };
 
-export async function getIssueReminder(
+export const getIssueReminder = projectAction('read', async (
   input: ReminderInput,
-): Promise<ActionResult<{ remindAt: string | null }>> {
-  const auth = await authorizeProjectAction(input?.projectId, 'read');
-  if (!auth.ok) return auth;
+  { userId },
+): Promise<ActionResult<{ remindAt: string | null }>> => {
   if (typeof input.ticketId !== 'string' || !input.ticketId) return invalid();
 
   // Rows are the caller's own and carry the project id, so no ticket lookup is needed.
   const [row] = await db
     .select({ at: notifications.snoozedUntil })
     .from(notifications)
-    .where(and(pendingReminder(auth.userId, input.ticketId), eq(notifications.projectId, input.projectId)))
+    .where(and(pendingReminder(userId, input.ticketId), eq(notifications.projectId, input.projectId)))
     .orderBy(notifications.snoozedUntil)
     .limit(1);
   return { ok: true, remindAt: row?.at?.toISOString() ?? null };
-}
+});
 
-export async function setIssueReminder(
+export const setIssueReminder = projectAction('read', async (
   input: ReminderInput & { remindAt: string },
-): Promise<ActionResult<{ remindAt: string }>> {
-  const auth = await authorizeProjectAction(input?.projectId, 'read');
-  if (!auth.ok) return auth;
+  { userId },
+): Promise<ActionResult<{ remindAt: string }>> => {
   const remindAt = futureDate(input.remindAt);
   if (!remindAt) return fail(m.editor_err_future_time());
   const issue = await issueInProject(input.projectId, input.ticketId);
@@ -225,7 +214,7 @@ export async function setIssueReminder(
       [
         {
           id: crypto.randomUUID(),
-          userId: auth.userId,
+          userId,
           projectId: input.projectId,
           ticketId: issue.id,
           actorId: null,
@@ -240,7 +229,7 @@ export async function setIssueReminder(
           // Even when no previous reminder exists, a second setter must
           // wait here and then see the first setter's committed insert.
           lockLiveIssue(input.projectId, issue.id, 'update'),
-          db.delete(notifications).where(pendingReminder(auth.userId, issue.id)),
+          db.delete(notifications).where(pendingReminder(userId, issue.id)),
         ],
       },
     );
@@ -249,12 +238,13 @@ export async function setIssueReminder(
     throw err;
   }
   return { ok: true, remindAt: remindAt.toISOString() };
-}
+});
 
-export async function cancelIssueReminder(input: ReminderInput): Promise<ActionResult> {
-  const auth = await authorizeProjectAction(input?.projectId, 'read');
-  if (!auth.ok) return auth;
+export const cancelIssueReminder = projectAction('read', async (
+  input: ReminderInput,
+  { userId },
+): Promise<ActionResult> => {
   if (typeof input.ticketId !== 'string' || !input.ticketId) return invalid();
-  await db.delete(notifications).where(pendingReminder(auth.userId, input.ticketId));
+  await db.delete(notifications).where(pendingReminder(userId, input.ticketId));
   return { ok: true };
-}
+});

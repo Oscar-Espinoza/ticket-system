@@ -2,7 +2,7 @@
 // session for the project → src/lib/comments.ts (which scopes every id by the
 // project). No revalidation — the timeline is fetched client-side.
 
-import { authorizeProjectAction, roleAllows } from '@/lib/action-auth';
+import { projectAction, roleAllows } from '@/lib/action-auth';
 import {
   announceDescriptionMentionsAs,
   createCommentAs,
@@ -14,67 +14,55 @@ import {
 } from '@/lib/comments';
 import type { IssueTimeline, TimelineComment } from '@/lib/timeline';
 
-export async function getIssueTimeline(input: {
+export const getIssueTimeline = projectAction('read', async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<CommentResult<{ timeline: IssueTimeline }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
-  return readIssueTimeline(input.projectId, input.ticketId, authz.userId);
-}
+}, { userId }): Promise<CommentResult<{ timeline: IssueTimeline }>> => {
+  return readIssueTimeline(input.projectId, input.ticketId, userId);
+});
 
-export async function createComment(input: {
+export const createComment = projectAction('comment', async (input: {
   projectId: string;
   ticketId: string;
   body: string;
   parentId?: string | null;
-}): Promise<CommentResult<{ comment: TimelineComment }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'comment');
-  if (!authz.ok) return authz;
-  return createCommentAs({ userId: authz.userId }, input.projectId, input);
-}
+}, { userId }): Promise<CommentResult<{ comment: TimelineComment }>> => {
+  return createCommentAs({ userId }, input.projectId, input);
+});
 
-export async function updateComment(input: {
+export const updateComment = projectAction('comment', async (input: {
   projectId: string;
   commentId: string;
   body: string;
-}): Promise<CommentResult<{ editedAt: Date | null }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'comment');
-  if (!authz.ok) return authz;
-  return updateCommentAs({ userId: authz.userId }, input.projectId, input);
-}
+}, { userId }): Promise<CommentResult<{ editedAt: Date | null }>> => {
+  return updateCommentAs({ userId }, input.projectId, input);
+});
 
-export async function deleteComment(input: {
+export const deleteComment = projectAction('comment', async (input: {
   projectId: string;
   commentId: string;
-}): Promise<CommentResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'comment');
-  if (!authz.ok) return authz;
+}, { userId, role }): Promise<CommentResult> => {
   return deleteCommentAs(
-    { userId: authz.userId, canModerate: roleAllows(authz.role, 'admin') },
+    { userId, canModerate: roleAllows(role, 'admin') },
     input.projectId,
     input.commentId,
   );
-}
+});
 
-export async function toggleReaction(input: {
+export const toggleReaction = projectAction('comment', async (input: {
   projectId: string;
   commentId: string;
   emoji: string;
-}): Promise<CommentResult<{ reacted: boolean }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'comment');
-  if (!authz.ok) return authz;
-  return toggleReactionAs({ userId: authz.userId }, input.projectId, input);
-}
+}, { userId }): Promise<CommentResult<{ reacted: boolean }>> => {
+  return toggleReactionAs({ userId }, input.projectId, input);
+});
 
 /** Called after a description save; notifies people newly @mentioned in it. */
-export async function announceDescriptionMentions(input: {
+export const announceDescriptionMentions = projectAction('write', async (input: {
   projectId: string;
   ticketId: string;
   previous: string | null;
   next: string | null;
-}): Promise<CommentResult<{ mentions: string[] }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  return announceDescriptionMentionsAs({ userId: authz.userId }, input.projectId, input);
-}
+}, { userId }): Promise<CommentResult<{ mentions: string[] }>> => {
+  return announceDescriptionMentionsAs({ userId }, input.projectId, input);
+});

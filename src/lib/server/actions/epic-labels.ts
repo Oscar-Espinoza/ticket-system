@@ -10,15 +10,15 @@ import type { BatchItem } from 'drizzle-orm/batch';
 
 import { db } from '@/lib/db';
 import { epicLabelLinks, epicLabels, epics } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { deleteWithEpicEvent } from '@/lib/epic-writes';
 import { commitWithEvents } from '@/lib/events';
 import {
   fail,
   hexColor,
-  isFail,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -30,7 +30,8 @@ import {
 
 export type EpicLabelActionResult = ActionResult<{ label?: EpicLabelRow }, 'name' | 'color'>;
 
-const duplicate = () => fail(m.projects_err_label_duplicate(), 'name');
+const duplicate = () => refuse(m.projects_err_label_duplicate(), 'name');
+const notFound = () => refuse(m.projects_err_label_not_found());
 
 async function nameTaken(projectId: string, name: string, exceptId?: string) {
   const [row] = await db
@@ -48,26 +49,22 @@ async function nameTaken(projectId: string, name: string, exceptId?: string) {
 }
 
 async function loadLabel(projectId: string, id: unknown) {
-  if (typeof id !== 'string' || !id) return null;
+  if (typeof id !== 'string' || !id) return notFound();
   const [label] = await db
     .select({ id: epicLabels.id, name: epicLabels.name, color: epicLabels.color })
     .from(epicLabels)
     .where(and(eq(epicLabels.id, id), eq(epicLabels.projectId, projectId)))
     .limit(1);
-  return label ?? null;
+  return label ?? notFound();
 }
 
-export async function createEpicLabel(input: {
+export const createEpicLabel = projectAction('write', async (input: {
   projectId: string;
   name: string;
   color: string;
-}): Promise<EpicLabelActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicLabelActionResult> => {
   const name = requiredText(input.name, 'name', EPIC_LABEL_NAME_MAX);
-  if (isFail(name)) return name;
   const color = hexColor(input.color);
-  if (isFail(color)) return color;
 
   if (await nameTaken(input.projectId, name)) return duplicate();
   const label: EpicLabelRow = { id: crypto.randomUUID(), name, color };
@@ -78,7 +75,7 @@ export async function createEpicLabel(input: {
         {
           projectId: input.projectId,
           ticketId: null,
-          actorId: authz.userId,
+          actorId: userId,
           type: 'epic_label.created',
           data: { summary: `created epic label ${name}`, labelId: label.id, name },
         },
@@ -90,23 +87,19 @@ export async function createEpicLabel(input: {
   }
   refreshesData();
   return { ok: true, label };
-}
+});
 
-export async function updateEpicLabel(input: {
+export const updateEpicLabel = projectAction('write', async (input: {
   projectId: string;
   id: string;
   name?: string;
   color?: string;
-}): Promise<EpicLabelActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicLabelActionResult> => {
   const label = await loadLabel(input.projectId, input.id);
-  if (!label) return fail(m.projects_err_label_not_found());
 
   const changes: { name?: string; color?: string } = {};
   if (input.name !== undefined) {
     const name = requiredText(input.name, 'name', EPIC_LABEL_NAME_MAX);
-    if (isFail(name)) return name;
     if (name !== label.name) {
       if (await nameTaken(input.projectId, name, label.id)) return duplicate();
       changes.name = name;
@@ -114,7 +107,6 @@ export async function updateEpicLabel(input: {
   }
   if (input.color !== undefined) {
     const color = hexColor(input.color);
-    if (isFail(color)) return color;
     if (color !== label.color) changes.color = color;
   }
   if (Object.keys(changes).length === 0) return { ok: true, label };
@@ -132,7 +124,7 @@ export async function updateEpicLabel(input: {
         {
           projectId: input.projectId,
           ticketId: null,
-          actorId: authz.userId,
+          actorId: userId,
           type: 'epic_label.updated',
           data: {
             summary: changes.name
@@ -150,38 +142,33 @@ export async function updateEpicLabel(input: {
   }
   refreshesData();
   return { ok: true, label: next };
-}
+});
 
 /** Removes the label from every epic (links cascade). */
-export async function deleteEpicLabel(input: {
+export const deleteEpicLabel = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<EpicLabelActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicLabelActionResult> => {
   const label = await loadLabel(input.projectId, input.id);
-  if (!label) return fail(m.projects_err_label_not_found());
 
   const deleted = await deleteWithEpicEvent(epicLabels, label.id, {
     projectId: input.projectId,
     ticketId: null,
-    actorId: authz.userId,
+    actorId: userId,
     type: 'epic_label.deleted',
     data: { summary: `deleted epic label ${label.name}`, labelId: label.id, name: label.name },
   });
-  if (!deleted) return fail(m.projects_err_label_not_found());
+  if (!deleted) return notFound();
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Full replacement of the epic's labels. */
-export async function setEpicLabels(input: {
+export const setEpicLabels = projectAction('write', async (input: {
   projectId: string;
   epicId: string;
   labelIds: string[];
-}): Promise<EpicLabelActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<EpicLabelActionResult> => {
   const { projectId } = input;
   if (
     !Array.isArray(input.labelIds) ||
@@ -243,7 +230,7 @@ export async function setEpicLabels(input: {
     {
       projectId,
       ticketId: null,
-      actorId: authz.userId,
+      actorId: userId,
       type: 'epic.labels_changed',
       data: {
         summary,
@@ -256,4 +243,4 @@ export async function setEpicLabels(input: {
   ]);
   refreshesData();
   return { ok: true };
-}
+});

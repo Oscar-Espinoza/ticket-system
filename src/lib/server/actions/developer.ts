@@ -12,7 +12,7 @@ import { and, desc, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { githubPullRequests, projectIntegrations, projects } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { fail, refreshesData, type Fail } from '@/lib/server/action-kit';
 import { githubMessage, userOctokit } from '@/lib/github/client';
 import {
@@ -63,12 +63,10 @@ export interface PullRequestView {
   updatedAt: Date;
 }
 
-export async function getPullRequests(input: {
+export const getPullRequests = projectAction('read', async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<{ ok: true; pullRequests: PullRequestView[] } | Fail> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
+}): Promise<{ ok: true; pullRequests: PullRequestView[] } | Fail> => {
   if (typeof input.ticketId !== 'string') return fail(m.settings_err_issue_not_found());
   const rows = await db
     .select({
@@ -101,7 +99,7 @@ export async function getPullRequests(input: {
       checksState: isChecksState(row.checksState) ? row.checksState : null,
     })),
   };
-}
+});
 
 export interface VcsConnection {
   provider: VcsProvider;
@@ -219,14 +217,12 @@ async function connect(
   return { ok: true, repo: config.repo, ...webhook };
 }
 
-export async function connectGitlab(input: {
+export const connectGitlab = projectAction('admin', async (input: {
   projectId: string;
   baseUrl: string;
   repo: string;
   token: string;
-}): Promise<VcsConnectResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<VcsConnectResult> => {
   const baseUrl = normalizeGitlabUrl(input.baseUrl);
   if (!baseUrl) return fail(m.settings_err_gitlab_url());
   const path = clippedTextOrEmpty(input.repo, 300).replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
@@ -240,7 +236,7 @@ export async function connectGitlab(input: {
   } catch (err) {
     return fail(describeVcsError('gitlab', err, path));
   }
-  return connect(input.projectId, 'gitlab', authz.userId, {
+  return connect(input.projectId, 'gitlab', userId, {
     baseUrl,
     repo: remote.pathWithNamespace,
     remoteId: remote.id,
@@ -248,16 +244,14 @@ export async function connectGitlab(input: {
     defaultBranch: remote.defaultBranch,
     webhookId: null,
   }, token);
-}
+});
 
-export async function connectBitbucket(input: {
+export const connectBitbucket = projectAction('admin', async (input: {
   projectId: string;
   repo: string;
   token: string;
   username?: string | null;
-}): Promise<VcsConnectResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<VcsConnectResult> => {
   const repo = clippedTextOrEmpty(input.repo, 200).replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
   if (!isBitbucketRepo(repo)) return fail(m.settings_err_bitbucket_repo());
   const token = clippedTextOrEmpty(input.token, TOKEN_MAX);
@@ -271,22 +265,20 @@ export async function connectBitbucket(input: {
   } catch (err) {
     return fail(describeVcsError('bitbucket', err, repo));
   }
-  return connect(input.projectId, 'bitbucket', authz.userId, {
+  return connect(input.projectId, 'bitbucket', userId, {
     repo: remote.fullName,
     webUrl: remote.webUrl,
     defaultBranch: remote.defaultBranch,
     webhookId: null,
     username,
   }, token);
-}
+});
 
 /** Re-create the hook with a fresh secret (e.g. after fixing the public URL). */
-export async function registerIntegrationWebhook(input: {
+export const registerIntegrationWebhook = projectAction('admin', async (input: {
   projectId: string;
   provider: HookHost;
-}): Promise<VcsConnectResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}): Promise<VcsConnectResult> => {
   if (!isHookHost(input.provider)) return fail(m.settings_err_unknown_provider());
   const row = await getProjectIntegration<HookConfig>(input.projectId, input.provider);
   if (!row) return fail(m.settings_dev_not_connected());
@@ -303,14 +295,12 @@ export async function registerIntegrationWebhook(input: {
   const webhook = await registerHook(input.provider, row.id, config, token, secret);
   refreshesData();
   return { ok: true, repo: row.config.repo, ...webhook };
-}
+});
 
-export async function disconnectIntegration(input: {
+export const disconnectIntegration = projectAction('admin', async (input: {
   projectId: string;
   provider: string;
-}): Promise<{ ok: true; warning?: string } | Fail> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}): Promise<{ ok: true; warning?: string } | Fail> => {
   if (!isIntegrationProvider(input.provider)) return fail(m.settings_err_unknown_provider());
   const row = await getProjectIntegration<Partial<GitlabConfig & BitbucketConfig>>(input.projectId, input.provider);
   if (!row) return { ok: true };
@@ -333,15 +323,13 @@ export async function disconnectIntegration(input: {
   await db.delete(projectIntegrations).where(eq(projectIntegrations.id, row.id));
   refreshesData();
   return { ok: true, warning };
-}
+});
 
-export async function connectSentry(input: {
+export const connectSentry = projectAction('admin', async (input: {
   projectId: string;
   clientSecret: string;
   authToken?: string | null;
-}): Promise<{ ok: true; webhookUrl: string } | Fail> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<{ ok: true; webhookUrl: string } | Fail> => {
   const clientSecret = clippedTextOrEmpty(input.clientSecret, 200);
   if (clientSecret.length < 16 || /\s/.test(clientSecret)) {
     return fail(m.settings_err_sentry_secret());
@@ -352,7 +340,7 @@ export async function connectSentry(input: {
     config: {},
     secret: clientSecret,
     token: authToken ? await encryptToken(authToken) : null,
-    createdById: authz.userId,
+    createdById: userId,
     updatedAt: now,
   };
   const [row] = await db
@@ -362,7 +350,7 @@ export async function connectSentry(input: {
     .returning({ id: projectIntegrations.id });
   refreshesData();
   return { ok: true, webhookUrl: integrationWebhookUrl('sentry', row.id) };
-}
+});
 
 export type GithubWebhookHealth =
   | { ok: true; status: 'current' }

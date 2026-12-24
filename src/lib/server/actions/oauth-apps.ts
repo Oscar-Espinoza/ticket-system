@@ -4,6 +4,7 @@
 // and hashes secrets; we validate input first for friendly errors. The
 // plaintext client secret is returned exactly once (create / rotate).
 
+import { userAction } from '@/lib/action-auth';
 import { m } from '@/lib/i18n';
 import { headers } from '@/lib/kit/request';
 import { and, count, eq } from 'drizzle-orm';
@@ -18,13 +19,11 @@ import {
 } from '@/db/schema';
 import {
   fail,
-  isFail,
-  NOT_AUTHENTICATED,
+  
   refreshesData,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
-import { sessionUserId } from '@/lib/session';
 import {
   APP_NAME_MAX,
   CLIENT_URI_MAX,
@@ -92,18 +91,14 @@ function parseRedirectUris(raw: unknown): Result<{ uris: string[] }> {
   return { ok: true, uris };
 }
 
-export async function createOAuthApp(input: {
+export const createOAuthApp = userAction(async (input: {
   name: string;
   redirectUris: string;
   logoUrl?: string;
   homepageUrl?: string;
   kind: 'confidential' | 'public';
-}): Promise<Result<{ app: OAuthAppView; clientSecret: string | null }>> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
-
+}, { userId }): Promise<Result<{ app: OAuthAppView; clientSecret: string | null }>> => {
   const name = requiredText(input?.name, 'name', APP_NAME_MAX);
-  if (isFail(name)) return name;
   const redirects = parseRedirectUris(input.redirectUris);
   if (!redirects.ok) return redirects;
   const logo = optionalUrl(input.logoUrl, 'logoUrl', m.settings_err_label_logo());
@@ -151,13 +146,11 @@ export async function createOAuthApp(input: {
   } catch (err) {
     return fail(authErrorMessage(err, m.settings_err_register_app()));
   }
-}
+});
 
-export async function rotateOAuthAppSecret(input: {
+export const rotateOAuthAppSecret = userAction(async (input: {
   clientId: string;
-}): Promise<Result<{ clientSecret: string }>> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+}): Promise<Result<{ clientSecret: string }>> => {
   if (typeof input?.clientId !== 'string') return fail(m.settings_err_app_not_found());
   try {
     const rotated = await auth.api.rotateClientSecret({
@@ -169,11 +162,9 @@ export async function rotateOAuthAppSecret(input: {
   } catch (err) {
     return fail(authErrorMessage(err, m.settings_err_rotate_secret()));
   }
-}
+});
 
-export async function deleteOAuthApp(input: { clientId: string }): Promise<Result> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const deleteOAuthApp = userAction(async (input: { clientId: string }): Promise<Result> => {
   if (typeof input?.clientId !== 'string') return fail(m.settings_err_app_not_found());
   try {
     // Tokens and consents cascade with the client row.
@@ -186,15 +177,13 @@ export async function deleteOAuthApp(input: { clientId: string }): Promise<Resul
   } catch (err) {
     return fail(authErrorMessage(err, m.settings_err_delete_app()));
   }
-}
+});
 
 /**
  * Revoke an app the user authorized: drop the consent AND every token the app
  * holds for this user (the plugin's delete-consent leaves tokens alive).
  */
-export async function revokeOAuthConsent(input: { id: string }): Promise<Result> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const revokeOAuthConsent = userAction(async (input: { id: string }, { userId }): Promise<Result> => {
   if (typeof input?.id !== 'string') return fail(m.settings_err_authorization_not_found());
 
   const [consent] = await db
@@ -219,4 +208,4 @@ export async function revokeOAuthConsent(input: { id: string }): Promise<Result>
   ]);
   refreshesData();
   return { ok: true };
-}
+});

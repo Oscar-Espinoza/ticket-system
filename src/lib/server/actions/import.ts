@@ -11,10 +11,10 @@ import type { Octokit } from '@octokit/rest';
 import { db } from '@/lib/db';
 import { labels, projectMembers, projects, tickets, users } from '@/db/schema';
 import { projectStatesQuery } from '@/lib/workflow-server';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction } from '@/lib/action-auth';
 import { isHexColor } from '@/lib/colors';
 import { LABEL_NAME_MAX } from '@/lib/label-model';
-import { fail, refreshesData, type Fail } from '@/lib/server/action-kit';
+import { fail, refreshesData, refuse, Refusal, type ActionResult, type Fail } from '@/lib/server/action-kit';
 import { getGitHubToken } from '@/lib/github-token';
 import { octokitFor } from '@/lib/github/client';
 import { isDateString } from '@/lib/dates';
@@ -156,12 +156,10 @@ function withFooter(description: string | null, source: ImportSource | null): st
   return body ? `${body}\n\n---\n${footer}` : footer;
 }
 
-export async function importIssues(input: {
+export const importIssues = projectAction('write', async (input: {
   projectId: string;
   records: unknown[];
-}): Promise<({ ok: true } & ImportChunkResult) | Fail> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<({ ok: true } & ImportChunkResult) | Fail> => {
   const { projectId } = input;
   if (!Array.isArray(input.records) || input.records.length > IMPORT_CHUNK) {
     return fail(m.auth_import_chunk({ max: IMPORT_CHUNK }));
@@ -248,7 +246,7 @@ export async function importIssues(input: {
     const parentId = record.parent ? issueByMarker.get(sourceMarker(record.parent)) : undefined;
     try {
       const created = await createIssue(
-        { userId: authz.userId },
+        { userId },
         projectId,
         {
           title: record.title,
@@ -281,7 +279,7 @@ export async function importIssues(input: {
     refreshesData();
   }
   return { ok: true, ...result };
-}
+});
 
 type GitHubFail = Fail & { reason?: 'no-token' };
 
@@ -399,15 +397,14 @@ export async function fetchGitHubIssues(input: {
   return { ok: true, records, open: records.length - closed, closed, truncated };
 }
 
-type ExternalFail = Fail;
-
 const TOKEN_MAX = 500;
 
 function readToken(value: unknown): string | null {
   return typeof value === 'string' && value.trim() && value.length <= TOKEN_MAX ? value.trim() : null;
 }
 
-function externalError(provider: string, err: unknown): ExternalFail {
+function externalError(provider: string, err: unknown): Fail {
+  if (err instanceof Refusal) throw err;
   if (err instanceof VcsHttpError) {
     if (err.status >= 500 || err.status === 0) console.error(`[import] ${provider} failed`, err);
     return fail(describeImportError(provider, err.status, err.message));
@@ -416,101 +413,64 @@ function externalError(provider: string, err: unknown): ExternalFail {
   return fail(m.auth_import_provider_unreachable({ provider }));
 }
 
-/** Write access to the project plus a token; the token only authenticates upstream. */
-async function external(projectId: unknown, token: unknown): Promise<{ ok: true; token: string } | ExternalFail> {
-  const authz = await authorizeProjectAction(projectId, 'write');
-  if (!authz.ok) return authz;
-  const value = readToken(token);
-  if (!value) return fail(m.auth_import_token_required());
-  return { ok: true, token: value };
-}
+/** Write access to the project plus a token, which only authenticates upstream; `body` reads from there. */
+const externalAction = <I extends { projectId: string; token: string }, R extends object>(
+  provider: string,
+  body: (input: I, token: string) => Promise<R>,
+) =>
+  projectAction('write', async (input: I): Promise<ActionResult<R>> => {
+    const token = readToken(input.token);
+    if (!token) return fail(m.auth_import_token_required());
+    try {
+      return { ok: true, ...(await body(input, token)) };
+    } catch (err) {
+      return externalError(provider, err);
+    }
+  });
 
 const GID_RE = /^\d{1,30}$/;
+type Token = { projectId: string; token: string };
 
-export async function listAsanaWorkspacesAction(input: {
-  projectId: string;
-  token: string;
-}): Promise<{ ok: true; workspaces: AsanaOption[] } | ExternalFail> {
-  const auth = await external(input?.projectId, input?.token);
-  if (!auth.ok) return auth;
-  try {
-    return { ok: true, workspaces: await listAsanaWorkspaces(auth.token) };
-  } catch (err) {
-    return externalError('Asana', err);
-  }
-}
+export const listAsanaWorkspacesAction = externalAction(
+  'Asana',
+  async (_input: Token, token): Promise<{ workspaces: AsanaOption[] }> => ({
+    workspaces: await listAsanaWorkspaces(token),
+  }),
+);
 
-export async function listAsanaProjectsAction(input: {
-  projectId: string;
-  token: string;
-  workspace: string;
-}): Promise<{ ok: true; projects: AsanaOption[] } | ExternalFail> {
-  const auth = await external(input?.projectId, input?.token);
-  if (!auth.ok) return auth;
-  if (typeof input.workspace !== 'string' || !GID_RE.test(input.workspace)) {
-    return fail(m.auth_import_pick_workspace_error());
-  }
-  try {
-    return { ok: true, projects: await listAsanaProjects(auth.token, input.workspace) };
-  } catch (err) {
-    return externalError('Asana', err);
-  }
-}
+export const listAsanaProjectsAction = externalAction(
+  'Asana',
+  async (input: Token & { workspace: string }, token): Promise<{ projects: AsanaOption[] }> => {
+    if (typeof input.workspace !== 'string' || !GID_RE.test(input.workspace)) {
+      refuse(m.auth_import_pick_workspace_error());
+    }
+    return { projects: await listAsanaProjects(token, input.workspace) };
+  },
+);
 
-export async function fetchAsanaTasksAction(input: {
-  projectId: string;
-  token: string;
-  project: string;
-  includeCompleted: boolean;
-}): Promise<({ ok: true } & ExternalFetchResult) | ExternalFail> {
-  const auth = await external(input?.projectId, input?.token);
-  if (!auth.ok) return auth;
-  if (typeof input.project !== 'string' || !GID_RE.test(input.project)) {
-    return fail(m.auth_import_pick_project_error());
-  }
-  try {
-    return { ok: true, ...(await fetchAsanaTasks(auth.token, input.project, input.includeCompleted === true)) };
-  } catch (err) {
-    return externalError('Asana', err);
-  }
-}
+export const fetchAsanaTasksAction = externalAction(
+  'Asana',
+  async (input: Token & { project: string; includeCompleted: boolean }, token): Promise<ExternalFetchResult> => {
+    if (typeof input.project !== 'string' || !GID_RE.test(input.project)) refuse(m.auth_import_pick_project_error());
+    return fetchAsanaTasks(token, input.project, input.includeCompleted === true);
+  },
+);
 
-export async function listShortcutSourcesAction(input: {
-  projectId: string;
-  token: string;
-}): Promise<{ ok: true; workflows: ShortcutOption[]; projects: ShortcutOption[] } | ExternalFail> {
-  const auth = await external(input?.projectId, input?.token);
-  if (!auth.ok) return auth;
-  try {
-    return { ok: true, ...(await listShortcutSources(auth.token)) };
-  } catch (err) {
-    return externalError('Shortcut', err);
-  }
-}
+export const listShortcutSourcesAction = externalAction(
+  'Shortcut',
+  (_input: Token, token): Promise<{ workflows: ShortcutOption[]; projects: ShortcutOption[] }> =>
+    listShortcutSources(token),
+);
 
-export async function fetchShortcutStoriesAction(input: {
-  projectId: string;
-  token: string;
-  source: { kind: 'workflow' | 'project'; id: number };
-  includeCompleted: boolean;
-}): Promise<({ ok: true } & ExternalFetchResult) | ExternalFail> {
-  const auth = await external(input?.projectId, input?.token);
-  if (!auth.ok) return auth;
-  const source = input.source;
-  if (
-    !source ||
-    (source.kind !== 'workflow' && source.kind !== 'project') ||
-    !Number.isSafeInteger(source.id) ||
-    source.id <= 0
-  ) {
-    return fail(m.auth_import_pick_source_error());
-  }
-  try {
-    return {
-      ok: true,
-      ...(await fetchShortcutStories(auth.token, { kind: source.kind, id: source.id }, input.includeCompleted === true)),
-    };
-  } catch (err) {
-    return externalError('Shortcut', err);
-  }
-}
+type ShortcutSource = { kind: 'workflow' | 'project'; id: number };
+
+export const fetchShortcutStoriesAction = externalAction(
+  'Shortcut',
+  async (input: Token & { source: ShortcutSource; includeCompleted: boolean }, token): Promise<ExternalFetchResult> => {
+    const { kind, id } = input.source ?? {};
+    if ((kind !== 'workflow' && kind !== 'project') || !Number.isSafeInteger(id) || id <= 0) {
+      return refuse(m.auth_import_pick_source_error());
+    }
+    return fetchShortcutStories(token, { kind, id }, input.includeCompleted === true);
+  },
+);

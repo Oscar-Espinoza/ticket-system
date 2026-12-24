@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projectTemplates } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction, userAction } from '@/lib/action-auth';
 import {
   readProjectTemplates,
   snapshotProject,
@@ -17,10 +17,10 @@ import {
 } from '@/lib/project-templates';
 import {
   fail,
-  isFail,
   NOT_AUTHENTICATED,
   optionalText,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -34,30 +34,24 @@ export type ProjectTemplateResult = ActionResult<{ template?: ProjectTemplateRow
 
 const NAME_MAX = 60;
 const DESCRIPTION_MAX = 500;
-const notFound = () => fail(m.projects_err_template_not_found());
+const notFound = () => refuse(m.projects_err_template_not_found());
 
-function validate(input: { name?: unknown; description?: unknown }) {
-  const name = requiredText(input.name, 'name', NAME_MAX);
-  if (isFail(name)) return name;
-  const description = optionalText(input.description, 'description', DESCRIPTION_MAX);
-  if (isFail(description)) return description;
-  return { ok: true as const, name, description };
+/** What create and update both write. */
+async function readFields(input: { name: string; description?: string; workspaceId?: string | null }, userId: string) {
+  return {
+    name: requiredText(input.name, 'name', NAME_MAX),
+    description: optionalText(input.description, 'description', DESCRIPTION_MAX),
+    workspaceId: await readWorkspace(input.workspaceId, userId),
+  };
 }
 
 /** null = private; otherwise the viewer must belong to the workspace. */
-async function resolveWorkspace(
-  workspaceId: unknown,
-  userId: string,
-): Promise<ActionResult<{ id: string | null }, Field>> {
-  if (workspaceId === null || workspaceId === undefined || workspaceId === '') {
-    return { ok: true, id: null };
-  }
-  if (typeof workspaceId !== 'string') return fail(m.projects_err_invalid_workspace(), 'workspaceId');
+async function readWorkspace(workspaceId: unknown, userId: string): Promise<string | null> {
+  if (workspaceId === null || workspaceId === undefined || workspaceId === '') return null;
+  if (typeof workspaceId !== 'string') refuse(m.projects_err_invalid_workspace(), 'workspaceId');
   const membership = await getWorkspaceMembership(workspaceId, userId);
-  if (!membership || membership.workspaceId !== workspaceId) {
-    return fail(m.projects_err_not_in_workspace(), 'workspaceId');
-  }
-  return { ok: true, id: workspaceId };
+  if (membership?.workspaceId !== workspaceId) refuse(m.projects_err_not_in_workspace(), 'workspaceId');
+  return workspaceId;
 }
 
 /** Templates the viewer can use (own + shared with their workspaces). */
@@ -69,22 +63,15 @@ export async function listProjectTemplates(): Promise<
   return { ok: true, templates: await readProjectTemplates(session.user.id) };
 }
 
-export async function createProjectTemplate(input: {
+const MANAGED = { level: 'admin', forbidden: () => refuse(m.projects_err_need_project_admin(), 'projectId') } as const;
+
+export const createProjectTemplate = projectAction(MANAGED, async (input: {
   projectId: string;
   name: string;
   description?: string;
   workspaceId?: string | null;
-}): Promise<ProjectTemplateResult> {
-  const auth = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!auth.ok) {
-    return auth.error === 'Forbidden'
-      ? fail(m.projects_err_need_project_admin(), 'projectId')
-      : auth;
-  }
-  const fields = validate(input);
-  if (!fields.ok) return fields;
-  const workspace = await resolveWorkspace(input.workspaceId, auth.userId);
-  if (!workspace.ok) return workspace;
+}, { userId }): Promise<ProjectTemplateResult> => {
+  const fields = await readFields(input, userId);
 
   const config = await snapshotProject(input.projectId);
   if (!config) return fail(m.projects_err_project_not_found(), 'projectId');
@@ -93,58 +80,47 @@ export async function createProjectTemplate(input: {
   const now = new Date();
   await db.insert(projectTemplates).values({
     id,
-    ownerId: auth.userId,
-    workspaceId: workspace.id,
-    name: fields.name,
-    description: fields.description,
+    ownerId: userId,
+    ...fields,
     config: config as unknown as Record<string, unknown>,
     createdAt: now,
     updatedAt: now,
   });
   refreshesData();
-  const [template] = await readProjectTemplates(auth.userId, id);
+  const [template] = await readProjectTemplates(userId, id);
   return { ok: true, template };
-}
+});
 
-export async function updateProjectTemplate(input: {
+export const updateProjectTemplate = userAction(async (input: {
   id: string;
   name: string;
   description?: string;
   workspaceId?: string | null;
-}): Promise<ProjectTemplateResult> {
-  const session = await getSession();
-  if (!session?.user) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ProjectTemplateResult> => {
   if (typeof input?.id !== 'string' || !input.id) return notFound();
-  const fields = validate(input);
-  if (!fields.ok) return fields;
-  const workspace = await resolveWorkspace(input.workspaceId, session.user.id);
-  if (!workspace.ok) return workspace;
+  const fields = await readFields(input, userId);
 
   const updated = await db
     .update(projectTemplates)
-    .set({
-      name: fields.name,
-      description: fields.description,
-      workspaceId: workspace.id,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(projectTemplates.id, input.id), eq(projectTemplates.ownerId, session.user.id)))
+    .set({ ...fields, updatedAt: new Date() })
+    .where(and(eq(projectTemplates.id, input.id), eq(projectTemplates.ownerId, userId)))
     .returning({ id: projectTemplates.id });
   if (updated.length === 0) return notFound();
   refreshesData();
-  const [template] = await readProjectTemplates(session.user.id, input.id);
+  const [template] = await readProjectTemplates(userId, input.id);
   return { ok: true, template };
-}
+});
 
-export async function deleteProjectTemplate(input: { id: string }): Promise<ProjectTemplateResult> {
-  const session = await getSession();
-  if (!session?.user) return NOT_AUTHENTICATED;
+export const deleteProjectTemplate = userAction(async (
+  input: { id: string },
+  { userId },
+): Promise<ProjectTemplateResult> => {
   if (typeof input?.id !== 'string' || !input.id) return notFound();
   const deleted = await db
     .delete(projectTemplates)
-    .where(and(eq(projectTemplates.id, input.id), eq(projectTemplates.ownerId, session.user.id)))
+    .where(and(eq(projectTemplates.id, input.id), eq(projectTemplates.ownerId, userId)))
     .returning({ id: projectTemplates.id });
   if (deleted.length === 0) return notFound();
   refreshesData();
   return { ok: true };
-}
+});

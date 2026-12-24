@@ -8,16 +8,16 @@ import type { BatchItem } from 'drizzle-orm/batch';
 
 import { db } from '@/lib/db';
 import { customerRequests, customers, projects, tickets } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { commitWithEvents } from '@/lib/events';
 import { getMemberProject } from '@/lib/project-access';
 import {
   fail,
-  isFail,
   refreshesData,
+  refuse,
   requiredText,
+  sentFields,
   type ActionResult,
-  type Fail,
 } from '@/lib/server/action-kit';
 import { getCustomerOptions, getIssueCustomerRequests } from '@/lib/customers';
 import {
@@ -42,7 +42,8 @@ import { formatIssueKey } from '@/lib/tickets';
 
 export type CustomerActionResult<T = object> = ActionResult<T>;
 
-const deny = (error: string) => fail(error === 'Forbidden' ? m.auth_customers_forbidden() : error);
+const forbidden = m.auth_customers_forbidden;
+const WRITE = { level: 'write', forbidden } as const;
 
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 64;
@@ -62,22 +63,16 @@ export interface CustomerInput {
   notes?: string | null;
 }
 
-type CustomerChanges = Partial<{
-  name: string;
-  domains: string[];
-  status: CustomerStatus;
-  tier: string | null;
-  revenue: number | null;
-  size: number | null;
-  ownerId: string | null;
-  notes: string | null;
-}>;
-
-function validAmount(value: unknown, field: 'revenue' | 'size'): number | null | Fail {
+function validAmount(value: unknown, field: 'revenue' | 'size'): number | null {
   if (value == null || value === '') return null;
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fail(field === 'revenue' ? m.auth_customers_revenue_not_number() : m.auth_customers_size_not_number(), field);
+  const revenue = field === 'revenue';
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    refuse(revenue ? m.auth_customers_revenue_not_number() : m.auth_customers_size_not_number(), field);
+  }
   const rounded = Math.round(value);
-  if (rounded < 0 || rounded > INT_MAX) return fail(field === 'revenue' ? m.auth_customers_revenue_out_of_range() : m.auth_customers_size_out_of_range(), field);
+  if (rounded < 0 || rounded > INT_MAX) {
+    refuse(revenue ? m.auth_customers_revenue_out_of_range() : m.auth_customers_size_out_of_range(), field);
+  }
   return rounded;
 }
 
@@ -85,20 +80,20 @@ async function validDomains(
   projectId: string,
   value: unknown,
   exceptId: string | null,
-): Promise<string[] | Fail> {
-  if (!Array.isArray(value)) return fail(m.auth_customers_invalid_domains(), 'domains');
+): Promise<string[]> {
+  if (!Array.isArray(value)) refuse(m.auth_customers_invalid_domains(), 'domains');
   const domains: string[] = [];
   for (const raw of value) {
-    if (typeof raw !== 'string') return fail(m.auth_customers_invalid_domains(), 'domains');
+    if (typeof raw !== 'string') refuse(m.auth_customers_invalid_domains(), 'domains');
     const domain = normalizeDomain(raw);
-    if (!domain) return fail(m.auth_customers_domain_invalid({ domain: raw.slice(0, 60) }), 'domains');
+    if (!domain) refuse(m.auth_customers_domain_invalid({ domain: raw.slice(0, 60) }), 'domains');
     if (isPublicMailDomain(domain)) {
-      return fail(m.auth_customers_domain_public({ domain }), 'domains');
+      refuse(m.auth_customers_domain_public({ domain }), 'domains');
     }
     if (!domains.includes(domain)) domains.push(domain);
   }
   if (domains.length > CUSTOMER_DOMAINS_MAX) {
-    return fail(m.auth_customers_domains_max({ max: CUSTOMER_DOMAINS_MAX }), 'domains');
+    refuse(m.auth_customers_domains_max({ max: CUSTOMER_DOMAINS_MAX }), 'domains');
   }
   if (domains.length === 0) return domains;
 
@@ -116,91 +111,60 @@ async function validDomains(
     .limit(1);
   if (taken) {
     const clash = domains.find((d) => taken.domains.includes(d));
-    return fail(m.auth_customers_domain_clash({ domain: clash ?? '', customer: taken.name }), 'domains');
+    refuse(m.auth_customers_domain_clash({ domain: clash ?? '', customer: taken.name }), 'domains');
   }
   return domains;
 }
 
 /** Validates the provided fields (absent = untouched). */
-async function validateCustomerInput(
-  projectId: string,
-  input: CustomerInput,
-  exceptId: string | null,
-): Promise<CustomerChanges | Fail> {
-  if (typeof input !== 'object' || input === null) return fail(m.auth_customers_invalid_input());
-  const changes: CustomerChanges = {};
-  if (input.name !== undefined) {
-    const value = requiredText(input.name, 'name', CUSTOMER_NAME_MAX);
-    if (isFail(value)) return value;
-    changes.name = value;
-  }
-  if (input.status !== undefined) {
-    if (!isCustomerStatus(input.status)) return fail(m.auth_customers_invalid_status(), 'status');
-    changes.status = input.status;
-  }
-  if (input.tier !== undefined) {
-    if (input.tier !== null && typeof input.tier !== 'string') return fail(m.auth_customers_invalid_tier(), 'tier');
-    const tier = input.tier?.trim() ?? '';
-    if (tier.length > CUSTOMER_TIER_MAX) {
-      return fail(m.auth_customers_tier_max({ max: CUSTOMER_TIER_MAX }), 'tier');
-    }
-    changes.tier = tier || null;
-  }
-  if (input.revenue !== undefined) {
-    const value = validAmount(input.revenue, 'revenue');
-    if (isFail(value)) return value;
-    changes.revenue = value;
-  }
-  if (input.size !== undefined) {
-    const value = validAmount(input.size, 'size');
-    if (isFail(value)) return value;
-    changes.size = value;
-  }
-  if (input.notes !== undefined) {
-    if (input.notes !== null && typeof input.notes !== 'string') return fail(m.auth_customers_invalid_notes(), 'notes');
-    if ((input.notes?.length ?? 0) > CUSTOMER_NOTES_MAX) {
-      return fail(m.auth_customers_notes_max({ max: formatNumber(CUSTOMER_NOTES_MAX) }), 'notes');
-    }
-    changes.notes = input.notes?.trim() ? input.notes : null;
-  }
-  if (input.ownerId !== undefined) {
-    if (input.ownerId !== null && !isId(input.ownerId)) return fail(m.auth_customers_invalid_owner(), 'ownerId');
-    if (input.ownerId && !(await getMemberProject(projectId, input.ownerId))) {
-      return fail(m.auth_customers_owner_not_member(), 'ownerId');
-    }
-    changes.ownerId = input.ownerId;
-  }
-  if (input.domains !== undefined) {
-    const value = await validDomains(projectId, input.domains, exceptId);
-    if (isFail(value)) return value;
-    changes.domains = value;
-  }
-  return changes;
+async function validateCustomerInput(projectId: string, input: CustomerInput, exceptId: string | null) {
+  if (typeof input !== 'object' || input === null) refuse(m.auth_customers_invalid_input());
+  return sentFields(input, {
+    name: (value) => requiredText(value, 'name', CUSTOMER_NAME_MAX),
+    status: (value) => (isCustomerStatus(value) ? value : refuse(m.auth_customers_invalid_status(), 'status')),
+    tier: (value) => {
+      if (value !== null && typeof value !== 'string') refuse(m.auth_customers_invalid_tier(), 'tier');
+      const tier = value?.trim() ?? '';
+      if (tier.length > CUSTOMER_TIER_MAX) refuse(m.auth_customers_tier_max({ max: CUSTOMER_TIER_MAX }), 'tier');
+      return tier || null;
+    },
+    revenue: (value) => validAmount(value, 'revenue'),
+    size: (value) => validAmount(value, 'size'),
+    notes: (value) => {
+      if (value !== null && typeof value !== 'string') refuse(m.auth_customers_invalid_notes(), 'notes');
+      if ((value?.length ?? 0) > CUSTOMER_NOTES_MAX) {
+        refuse(m.auth_customers_notes_max({ max: formatNumber(CUSTOMER_NOTES_MAX) }), 'notes');
+      }
+      return value?.trim() ? value : null;
+    },
+    ownerId: async (value) => {
+      if (value !== null && !isId(value)) refuse(m.auth_customers_invalid_owner(), 'ownerId');
+      if (value && !(await getMemberProject(projectId, value))) refuse(m.auth_customers_owner_not_member(), 'ownerId');
+      return value;
+    },
+    domains: (value) => validDomains(projectId, value, exceptId),
+  });
 }
 
-async function loadCustomer(projectId: string, customerId: unknown) {
-  if (!isId(customerId)) return null;
+async function loadCustomer(projectId: string, customerId: unknown, field?: string) {
+  if (!isId(customerId)) refuse(m.auth_customers_not_found(), field);
   const [row] = await db
     .select({ id: customers.id, name: customers.name })
     .from(customers)
     .where(and(eq(customers.id, customerId), eq(customers.projectId, projectId)))
     .limit(1);
-  return row ?? null;
+  return row ?? refuse(m.auth_customers_not_found(), field);
 }
 
 // ---------------------------------------------------------------------------
 // Customers
 // ---------------------------------------------------------------------------
 
-export async function createCustomer(
+export const createCustomer = projectAction(WRITE, async (
   input: { projectId: string } & CustomerInput,
-): Promise<CustomerActionResult<{ id: string }>> {
-  const gate = await authorizeProjectAction(input?.projectId, 'write');
-  if (!gate.ok) return deny(gate.error);
-  const projectId = input.projectId;
-
+): Promise<CustomerActionResult<{ id: string }>> => {
+  const { projectId } = input;
   const changes = await validateCustomerInput(projectId, { ...input, name: input.name ?? '' }, null);
-  if (isFail(changes)) return changes;
 
   const now = new Date();
   const id = crypto.randomUUID();
@@ -220,20 +184,16 @@ export async function createCustomer(
   });
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function updateCustomer(input: {
+export const updateCustomer = projectAction(WRITE, async (input: {
   projectId: string;
   id: string;
   patch: CustomerInput;
-}): Promise<CustomerActionResult> {
-  const gate = await authorizeProjectAction(input?.projectId, 'write');
-  if (!gate.ok) return deny(gate.error);
+}): Promise<CustomerActionResult> => {
   const customer = await loadCustomer(input.projectId, input.id);
-  if (!customer) return fail(m.auth_customers_not_found());
 
   const changes = await validateCustomerInput(input.projectId, input.patch, customer.id);
-  if (isFail(changes)) return changes;
   if (Object.keys(changes).length === 0) return { ok: true };
 
   await db
@@ -242,23 +202,20 @@ export async function updateCustomer(input: {
     .where(and(eq(customers.id, customer.id), eq(customers.projectId, input.projectId)));
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Admins only. Requests stay on their issues, unlinked (FK set null). */
-export async function deleteCustomer(input: {
+export const deleteCustomer = projectAction({ level: 'admin', forbidden }, async (input: {
   projectId: string;
   id: string;
-}): Promise<CustomerActionResult> {
-  const gate = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!gate.ok) return deny(gate.error);
+}): Promise<CustomerActionResult> => {
   const customer = await loadCustomer(input.projectId, input.id);
-  if (!customer) return fail(m.auth_customers_not_found());
   await db
     .delete(customers)
     .where(and(eq(customers.id, customer.id), eq(customers.projectId, input.projectId)));
   refreshesData();
   return { ok: true };
-}
+});
 
 // ---------------------------------------------------------------------------
 // Customer requests on an issue
@@ -280,12 +237,10 @@ async function loadTicket(projectId: string, ticketId: unknown) {
   return row ? { id: row.id, key: formatIssueKey(row.ticketKey, row.number), title: row.title } : null;
 }
 
-export async function getIssueCustomers(input: {
+export const getIssueCustomers = projectAction({ level: 'read', forbidden }, async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<CustomerActionResult<{ requests: IssueCustomerRequest[]; customers: CustomerOption[] }>> {
-  const gate = await authorizeProjectAction(input?.projectId, 'read');
-  if (!gate.ok) return deny(gate.error);
+}): Promise<CustomerActionResult<{ requests: IssueCustomerRequest[]; customers: CustomerOption[] }>> => {
   const ticket = await loadTicket(input.projectId, input.ticketId);
   if (!ticket) return fail(m.auth_customers_issue_not_found());
   const [requests, options] = await Promise.all([
@@ -293,9 +248,9 @@ export async function getIssueCustomers(input: {
     getCustomerOptions(input.projectId),
   ]);
   return { ok: true, requests, customers: options };
-}
+});
 
-export async function addCustomerRequest(input: {
+export const addCustomerRequest = projectAction(WRITE, async (input: {
   projectId: string;
   ticketId: string;
   /** An existing customer… */
@@ -304,9 +259,7 @@ export async function addCustomerRequest(input: {
   newCustomerName?: string | null;
   importance?: Importance | null;
   body?: string;
-}): Promise<CustomerActionResult<{ id: string; customerId: string }>> {
-  const gate = await authorizeProjectAction(input?.projectId, 'write');
-  if (!gate.ok) return deny(gate.error);
+}, { userId }): Promise<CustomerActionResult<{ id: string; customerId: string }>> => {
   const { projectId } = input;
 
   const ticket = await loadTicket(projectId, input.ticketId);
@@ -323,11 +276,9 @@ export async function addCustomerRequest(input: {
   const writes: BatchItem<'pg'>[] = [];
   let customer: { id: string; name: string } | null = null;
   if (input.customerId) {
-    customer = await loadCustomer(projectId, input.customerId);
-    if (!customer) return fail(m.auth_customers_not_found(), 'customerId');
+    customer = await loadCustomer(projectId, input.customerId, 'customerId');
   } else {
     const name = requiredText(input.newCustomerName, 'name', CUSTOMER_NAME_MAX);
-    if (isFail(name)) return name;
     customer = { id: crypto.randomUUID(), name };
     writes.push(
       db.insert(customers).values({
@@ -359,7 +310,7 @@ export async function addCustomerRequest(input: {
     {
       projectId,
       ticketId: ticket.id,
-      actorId: gate.userId,
+      actorId: userId,
       type: 'customer.request_added',
       data: {
         key: ticket.key,
@@ -375,10 +326,10 @@ export async function addCustomerRequest(input: {
   ]);
   refreshesData();
   return { ok: true, id, customerId: customer.id };
-}
+});
 
 async function loadRequest(projectId: string, requestId: unknown) {
-  if (!isId(requestId)) return null;
+  if (!isId(requestId)) refuse(m.auth_customers_request_not_found());
   const [row] = await db
     .select({
       id: customerRequests.id,
@@ -390,35 +341,24 @@ async function loadRequest(projectId: string, requestId: unknown) {
     .leftJoin(customers, eq(customerRequests.customerId, customers.id))
     .where(and(eq(customerRequests.id, requestId), eq(customerRequests.projectId, projectId)))
     .limit(1);
-  return row ?? null;
+  return row ?? refuse(m.auth_customers_request_not_found());
 }
 
 /** Importance and/or the linked customer (e.g. an intake request from an unknown domain). */
-export async function updateCustomerRequest(input: {
+export const updateCustomerRequest = projectAction(WRITE, async (input: {
   projectId: string;
   id: string;
   importance?: Importance | null;
   customerId?: string | null;
-}): Promise<CustomerActionResult> {
-  const gate = await authorizeProjectAction(input?.projectId, 'write');
-  if (!gate.ok) return deny(gate.error);
+}): Promise<CustomerActionResult> => {
   const request = await loadRequest(input.projectId, input.id);
-  if (!request) return fail(m.auth_customers_request_not_found());
 
-  const changes: { importance?: Importance | null; customerId?: string | null } = {};
-  if (input.importance !== undefined) {
-    if (input.importance !== null && !isImportance(input.importance)) {
-      return fail(m.auth_customers_invalid_importance(), 'importance');
-    }
-    changes.importance = input.importance;
-  }
-  if (input.customerId !== undefined) {
-    if (input.customerId !== null) {
-      const customer = await loadCustomer(input.projectId, input.customerId);
-      if (!customer) return fail(m.auth_customers_not_found(), 'customerId');
-    }
-    changes.customerId = input.customerId;
-  }
+  const changes = await sentFields(input, {
+    importance: (value) =>
+      value === null || isImportance(value) ? value : refuse(m.auth_customers_invalid_importance(), 'importance'),
+    customerId: async (value) =>
+      value === null ? null : (await loadCustomer(input.projectId, value, 'customerId')).id,
+  });
   if (Object.keys(changes).length === 0) return { ok: true };
 
   await db
@@ -427,20 +367,17 @@ export async function updateCustomerRequest(input: {
     .where(and(eq(customerRequests.id, request.id), eq(customerRequests.projectId, input.projectId)));
   refreshesData();
   return { ok: true };
-}
+});
 
 /**
  * Manual / API requests are deleted. Intake and Slack submissions are only
  * detached from the issue: the original submission stays on record.
  */
-export async function removeCustomerRequest(input: {
+export const removeCustomerRequest = projectAction(WRITE, async (input: {
   projectId: string;
   id: string;
-}): Promise<CustomerActionResult> {
-  const gate = await authorizeProjectAction(input?.projectId, 'write');
-  if (!gate.ok) return deny(gate.error);
+}, { userId }): Promise<CustomerActionResult> => {
   const request = await loadRequest(input.projectId, input.id);
-  if (!request) return fail(m.auth_customers_request_not_found());
 
   const scope = and(
     eq(customerRequests.id, request.id),
@@ -459,7 +396,7 @@ export async function removeCustomerRequest(input: {
           {
             projectId: input.projectId,
             ticketId: ticket.id,
-            actorId: gate.userId,
+            actorId: userId,
             type: 'customer.request_removed',
             data: {
               key: ticket.key,
@@ -475,4 +412,4 @@ export async function removeCustomerRequest(input: {
   );
   refreshesData();
   return { ok: true };
-}
+});

@@ -3,7 +3,7 @@
 // scopes every write by (issue id, project id) and checks every referenced id
 // belongs to the project, so ids from another project match nothing.
 
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, projectAction, type AccessLevel } from '@/lib/action-auth';
 import { refreshesData, type ActionResult } from '@/lib/server/action-kit';
 import * as issues from '@/lib/issue-service';
 import type { IssueField, IssuePatch, IssueRow, OrderShift } from '@/lib/issue-model';
@@ -23,32 +23,31 @@ function toResult(result: issues.IssueResult | issues.PurgeResult): TicketAction
   return 'issue' in result ? { ok: true, ticket: result.issue } : { ok: true };
 }
 
-export async function createTicket(input: CreateTicketInput): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+export const createTicket = projectAction('write', async (
+  input: CreateTicketInput,
+  { userId },
+): Promise<TicketActionResult> => {
   const { projectId, clientId, ...fields } = input;
   const result = await issues.createIssue(
-    { userId: authz.userId },
+    { userId },
     projectId,
     fields,
     clientId === undefined ? undefined : { id: clientId },
   );
   if (result.ok) refreshesData();
   return toResult(result);
-}
+});
 
-export async function updateIssue(input: {
+export const updateIssue = projectAction('write', async (input: {
   projectId: string;
   id: string;
   patch: IssuePatch;
   shifts?: OrderShift[];
   /** Set by the collaborative description editor for its own snapshot saves. */
   descriptionSource?: 'collab';
-}): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<TicketActionResult> => {
   const result = await issues.updateIssueFields(
-    { userId: authz.userId },
+    { userId },
     input.projectId,
     input.id,
     input.patch,
@@ -56,17 +55,15 @@ export async function updateIssue(input: {
   );
   if (result.ok) refreshesData();
   return toResult(result);
-}
+});
 
-export async function bulkUpdateIssues(input: {
+export const bulkUpdateIssues = projectAction('write', async (input: {
   projectId: string;
   ids: string[];
   patch: IssuePatch;
-}): Promise<BulkTicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<BulkTicketActionResult> => {
   const result = await issues.bulkUpdate(
-    { userId: authz.userId },
+    { userId },
     input.projectId,
     input.ids,
     input.patch,
@@ -74,84 +71,42 @@ export async function bulkUpdateIssues(input: {
   if (!result.ok) return result;
   refreshesData();
   return { ok: true, tickets: result.issues };
-}
+});
 
 type IssueRef = { projectId: string; id: string };
 
-export async function archiveIssue(input: IssueRef): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await issues.archive({ userId: authz.userId }, input.projectId, input.id);
-  if (result.ok) refreshesData();
-  return toResult(result);
-}
+const oneAction = (level: AccessLevel, change: typeof issues.archive | typeof issues.purge) =>
+  projectAction(level, async (input: IssueRef, { userId }): Promise<TicketActionResult> => {
+    const result = await change({ userId }, input.projectId, input.id);
+    if (result.ok) refreshesData();
+    return toResult(result);
+  });
 
-export async function unarchiveIssue(input: IssueRef): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await issues.unarchive({ userId: authz.userId }, input.projectId, input.id);
-  if (result.ok) refreshesData();
-  return toResult(result);
-}
-
+export const archiveIssue = oneAction('write', issues.archive);
+export const unarchiveIssue = oneAction('write', issues.unarchive);
 /** Soft delete: moves the issue to the trash (restorable). */
-export async function deleteTicket(input: IssueRef): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await issues.softDelete({ userId: authz.userId }, input.projectId, input.id);
-  if (result.ok) refreshesData();
-  return toResult(result);
-}
-
+export const deleteTicket = oneAction('write', issues.softDelete);
 /** Out of the trash and/or archive, back into the active list. */
-export async function restoreIssue(input: IssueRef): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await issues.restore({ userId: authz.userId }, input.projectId, input.id);
-  if (result.ok) refreshesData();
-  return toResult(result);
-}
+export const restoreIssue = oneAction('write', issues.restore);
+/** Permanent delete — project admins only. */
+export const purgeIssue = oneAction('admin', issues.purge);
 
 type IssueRefs = { projectId: string; ids: string[] };
 
 // Batched lifecycle: one authorization, one write batch (≤ BULK_MAX ids).
-async function lifecycleMany(
-  input: IssueRefs,
-  change: typeof issues.archiveMany,
-): Promise<BulkTicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  const result = await change({ userId: authz.userId }, input.projectId, input.ids);
-  if (!result.ok) return result;
-  refreshesData();
-  return { ok: true, tickets: result.issues };
-}
+const manyAction = (change: typeof issues.archiveMany) =>
+  projectAction('write', async (input: IssueRefs, { userId }): Promise<BulkTicketActionResult> => {
+    const result = await change({ userId }, input.projectId, input.ids);
+    if (!result.ok) return result;
+    refreshesData();
+    return { ok: true, tickets: result.issues };
+  });
 
-export async function archiveIssues(input: IssueRefs): Promise<BulkTicketActionResult> {
-  return lifecycleMany(input, issues.archiveMany);
-}
-
-export async function unarchiveIssues(input: IssueRefs): Promise<BulkTicketActionResult> {
-  return lifecycleMany(input, issues.unarchiveMany);
-}
-
+export const archiveIssues = manyAction(issues.archiveMany);
+export const unarchiveIssues = manyAction(issues.unarchiveMany);
 /** Soft delete several issues (trash, restorable). */
-export async function deleteTickets(input: IssueRefs): Promise<BulkTicketActionResult> {
-  return lifecycleMany(input, issues.softDeleteMany);
-}
-
-export async function restoreIssues(input: IssueRefs): Promise<BulkTicketActionResult> {
-  return lifecycleMany(input, issues.restoreMany);
-}
-
-/** Permanent delete — project admins only. */
-export async function purgeIssue(input: IssueRef): Promise<TicketActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-  const result = await issues.purge({ userId: authz.userId }, input.projectId, input.id);
-  if (result.ok) refreshesData();
-  return toResult(result);
-}
+export const deleteTickets = manyAction(issues.softDeleteMany);
+export const restoreIssues = manyAction(issues.restoreMany);
 
 /** The collaborative editor adopted the stored description (see markDescriptionProjected). */
 export async function markDescriptionProjected(input: {

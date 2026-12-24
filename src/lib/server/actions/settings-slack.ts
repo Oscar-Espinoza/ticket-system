@@ -9,10 +9,9 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { projectMembers, slackInstallations, slackUserLinks } from '@/db/schema';
-import { sessionUserId } from '@/lib/session';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { authorizeProjectAction, userAction } from '@/lib/action-auth';
 import { rolesAllowing } from '@/lib/roles';
-import { fail, NOT_AUTHENTICATED, refreshesData, type ActionResult } from '@/lib/server/action-kit';
+import { fail, refreshesData, type ActionResult } from '@/lib/server/action-kit';
 import { slackApi } from '@/lib/slack/api';
 import { slackConfig } from '@/lib/slack/config';
 import { deleteInstallation } from '@/lib/slack/installations';
@@ -57,12 +56,10 @@ async function manageable(userId: string, teamId: unknown) {
   return link && adminOfDefault.length > 0 ? install : null;
 }
 
-export async function setSlackDefaultProject(input: {
+export const setSlackDefaultProject = userAction(async (input: {
   teamId: string;
   projectId: string | null;
-}): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+}, { userId }): Promise<ActionResult> => {
   const install = await manageable(userId, input?.teamId);
   if (!install) return fail(m.settings_err_slack_manage());
 
@@ -77,11 +74,9 @@ export async function setSlackDefaultProject(input: {
     .where(eq(slackInstallations.teamId, install.teamId));
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function uninstallSlack(input: { teamId: string }): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const uninstallSlack = userAction(async (input: { teamId: string }, { userId }): Promise<ActionResult> => {
   const install = await manageable(userId, input?.teamId);
   if (!install) return fail(m.settings_err_slack_manage());
 
@@ -98,11 +93,12 @@ export async function uninstallSlack(input: { teamId: string }): Promise<ActionR
   await deleteInstallation(install.teamId);
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function setSlackDmNotify(input: { teamId: string; notify: boolean }): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const setSlackDmNotify = userAction(async (
+  input: { teamId: string; notify: boolean },
+  { userId },
+): Promise<ActionResult> => {
   if (typeof input?.teamId !== 'string' || typeof input.notify !== 'boolean') {
     return fail(m.settings_err_invalid_input());
   }
@@ -112,15 +108,13 @@ export async function setSlackDmNotify(input: { teamId: string; notify: boolean 
     .where(and(eq(slackUserLinks.userId, userId), eq(slackUserLinks.teamId, input.teamId)));
   refreshesData();
   return { ok: true };
-}
+});
 
-export async function unlinkSlack(input: { teamId: string }): Promise<ActionResult> {
-  const userId = await sessionUserId();
-  if (!userId) return NOT_AUTHENTICATED;
+export const unlinkSlack = userAction(async (input: { teamId: string }, { userId }): Promise<ActionResult> => {
   if (typeof input?.teamId !== 'string') return fail(m.settings_err_invalid_input());
   await db
     .delete(slackUserLinks)
     .where(and(eq(slackUserLinks.userId, userId), eq(slackUserLinks.teamId, input.teamId)));
   refreshesData();
   return { ok: true };
-}
+});

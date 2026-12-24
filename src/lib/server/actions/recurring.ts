@@ -6,7 +6,7 @@ import { and, count, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { recurringIssues } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { DESCRIPTION_MAX, TITLE_MAX } from '@/lib/issue-service';
 import {
   createFromSchedule,
@@ -18,9 +18,9 @@ import { sanitizeIssueDefaults, TEMPLATE_FIELDS } from '@/lib/issue-defaults';
 import { utcDay } from '@/lib/cycle-utils';
 import {
   fail,
-  isFail,
   optionalText,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -49,11 +49,9 @@ interface RecurringInput {
 /** Shape + ownership checks shared by create and update. */
 async function validate(input: RecurringInput) {
   const title = requiredText(input.title, 'title', TITLE_MAX);
-  if (isFail(title)) return title;
   const description = optionalText(input.description, 'description', DESCRIPTION_MAX);
-  if (isFail(description)) return description;
   const parsed = normalizeSchedule(input.schedule);
-  if (!parsed.ok) return fail(parsed.error, 'schedule');
+  if (!parsed.ok) refuse(parsed.error, 'schedule');
 
   const raw = input.data && typeof input.data === 'object' ? input.data : {};
   const dueInDays = raw.dueInDays ?? null;
@@ -61,37 +59,33 @@ async function validate(input: RecurringInput) {
     dueInDays !== null &&
     (!Number.isInteger(dueInDays) || dueInDays < 0 || dueInDays > DUE_IN_DAYS_MAX)
   ) {
-    return fail(m.projects_err_due_range({ max: DUE_IN_DAYS_MAX }), 'dueInDays');
+    refuse(m.projects_err_due_range({ max: DUE_IN_DAYS_MAX }), 'dueInDays');
   }
   // Only ids of this project survive.
   const props = await sanitizeIssueDefaults(input.projectId, raw, TEMPLATE_FIELDS);
   const data: RecurringDefaults = { ...props, ...(dueInDays !== null ? { dueInDays } : {}) };
-  return {
-    ok: true as const,
-    title,
-    description,
-    data,
-    schedule: parsed.schedule,
-  };
+  return { title, description, data, schedule: parsed.schedule };
 }
 
-async function findRow(projectId: string, id: unknown): Promise<RecurringRow | null> {
-  if (typeof id !== 'string' || !id) return null;
+const notFound = () => refuse(m.projects_err_recurring_not_found());
+
+async function findRow(projectId: string, id: unknown): Promise<RecurringRow> {
+  if (typeof id !== 'string' || !id) return notFound();
   const [row] = await db
     .select()
     .from(recurringIssues)
     .where(and(eq(recurringIssues.projectId, projectId), eq(recurringIssues.id, id)))
     .limit(1);
-  return row ?? null;
+  return row ?? notFound();
 }
 
-const noRuns = () => fail(m.projects_err_no_runs(), 'schedule');
+const noRuns = () => refuse(m.projects_err_no_runs(), 'schedule');
 
-export async function createRecurringIssue(input: RecurringInput): Promise<RecurringResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+export const createRecurringIssue = projectAction('write', async (
+  input: RecurringInput,
+  { userId },
+): Promise<RecurringResult> => {
   const valid = await validate(input);
-  if (!valid.ok) return valid;
 
   const [{ total }] = await db
     .select({ total: count() })
@@ -109,7 +103,7 @@ export async function createRecurringIssue(input: RecurringInput): Promise<Recur
     .values({
       id: crypto.randomUUID(),
       projectId: input.projectId,
-      createdById: authz.userId,
+      createdById: userId,
       title: valid.title,
       description: valid.description,
       data: valid.data as Record<string, unknown>,
@@ -123,17 +117,13 @@ export async function createRecurringIssue(input: RecurringInput): Promise<Recur
     .returning();
   refreshesData();
   return { ok: true, recurring: toRecurringIssue(row) };
-}
+});
 
-export async function updateRecurringIssue(
+export const updateRecurringIssue = projectAction('write', async (
   input: RecurringInput & { id: string },
-): Promise<RecurringResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+): Promise<RecurringResult> => {
   const existing = await findRow(input.projectId, input.id);
-  if (!existing) return fail(m.projects_err_recurring_not_found());
   const valid = await validate(input);
-  if (!valid.ok) return valid;
 
   // Only a cadence change moves the next run (never back onto today's issue).
   const before = normalizeSchedule(existing.schedule);
@@ -156,20 +146,17 @@ export async function updateRecurringIssue(
     })
     .where(and(eq(recurringIssues.projectId, input.projectId), eq(recurringIssues.id, existing.id)))
     .returning();
-  if (!row) return fail(m.projects_err_recurring_not_found());
+  if (!row) return notFound();
   refreshesData();
   return { ok: true, recurring: toRecurringIssue(row) };
-}
+});
 
-export async function setRecurringIssueEnabled(input: {
+export const setRecurringIssueEnabled = projectAction('write', async (input: {
   projectId: string;
   id: string;
   enabled: boolean;
-}): Promise<RecurringResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}): Promise<RecurringResult> => {
   const existing = await findRow(input.projectId, input.id);
-  if (!existing) return fail(m.projects_err_recurring_not_found());
   const enabled = input.enabled === true;
 
   let nextRunAt = existing.nextRunAt;
@@ -185,43 +172,38 @@ export async function setRecurringIssueEnabled(input: {
     .set({ enabled, nextRunAt, updatedAt: new Date() })
     .where(and(eq(recurringIssues.projectId, input.projectId), eq(recurringIssues.id, existing.id)))
     .returning();
-  if (!row) return fail(m.projects_err_recurring_not_found());
+  if (!row) return notFound();
   refreshesData();
   return { ok: true, recurring: toRecurringIssue(row) };
-}
+});
 
-export async function deleteRecurringIssue(input: {
+export const deleteRecurringIssue = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<ActionResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
-  if (typeof input.id !== 'string' || !input.id) return fail(m.projects_err_recurring_not_found());
+}): Promise<ActionResult> => {
+  if (typeof input.id !== 'string' || !input.id) return notFound();
   const [row] = await db
     .delete(recurringIssues)
     .where(and(eq(recurringIssues.projectId, input.projectId), eq(recurringIssues.id, input.id)))
     .returning({ id: recurringIssues.id });
-  if (!row) return fail(m.projects_err_recurring_not_found());
+  if (!row) return notFound();
   refreshesData();
   return { ok: true };
-}
+});
 
 /** Create one issue now; the schedule itself is untouched. */
-export async function runRecurringIssueNow(input: {
+export const runRecurringIssueNow = projectAction('write', async (input: {
   projectId: string;
   id: string;
-}): Promise<ActionResult<{ key: string }>> {
-  const authz = await authorizeProjectAction(input?.projectId, 'write');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<ActionResult<{ key: string }>> => {
   const existing = await findRow(input.projectId, input.id);
-  if (!existing) return fail(m.projects_err_recurring_not_found());
 
   // Created as the person clicking, like any manual create.
   const result = await createFromSchedule(
-    { ...existing, createdById: authz.userId },
+    { ...existing, createdById: userId },
     utcDay(new Date()),
   );
   if (!result.ok) return fail(result.error);
   refreshesData();
   return { ok: true, key: result.issue.key };
-}
+});

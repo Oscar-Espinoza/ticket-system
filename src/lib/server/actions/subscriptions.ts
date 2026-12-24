@@ -5,7 +5,7 @@ import { and, asc, eq } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { issueSubscribers, tickets, users } from '@/db/schema';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import type { IssueUser } from '@/lib/issue-model';
 import { ensureSubscribed, unsubscribe } from '@/lib/subscriptions';
 import { m } from '@/lib/i18n';
@@ -24,12 +24,10 @@ async function ticketInProject(projectId: string, ticketId: unknown) {
   return row != null;
 }
 
-export async function getIssueSubscribers(input: {
+export const getIssueSubscribers = projectAction('read', async (input: {
   projectId: string;
   ticketId: string;
-}): Promise<SubscribersResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<SubscribersResult> => {
   if (typeof input.ticketId !== 'string' || !input.ticketId) {
     return { ok: false, error: m.issues_err_issue_not_found() };
   }
@@ -44,21 +42,19 @@ export async function getIssueSubscribers(input: {
   return {
     ok: true,
     subscribers,
-    subscribed: subscribers.some((s) => s.id === authz.userId),
+    subscribed: subscribers.some((s) => s.id === userId),
   };
-}
+});
 
-export async function setSubscribed(input: {
+export const setSubscribed = projectAction('read', async (input: {
   projectId: string;
   ticketId: string;
   subscribed: boolean;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const authz = await authorizeProjectAction(input?.projectId, 'read');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<{ ok: true } | { ok: false; error: string }> => {
   if (!(await ticketInProject(input.projectId, input.ticketId))) {
     return { ok: false, error: m.issues_err_issue_not_found() };
   }
-  if (input.subscribed) await ensureSubscribed(input.ticketId, [authz.userId]);
-  else await unsubscribe(input.ticketId, authz.userId);
+  if (input.subscribed) await ensureSubscribed(input.ticketId, [userId]);
+  else await unsubscribe(input.ticketId, userId);
   return { ok: true };
-}
+});

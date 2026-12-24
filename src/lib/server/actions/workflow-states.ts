@@ -15,15 +15,15 @@ import type { BatchItem } from 'drizzle-orm/batch';
 import { db } from '@/lib/db';
 import { projects, tickets, workflowStates } from '@/db/schema';
 import { projectStatesQuery } from '@/lib/workflow-server';
-import { authorizeProjectAction } from '@/lib/action-auth';
+import { projectAction } from '@/lib/action-auth';
 import { isUniqueViolation } from '@/lib/db-errors';
 import { commitWithEvents, prepareIssueEvents, publishIssueEvents } from '@/lib/events';
 import {
   descriptionOrNull,
   fail,
   hexColor,
-  isFail,
   refreshesData,
+  refuse,
   requiredText,
   type ActionResult,
 } from '@/lib/server/action-kit';
@@ -35,7 +35,7 @@ export type WorkflowStateResult = ActionResult<{ id?: string }, WorkflowStateFie
 
 const NAME_MAX = 40;
 const DESCRIPTION_MAX = 200;
-const DUPLICATE = () => fail(m.settings_err_state_exists(), 'name');
+const duplicate = () => refuse(m.settings_err_state_exists(), 'name');
 
 async function nameTaken(projectId: string, name: string, exceptId?: string) {
   const [row] = await db
@@ -56,23 +56,17 @@ function activity(projectId: string, actorId: string, type: string, data: Record
   return { projectId, ticketId: null, actorId, type, data };
 }
 
-export async function createWorkflowState(input: {
+export const createWorkflowState = projectAction('admin', async (input: {
   projectId: string;
   type: StateType;
   name: string;
   color: string;
   description?: string | null;
-}): Promise<WorkflowStateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { userId }): Promise<WorkflowStateResult> => {
   if (!isStateType(input.type)) return fail(m.settings_err_state_type(), 'type');
   const name = requiredText(input.name, 'name', NAME_MAX);
-  if (isFail(name)) return name;
   const color = hexColor(input.color);
-  if (isFail(color)) return color;
   const description = descriptionOrNull(input.description, DESCRIPTION_MAX);
-  if (isFail(description)) return description;
 
   const states = await projectStatesQuery(input.projectId);
   const sameType = states.filter((s) => s.type === input.type);
@@ -80,7 +74,7 @@ export async function createWorkflowState(input: {
   if (input.type === 'triage' && sameType.length > 0) {
     return fail(m.settings_err_one_triage(), 'type');
   }
-  if (states.some((s) => s.name.toLowerCase() === name.toLowerCase())) return DUPLICATE();
+  if (states.some((s) => s.name.toLowerCase() === name.toLowerCase())) return duplicate();
 
   const id = crypto.randomUUID();
   const position = sameType.reduce((max, s) => Math.max(max, s.position), -1) + 1;
@@ -99,7 +93,7 @@ export async function createWorkflowState(input: {
         }),
       ],
       [
-        activity(input.projectId, authz.userId, 'workflow_state.created', {
+        activity(input.projectId, userId, 'workflow_state.created', {
           stateId: id,
           name,
           stateType: input.type,
@@ -108,43 +102,37 @@ export async function createWorkflowState(input: {
       ],
     );
   } catch (err) {
-    if (isUniqueViolation(err)) return DUPLICATE();
+    if (isUniqueViolation(err)) return duplicate();
     throw err;
   }
   refreshesData();
   return { ok: true, id };
-}
+});
 
-export async function updateWorkflowState(input: {
+export const updateWorkflowState = projectAction('admin', async (input: {
   projectId: string;
   id: string;
   name?: string;
   color?: string;
   description?: string | null;
-}): Promise<WorkflowStateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { userId }): Promise<WorkflowStateResult> => {
   const [current] = (await projectStatesQuery(input.projectId)).filter((s) => s.id === input.id);
   if (!current) return fail(m.settings_err_state_not_found());
 
   const changes: { name?: string; color?: string; description?: string | null } = {};
   if (input.name !== undefined) {
     const name = requiredText(input.name, 'name', NAME_MAX);
-    if (isFail(name)) return name;
     if (name !== current.name) {
-      if (await nameTaken(input.projectId, name, input.id)) return DUPLICATE();
+      if (await nameTaken(input.projectId, name, input.id)) return duplicate();
       changes.name = name;
     }
   }
   if (input.color !== undefined) {
     const color = hexColor(input.color);
-    if (isFail(color)) return color;
     if (color !== current.color) changes.color = color;
   }
   if (input.description !== undefined) {
     const description = descriptionOrNull(input.description, DESCRIPTION_MAX);
-    if (isFail(description)) return description;
     if (description !== current.description) changes.description = description;
   }
   if (Object.keys(changes).length === 0) return { ok: true, id: current.id };
@@ -158,7 +146,7 @@ export async function updateWorkflowState(input: {
           .where(and(eq(workflowStates.id, current.id), eq(workflowStates.projectId, input.projectId))),
       ],
       [
-        activity(input.projectId, authz.userId, 'workflow_state.updated', {
+        activity(input.projectId, userId, 'workflow_state.updated', {
           stateId: current.id,
           name: changes.name ?? current.name,
           changes: Object.keys(changes),
@@ -169,20 +157,18 @@ export async function updateWorkflowState(input: {
       ],
     );
   } catch (err) {
-    if (isUniqueViolation(err)) return DUPLICATE();
+    if (isUniqueViolation(err)) return duplicate();
     throw err;
   }
   refreshesData();
   return { ok: true, id: current.id };
-}
+});
 
-export async function moveWorkflowState(input: {
+export const moveWorkflowState = projectAction('admin', async (input: {
   projectId: string;
   id: string;
   direction: 'up' | 'down';
-}): Promise<WorkflowStateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
+}, { userId }): Promise<WorkflowStateResult> => {
   if (input.direction !== 'up' && input.direction !== 'down') {
     return fail(m.settings_err_direction());
   }
@@ -200,7 +186,7 @@ export async function moveWorkflowState(input: {
   [ordered[from], ordered[to]] = [ordered[to], ordered[from]];
 
   const { stored, insert } = prepareIssueEvents([
-    activity(input.projectId, authz.userId, 'workflow_state.reordered', {
+    activity(input.projectId, userId, 'workflow_state.reordered', {
       stateId: state.id,
       name: state.name,
       summary: `reordered the ${STATE_TYPE_LABEL[state.type].toLowerCase()} states`,
@@ -217,7 +203,7 @@ export async function moveWorkflowState(input: {
 
   refreshesData();
   return { ok: true, id: state.id };
-}
+});
 
 /** Lifecycle timestamp columns for tickets moving from type `from` to `to`. */
 function transitionSet(from: StateType, to: StateType, now: Date) {
@@ -235,14 +221,11 @@ function transitionSet(from: StateType, to: StateType, now: Date) {
   }
 }
 
-export async function deleteWorkflowState(input: {
+export const deleteWorkflowState = projectAction('admin', async (input: {
   projectId: string;
   id: string;
   replacementId: string;
-}): Promise<WorkflowStateResult> {
-  const authz = await authorizeProjectAction(input?.projectId, 'admin');
-  if (!authz.ok) return authz;
-
+}, { userId }): Promise<WorkflowStateResult> => {
   const [states, [project]] = await Promise.all([
     projectStatesQuery(input.projectId),
     db
@@ -273,7 +256,7 @@ export async function deleteWorkflowState(input: {
 
   const now = new Date();
   const { stored, insert } = prepareIssueEvents([
-    activity(input.projectId, authz.userId, 'workflow_state.deleted', {
+    activity(input.projectId, userId, 'workflow_state.deleted', {
       stateId: state.id,
       name: state.name,
       replacementId: replacement.id,
@@ -314,4 +297,4 @@ export async function deleteWorkflowState(input: {
 
   refreshesData();
   return { ok: true };
-}
+});
