@@ -21,7 +21,8 @@ for f in "$@"; do
 done
 [ -d node_modules ] || { echo "node_modules is missing: run npm ci" >&2; exit 0; }
 
-# Style and types do not depend on each other: run both at once.
+# A new copy of the repo lacks the generated tsconfig that both need. After that they run at once.
+[ $((${#code[@]} + types)) -gt 0 ] && [ ! -f 'node_modules/$app/tsconfig.json' ] && npx svelte-kit sync >/dev/null 2>&1
 if [ ${#code[@]} -gt 0 ]; then
   lint_out=$(mktemp)
   npx eslint --quiet --no-warn-ignored --cache --cache-strategy content --cache-location .svelte-kit/.eslintcache "${code[@]}" >"$lint_out" 2>&1 &
@@ -30,7 +31,6 @@ fi
 
 if [ "$types" = 1 ]; then
   note "svelte-check"
-  [ -f .svelte-kit/tsconfig.json ] || npx svelte-kit sync >/dev/null 2>&1
   node scripts/i18n-compile.mjs >/dev/null 2>&1
   npx svelte-check --tsconfig ./tsconfig.json --threshold error --incremental --output machine 2>&1 | grep -E " (ERROR|FAILURE) " && fail=1
 fi
