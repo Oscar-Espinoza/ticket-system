@@ -19,6 +19,7 @@ import {
   fail,
   FORBIDDEN,
   refreshesData,
+  trimmed,
   type ActionResult,
 } from '@/lib/server/action-kit';
 import { PROJECT_ROLE_LABEL, canManageMember, canSetRole, type ProjectRole } from '@/lib/roles';
@@ -26,7 +27,7 @@ import { PROJECT_ROLE_LABEL, canManageMember, canSetRole, type ProjectRole } fro
 export type MemberActionResult = ActionResult;
 
 async function loadTarget(projectId: string, memberId: string) {
-  if (!memberId) return null;
+  if (!trimmed(memberId)) return null;
   const [row] = await db
     .select({
       id: projectMembers.id,

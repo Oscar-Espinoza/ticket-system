@@ -25,6 +25,9 @@ async function tokenAfterWrite(): Promise<string | undefined> {
   if (!locals.user || !didWrite(request)) return undefined;
   const projectId = /^\/dashboard\/projects\/([^/]+)/.exec(request.headers.get('x-sveltekit-pathname') ?? '')?.[1];
   if (!projectId) return undefined;
-  // The write is done: a failure here only costs one extra refresh.
-  return (await getChangeToken(decodeURIComponent(projectId), locals.user.id).catch(() => null)) ?? undefined;
+  try {
+    return (await getChangeToken(decodeURIComponent(projectId), locals.user.id)) ?? undefined;
+  } catch {
+    return undefined; // The write is done: this only costs one extra refresh.
+  }
 }

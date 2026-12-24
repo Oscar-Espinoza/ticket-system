@@ -117,9 +117,10 @@ export type ProjectVisibility = (typeof PROJECT_VISIBILITIES)[number];
  * sub-teams. null clears it.
  */
 export const updateProjectParent = projectAction('admin', async (
-  { projectId, parentId }: { projectId: string; parentId: string | null },
+  { projectId, parentId: sentParent }: { projectId: string; parentId: string | null },
   { userId },
 ): Promise<ActionResult> => {
+  const parentId = trimmed(sentParent) || null;
   if (parentId) {
     if (parentId === projectId) return fail(m.settings_err_own_parent(), 'parentId');
     const [child] = await db

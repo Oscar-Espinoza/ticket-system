@@ -62,6 +62,7 @@ export function userAction<I, R>(
     answer<R>(async () => {
       const session = await getSession();
       if (!session?.user) return NOT_AUTHENTICATED;
-      return body(input, { userId: session.user.id, user: session.user, sessionId: session.session.id });
+      // A direct call can come without input; the body's own checks answer it.
+      return body(input ?? ({} as I), { userId: session.user.id, user: session.user, sessionId: session.session.id });
     });
 }
