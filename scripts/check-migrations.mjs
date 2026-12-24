@@ -19,27 +19,24 @@ for (const file of files.filter((f) => f.endsWith('.sql'))) {
   const number = Number(basename(file).slice(0, 4));
   if (!(number >= FIRST_CHECKED)) continue;
   const raw = readFileSync(file, 'utf8');
-  // Without comments and texts, so a default like 'a, b not null' reads as one word.
-  const sql = raw.replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''");
+  // Without comments and the contents of texts, so neither can hide or fake a statement.
+  const sql = raw.replace(/'(?:[^']|'')*'|--[^\n]*/g, (found) => (found[0] === "'" ? "''" : ''));
+  const reason = /^-- previous version ok: \S/m.test(raw);
+  const breaks = (text) => reason || problems.push(`${basename(file)}: the live version may break on "${text.trim().split('\n')[0].slice(0, 80)}"`);
   const created = new Set([...sql.matchAll(/create table\s+(?:if not exists\s+)?(?:"?\w+"?\.)?"?(\w+)"?/gi)].map((m) => m[1]));
   for (const statement of sql.split(/;\s*/)) {
-    const table = /alter table\s+(?:only\s+)?(?:"?\w+"?\.)?"?(\w+)"?/i.exec(statement)?.[1];
-    // What each ADD COLUMN says after the column's name.
-    const added = statement.split(/\badd column\s+(?:if not exists\s+)?(?:"[^"]+"|\w+)/i).slice(1);
-    const breaks =
-      /^\s*drop table/i.test(statement) ||
-      (table && !created.has(table) &&
-        (/drop (?:column|default)|rename|set not null|set data type|alter column\s+\S+\s+type/i.test(statement) ||
-          added.some((column) => /\bnot null\b/i.test(column) && !/\s(?:default|generated)\s/i.test(column))));
-    if (breaks && !/^-- previous version ok: \S/m.test(raw)) {
-      problems.push(`${basename(file)}: the live version may break on "${statement.trim().split('\n')[0].slice(0, 80)}"`);
+    if (/^\s*drop table/i.test(statement)) breaks(statement);
+    const [, table, changes] = /alter table\s+(?:if exists\s+)?(?:only\s+)?(?:"?\w+"?\.)?"?(\w+)"?\s+(.*)/is.exec(statement) ?? [];
+    if (!table || created.has(table)) continue;
+    // One statement can hold several changes: split at the commas outside parentheses.
+    for (const change of changes.split(/,(?![^(]*\))/).map((text) => text.trim())) {
+      const column = /^add\s+(?!constraint\b|check\b|foreign\b|primary\b|unique\b|exclude\b)(?:column\s+)?(?:if not exists\s+)?(?:"[^"]+"|\w+)(.*)/is.exec(change)?.[1];
+      if (/^drop (?!constraint)|^rename|^alter\b.*\b(?:drop default|set not null|type)\b/is.test(change)) breaks(change);
+      else if (column && /\bnot null\b/i.test(column) && !/\b(?:default|generated)\b/i.test(column)) breaks(change);
+      if (/^add\s+(?:constraint\s+\S+\s+)?(?:check|foreign key)/i.test(change) ? !/not valid/i.test(change) : /\b(?:references|check)\b/i.test(column ?? '')) {
+        problems.push(`${basename(file)}: a CHECK or FOREIGN KEY on existing table ${table} must be added as a NOT VALID constraint: "${change.slice(0, 80)}"`);
+      }
     }
-    if (table && !created.has(table) && added.some((column) => /\b(?:references|check)\b/i.test(column))) {
-      problems.push(`${basename(file)}: a column added to existing table ${table} carries its own REFERENCES or CHECK; add it as a NOT VALID constraint`);
-    }
-    const m = /alter table\s+(?:only\s+)?(?:"?\w+"?\.)?"?(\w+)"?\s+add constraint\s+"?(\w+)"?\s+(check|foreign key)/i.exec(statement);
-    if (!m || created.has(m[1]) || /not valid/i.test(statement)) continue;
-    problems.push(`${basename(file)}: ${m[3].toUpperCase()} ${m[2]} on existing table ${m[1]} must be NOT VALID`);
   }
 }
 if (problems.length) {

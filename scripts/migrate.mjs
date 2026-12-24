@@ -84,6 +84,7 @@ async function oneAtATime(pool, run) {
   try {
     await lock.query('begin');
     await lock.query("set local lock_timeout = '5min'");
+    await lock.query('set local idle_in_transaction_session_timeout = 0'); // it waits idle while run() works
     await lock.query('select pg_advisory_xact_lock($1)', [MIGRATE_LOCK]);
     await run();
     await lock.query('commit');

@@ -171,7 +171,7 @@ async function openEverything(home: World, w: World, methods = ['GET', 'POST', '
   }));
   await inParallel(Object.entries(loads), async ([file, { load }]) => {
     if (!load) return;
-    const event = eventFor(paramsOf(file));
+    const event = eventFor(paramsOf(file), {}, '/x?q=ticket');
     const parent = async () => {
       const layouts = Object.entries(loads).filter(([f]) => f.endsWith('+layout.server.ts') && f !== file && file.startsWith(f.replace('+layout.server.ts', '')));
       return Object.assign({}, ...(await Promise.all(layouts.map(([, l]) => l.load?.({ ...event, parent: async () => ({}) })))));
@@ -187,7 +187,7 @@ async function openEverything(home: World, w: World, methods = ['GET', 'POST', '
       const init: RequestInit = { method, signal: stop.signal };
       if (method === 'POST' && /(attachments|uploads)\/\+server/.test(file)) init.body = fileForm(home.project, w.ticket);
       else if (method !== 'GET') Object.assign(init, { body: JSON.stringify(file.includes('graphql') ? { query: graphql } : input), headers: { 'content-type': 'application/json' } });
-      const path = `${file.slice('/src/routes'.length, -'/+server.ts'.length)}?scope=project&id=${w.project}&projectId=${w.project}&format=json&q=${w.secret}&query=${encodeURIComponent(graphql)}`;
+      const path = `${file.slice('/src/routes'.length, -'/+server.ts'.length)}?scope=project&id=${w.project}&projectId=${w.project}&format=json&q=ticket&query=${encodeURIComponent(graphql)}`;
       const answer = await outcome(async () => {
         const response = await module[method](eventFor(paramsOf(file), init, path)) as Response;
         setTimeout(() => stop.abort(), 200); // the live stream never ends by itself
@@ -226,12 +226,14 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
 
   it('shows the owner their own data, so an empty answer below means refused', async () => {
     await actAs(victim.users.owner);
-    const seen = leaking(await openEverything(victim, victim, ['GET']));
+    const opened = await openEverything(victim, victim, ['GET']);
+    const seen = leaking(opened);
     expect(seen).toEqual(expect.arrayContaining([
       'GET /api/attachments/[attachmentId]/+server.ts', 'GET /api/uploads/[uploadId]/+server.ts', 'GET /api/projects/[id]/export/+server.ts',
       'GET /api/audit/+server.ts', 'GET /api/collab/[key]/+server.ts', 'GET /api/graphql/+server.ts', 'GET /api/v1/issues/[key]/+server.ts',
-      '/dashboard/search/+page.server.ts',
     ]));
+    const found = opened.get('/dashboard/search/+page.server.ts');
+    for (const id of [victim.ticket, victim.document]) expect(found).toContain(id);
     expect(seen.length).toBeGreaterThan(50);
   });
 

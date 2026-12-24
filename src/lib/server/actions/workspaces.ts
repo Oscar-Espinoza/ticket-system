@@ -206,6 +206,8 @@ export async function addProjectToWorkspace(input: {
   // Sub-team links never cross workspaces: the project leaves its old parent
   // and its sub-teams (still in the old workspace) are detached.
   await db.batch([
+    // By id, as revokeWorkspaceMembership locks them, so the two never wait for each other.
+    db.select({ id: projects.id }).from(projects).where(or(eq(projects.id, input.projectId), eq(projects.parentId, input.projectId))).orderBy(projects.id).for('no key update'),
     db
       .update(projects)
       .set({ workspaceId: authz.membership.workspaceId, parentId: null, updatedAt: new Date() })

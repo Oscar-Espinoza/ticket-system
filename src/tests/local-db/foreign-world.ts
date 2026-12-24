@@ -34,7 +34,7 @@ export async function makeWorld(tag: string, secret: string) {
     await put('user', { id: u, name: text(u), email: `${u}@test.local`, email_verified: true, ...stamps });
   }
   await put('session', { id: id('session'), token: hidden('session'), user_id: user, expires_at: later, ...stamps });
-  await put('api_key', { id: id('apikey'), user_id: user, name: text('key'), prefix: 'x', key_hash: id('hash'), ...created });
+  await put('api_key', { id: id('apikey'), user_id: user, name: hidden('key'), prefix: 'x', key_hash: hidden('hash'), ...created });
 
   const workspace = id('workspace');
   await put('workspace', { id: workspace, name: text('workspace'), slug: `${tag}-slug`, owner_id: user, ...stamps });
@@ -120,7 +120,7 @@ export async function makeWorld(tag: string, secret: string) {
   const dashboard = id('dashboard');
   await put('dashboard', { id: dashboard, owner_id: user, project_id: project, name: text('dashboard'), shared: true, ...stamps });
   const document = id('document');
-  await put('document', { id: document, project_id: project, title: text('document'), content: text('document'), created_by_id: user, ...stamps });
+  await put('document', { id: document, project_id: project, title: text('document'), content: text('about a ticket'), created_by_id: user, ...stamps });
   await put('collab_doc', { key: `doc:${document}`, state_base64: 'AAA=', updated_at: at });
   await put('collab_doc', { key: `issue:${ticket}`, state_base64: 'AAA=', updated_at: at });
   const projectTemplate = id('ptemplate');
