@@ -40,7 +40,7 @@ import {
   users,
   workflowStates,
 } from '@/db/schema';
-import { activeIssue, issueQueries, memberOfIssueProject, mergeIssueRows } from '@/lib/tickets';
+import { activeIssue, issueQuery, memberOfIssueProject, toIssueRows } from '@/lib/tickets';
 import type { IssueRow } from '@/lib/issue-model';
 import {
   EMPTY_PROGRESS,
@@ -364,7 +364,6 @@ export const getEpicDetail = cache(
       linkRows,
       relationRows,
       issueRows,
-      labelRows,
     ] = await db.batch([
         selectEpics(inEpic),
         epicProgressQuery(ticketWhere),
@@ -390,13 +389,13 @@ export const getEpicDetail = cache(
         selectEpicLabels(projectId, userId),
         selectEpicLabelLinks(inEpic),
         selectEpicRelations(projectId, epicId, userId),
-        ...issueQueries(and(ticketWhere, activeIssue())),
+        issueQuery(and(ticketWhere, activeIssue())),
       ]);
 
     const [row] = epicRows;
     if (!row) return null;
     const byMilestone = progressMap(milestoneProgress);
-    const issues = mergeIssueRows(issueRows, labelRows);
+    const issues = toIssueRows(issueRows);
 
     const foreignIds = [...new Set(issues.map((i) => i.projectId))].filter((id) => id !== projectId);
     // Membership already filtered the issues; the EXISTS keeps this read self-contained.

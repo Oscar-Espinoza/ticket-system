@@ -12,7 +12,7 @@ import { toCsv } from '@/lib/import/csv';
 import { PRIORITY_LABEL, STATE_TYPE_LABEL } from '@/lib/issue-model';
 import { formatEstimate } from '@/lib/estimates';
 import { getMemberProject } from '@/lib/project-access';
-import { issueQueries, mergeIssueRows, formatIssueKey } from '@/lib/tickets';
+import { issueQuery, toIssueRows, formatIssueKey } from '@/lib/tickets';
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
@@ -31,9 +31,9 @@ export const GET: RequestHandler = async ({ url, params, locals }) => {
     .union(db.select({ id: tickets.creatorId }).from(tickets).where(inProject))
     .union(db.select({ id: tickets.waitingOnId }).from(tickets).where(inProject));
 
-  const [rows, labelRows, userRows, cycleRows, epicRows, milestoneRows, numberRows, projectRows] =
+  const [rows, userRows, cycleRows, epicRows, milestoneRows, numberRows, projectRows] =
     await db.batch([
-      ...issueQueries(and(inProject, isNull(tickets.deletedAt)), {
+      issueQuery(and(inProject, isNull(tickets.deletedAt)), {
         orderBy: [asc(tickets.ticketNumber)],
       }),
       db
@@ -62,7 +62,7 @@ export const GET: RequestHandler = async ({ url, params, locals }) => {
         .limit(1),
     ]);
 
-  const issues = mergeIssueRows(rows, labelRows);
+  const issues = toIssueRows(rows);
   const email = new Map(userRows.map((u) => [u.id, u.email]));
   const cycleName = new Map(cycleRows.map((c) => [c.id, c.name || `Cycle ${c.number}`]));
   const epicName = new Map(epicRows.map((e) => [e.id, e.name]));

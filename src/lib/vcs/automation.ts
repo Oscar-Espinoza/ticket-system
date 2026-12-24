@@ -21,7 +21,7 @@ import { ISSUE_EVENT, PR_EVENT } from '@/lib/event-names';
 import { insertEventIf, publishWrittenEvents, toStored, type IssueEventInput } from '@/lib/events';
 import { SYSTEM_ACTOR, updateIssueFields } from '@/lib/issue-service';
 import type { IssueRow, WorkflowState } from '@/lib/issue-model';
-import { issueQueries, queryIssues, toIssueRow } from '@/lib/tickets';
+import { issueQuery, queryIssues, ticketVersion, toIssueRow } from '@/lib/tickets';
 import {
   defaultPrMergeState,
   defaultPrOpenState,
@@ -92,10 +92,13 @@ async function findIssues(projectId: string, numbers: number[], branch: string |
   if (numbers.length) match.push(inArray(tickets.ticketNumber, numbers));
   if (branch) match.push(eq(tickets.githubBranch, branch));
   if (!match.length) return [];
-  // Take the version with the state used by shouldAdvance. Labels aren't
-  // needed here, so only run the row query.
-  const [rows] = issueQueries(and(eq(tickets.projectId, projectId), isNull(tickets.deletedAt), or(...match)));
-  return (await rows).map((row) => ({ ...toIssueRow(row), version: row.version }));
+  // Take the version with the state used by shouldAdvance.
+  const rows = await issueQuery(
+    and(eq(tickets.projectId, projectId), isNull(tickets.deletedAt), or(...match)),
+    {},
+    { version: ticketVersion },
+  );
+  return rows.map((row) => ({ ...toIssueRow(row), version: row.version }));
 }
 
 async function moveIssues(

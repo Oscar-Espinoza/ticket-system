@@ -6,7 +6,7 @@ import { and, count, desc, eq, inArray, isNull, lte, or, sql, type SQL } from 'd
 import { db } from '@/lib/db';
 import { notifications, projects, tickets, users } from '@/db/schema';
 import type { IssueRow, IssueUser } from '@/lib/issue-model';
-import { issueQueries, memberOfIssueProject, mergeIssueRows } from '@/lib/tickets';
+import { issueQuery, memberOfIssueProject, toIssueRows } from '@/lib/tickets';
 import { notificationData, type NotificationData } from './types';
 
 const INBOX_LIMIT = 300;
@@ -76,7 +76,7 @@ export async function getInbox(userId: string): Promise<InboxData> {
     ),
     memberOfIssueProject(userId),
   );
-  const [rows, issueRows, labelRows] = await db.batch([listQuery, ...issueQueries(issueWhere)]);
+  const [rows, issueRows] = await db.batch([listQuery, issueQuery(issueWhere)]);
 
   return {
     notifications: rows.map((row) => {
@@ -96,7 +96,7 @@ export async function getInbox(userId: string): Promise<InboxData> {
         at: snoozed ?? row.createdAt,
       };
     }),
-    issues: mergeIssueRows(issueRows, labelRows),
+    issues: toIssueRows(issueRows),
   };
 }
 

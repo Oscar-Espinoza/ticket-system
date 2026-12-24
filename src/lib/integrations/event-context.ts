@@ -17,7 +17,7 @@ import { db } from '@/lib/db';
 import { comments, tickets, users } from '@/db/schema';
 import type { StoredIssueEvent } from '@/lib/events';
 import type { IssueRow } from '@/lib/issue-model';
-import { issueQueries, mergeIssueRows } from '@/lib/tickets';
+import { issueQuery, toIssueRows } from '@/lib/tickets';
 import { absoluteIssueUrl } from '@/lib/integrations/app-url';
 
 export interface EventContext {
@@ -56,10 +56,10 @@ export async function loadEventContext(events: StoredIssueEvent[]): Promise<Even
   const actorIds = unique(events.map((e) => e.actorId));
   const commentIds = unique(events.map(commentIdOf));
 
-  const [rows, labelRows, actorRows, commentRows] = await db.batch([
+  const [rows, actorRows, commentRows] = await db.batch([
     // Issues outside every event's project are never needed (issueOf checks
     // the exact project per event).
-    ...issueQueries(and(inArray(tickets.id, ticketIds), inArray(tickets.projectId, projectIds))),
+    issueQuery(and(inArray(tickets.id, ticketIds), inArray(tickets.projectId, projectIds))),
     db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, actorIds)),
     db
       .select({ id: comments.id, ticketId: comments.ticketId, body: comments.body })
@@ -68,7 +68,7 @@ export async function loadEventContext(events: StoredIssueEvent[]): Promise<Even
   ]);
 
   return {
-    issues: new Map(mergeIssueRows(rows, labelRows).map((issue) => [issue.id, issue])),
+    issues: new Map(toIssueRows(rows).map((issue) => [issue.id, issue])),
     actorNames: new Map(actorRows.map((u) => [u.id, u.name])),
     comments: new Map(commentRows.map((c) => [c.id, { ticketId: c.ticketId, body: c.body }])),
   };

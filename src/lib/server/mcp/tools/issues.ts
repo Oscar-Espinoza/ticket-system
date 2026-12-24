@@ -10,7 +10,7 @@ import { searchIssues } from '@/lib/search';
 import { MARK_END, MARK_START } from '@/lib/search-marks';
 import { activeIssue, queryIssues } from '@/lib/tickets';
 import { openStateType } from '@/lib/workflow-server';
-import { mcpIssueWithDetail, mcpProject, mcpProjects } from '../access';
+import { mcpIssue, mcpProject, mcpProjects } from '../access';
 import type { IssueDetailView, IssueListView, IssueSummary } from '../contracts';
 import {
   decodeOffset,
@@ -257,7 +257,7 @@ export const getIssueTool = defineTool({
   invoking: 'Opening the issue…',
   invoked: 'Opened the issue',
   async run({ key, comments }, { userId }) {
-    const found = await mcpIssueWithDetail(userId, key, 'read', issueDetailColumns(comments ?? COMMENTS_DEFAULT));
+    const found = await mcpIssue(userId, key, 'read', issueDetailColumns(comments ?? COMMENTS_DEFAULT));
     if (!found.ok) return toolError(found.error);
     const detail = buildIssueDetail(found.issue, found.project, userId, found.extra as unknown as RawIssueDetailCols);
     const view: IssueDetailView = { view: 'issue-detail', issue: detail };

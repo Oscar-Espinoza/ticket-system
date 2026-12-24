@@ -33,8 +33,8 @@ import {
   assigneeUsers,
   creatorUsers,
   issueColumns,
+  issueQuery,
   issueDocument,
-  issueLabelsSubquery,
   memberOfIssueProject,
   parseIssueKey,
   toIssueRow,
@@ -305,19 +305,13 @@ export async function searchIssues(
 
   // Filters only (`assignee:me is:open`): list the matches, recently updated first.
   if (!q) {
-    const rows = await db
-      .select({ ...issueColumns, labels: issueLabelsSubquery, projectName: projects.name })
-      .from(tickets)
-      .innerJoin(projects, eq(tickets.projectId, projects.id))
-      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-      .where(and(...scope))
-      .orderBy(desc(tickets.updatedAt))
-      .limit(cap);
+    const rows = await issueQuery(
+      and(...scope),
+      { orderBy: [desc(tickets.updatedAt)], limit: cap },
+      { projectName: projects.name },
+    );
     return rows.map((row) => {
-      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
+      const issue = toIssueRow(row);
       return { issue, projectName: row.projectName, title: issue.title, snippet: null, exactKey: false };
     });
   }
@@ -406,7 +400,6 @@ export async function searchIssues(
             creatorName: sql<string | null>`null`,
             creatorImage: sql<string | null>`null`,
           }),
-      labels: issueLabelsSubquery,
       projectName: projects.name,
       hlTitle:
         options.highlightTitle === false
@@ -430,7 +423,7 @@ export async function searchIssues(
     ).orderBy(sql`"combined"."hit_rank" desc`);
 
     return rows.map((row) => {
-      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
+      const issue = toIssueRow(row);
       const snippet: SearchResult['snippet'] = hasMark(row.descSnippet)
         ? { source: 'description', text: stripMentions(row.descSnippet) }
         : hasMark(row.cmtSnippet)
@@ -535,19 +528,12 @@ export async function searchIssues(
   }
   if (merged.size === 0) return [];
 
-  const hydratedRows = await db
-    .select({ ...issueColumns, labels: issueLabelsSubquery, projectName: projects.name })
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    // The issue may have moved, been archived or gone to trash between reads.
-    .where(and(inJsonList(tickets.id, [...merged.keys()]), ...scope));
+  // The issue may have moved, been archived or gone to trash between reads.
+  const stillThere = and(inJsonList(tickets.id, [...merged.keys()]), ...scope);
+  const hydratedRows = await issueQuery(stillThere, {}, { projectName: projects.name });
   return hydratedRows
     .map((row) => {
-      const issue = toIssueRow(row, Array.isArray(row.labels) ? row.labels : []);
+      const issue = toIssueRow(row);
       const hit = merged.get(issue.id)!;
       const result: SearchResult = {
         issue,

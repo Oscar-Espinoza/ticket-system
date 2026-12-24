@@ -66,7 +66,7 @@ import {
   type WorkflowState,
 } from '@/lib/issue-model';
 import { slaDeadline } from '@/lib/sla-server';
-import { issueQueries, mergeIssueRows, queryIssues, formatIssueKey, lockLiveIssue, ticketVersion } from '@/lib/tickets';
+import { issueQuery, toIssueRows, queryIssues, formatIssueKey, lockLiveIssue, ticketVersion } from '@/lib/tickets';
 import {
   defaultNewIssueState,
   firstStateOfType,
@@ -297,7 +297,6 @@ async function loadContext(
 
   const [
     issueRows,
-    issueLabelRows,
     projectRows,
     stateRows,
     labelRows,
@@ -310,10 +309,10 @@ async function loadContext(
     cyclicRows,
     actorRows,
   ] = await db.batch([
-    ...issueQueries(
-      issueIds.length
-        ? and(eq(tickets.projectId, projectId), inArray(tickets.id, issueIds))
-        : NOTHING,
+    issueQuery(
+      issueIds.length ? and(eq(tickets.projectId, projectId), inArray(tickets.id, issueIds)) : NOTHING,
+      {},
+      { version: ticketVersion },
     ),
     db
       .select({
@@ -393,7 +392,7 @@ async function loadContext(
   return {
     project,
     states: sortStates(stateRows),
-    issues: mergeIssueRows(issueRows, issueLabelRows),
+    issues: toIssueRows(issueRows),
     versions: new Map(issueRows.map((r) => [r.id, r.version])),
     labels: new Map(labelRows.map((label) => [label.id, label])),
     assignee: assigneeRows[0] ?? null,
@@ -1148,10 +1147,12 @@ async function changeLifecycle(
   if (uniqueIds.length === 0) return { ok: true, issues: [] };
   if (uniqueIds.length > BULK_MAX) return fail(`At most ${BULK_MAX} issues at a time.`);
 
-  const [rows, labelRows] = await db.batch(issueQueries(
+  const rows = await issueQuery(
     and(eq(tickets.projectId, projectId), inArray(tickets.id, uniqueIds)),
-  ));
-  const olds = mergeIssueRows(rows, labelRows);
+    {},
+    { version: ticketVersion },
+  );
+  const olds = toIssueRows(rows);
   if (olds.length !== uniqueIds.length) return NOT_FOUND;
 
   const now = new Date();
@@ -1348,9 +1349,9 @@ export async function moveIssue(
   const inTree = and(eq(tickets.projectId, fromProjectId), sql`${tickets.id} in (${subtree})`)!;
   const treeEpicIds = db.select({ epicId: tickets.epicId }).from(tickets).where(inTree);
 
-  const [issueRows, issueLabelRows, targetRows, stateRows, labelRows, memberRows, epicRows] =
+  const [issueRows, targetRows, stateRows, labelRows, memberRows, epicRows] =
     await db.batch([
-      ...issueQueries(inTree, { orderBy: [asc(tickets.ticketNumber)] }),
+      issueQuery(inTree, { orderBy: [asc(tickets.ticketNumber)] }, { version: ticketVersion }),
       db
         .select({
           ticketKey: projects.ticketKey,
@@ -1375,7 +1376,7 @@ export async function moveIssue(
         .where(and(inArray(epics.id, treeEpicIds), epicAvailableTo(toProjectId, actor.userId))),
     ]);
 
-  const all = mergeIssueRows(issueRows, issueLabelRows);
+  const all = toIssueRows(issueRows);
   const root = all.find((issue) => issue.id === id);
   if (!root) return NOT_FOUND;
   if (root.deletedAt) return fail('Restore the issue before moving it.');

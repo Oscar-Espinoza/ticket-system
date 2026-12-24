@@ -5,20 +5,12 @@
 // same as REST v1 (src/lib/api-access.ts decides read/write/comment by role).
 // Every tool goes through this file; tools never trust ids the model passes.
 
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 
 import { db } from '@/lib/db';
 import { checkProjectAccess } from '@/lib/api-access';
 import type { AccessLevel, ProjectRole } from '@/lib/roles';
-import {
-  assigneeUsers,
-  creatorUsers,
-  issueColumns,
-  issueLabelsSubquery,
-  parseIssueKey,
-  toIssueRow,
-  waitingOnUsers,
-} from '@/lib/tickets';
+import { issueQuery, parseIssueKey, toIssueRow } from '@/lib/tickets';
 import type { IssueRow } from '@/lib/issue-model';
 import type { issueDetailColumns, RawIssueDetailCols } from './tools/detail';
 import {
@@ -26,7 +18,6 @@ import {
   projects,
   ticketKeyAliases,
   tickets,
-  workflowStates,
   workspaces,
 } from '@/db/schema';
 
@@ -110,96 +101,15 @@ export async function mcpProject(userId: string, ref: string, level: AccessLevel
   return { ok: true, project: toProject(row) };
 }
 
-export type IssueAccess =
-  | { ok: true; issue: IssueRow; project: McpProject }
-  | { ok: false; error: string; notFound: boolean };
-
-/** An issue by key (`WEB-12`, following moved-issue aliases) the caller may reach at `level`. */
-export async function mcpIssue(userId: string, key: string, level: AccessLevel): Promise<IssueAccess> {
-  const notFound = {
-    ok: false as const,
-    notFound: true,
-    error: `Issue "${String(key ?? '')}" not found. Issue keys look like WEB-123.`,
-  };
-  if (typeof key !== 'string') return notFound;
-  const parsed = parseIssueKey(key);
-  if (!parsed || parsed.prefix.length > 10) return notFound;
-
-  const cols = {
-    ...issueColumns,
-    labels: issueLabelsSubquery,
-    projectName: projects.name,
-    projectDescription: projects.description,
-    memberRole: projectMembers.role,
-    workspaceId: workspaces.id,
-    workspaceName: workspaces.name,
-  };
-
-  let [row] = await db
-    .select(cols)
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .innerJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)))
-    .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    .where(
-      and(
-        eq(projects.ticketKey, parsed.prefix),
-        eq(tickets.ticketNumber, parsed.number),
-        or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
-      ),
-    )
-    .limit(1);
-
-  if (!row) {
-    [row] = await db
-      .select(cols)
-      .from(ticketKeyAliases)
-      .innerJoin(tickets, eq(tickets.id, ticketKeyAliases.ticketId))
-      .innerJoin(projects, eq(tickets.projectId, projects.id))
-      .innerJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)))
-      .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
-      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-      .where(
-        and(
-          eq(ticketKeyAliases.key, `${parsed.prefix}-${parsed.number}`),
-          or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
-        ),
-      )
-      .limit(1);
-  }
-  if (!row) return notFound;
-
-  const access = checkProjectAccess(row.memberRole, level);
-  if (access.kind === 'forbidden') return { ok: false, notFound: false, error: access.message };
-  if (access.kind !== 'ok') return notFound;
-
-  const project: McpProject = {
-    id: row.projectId,
-    key: row.ticketKey,
-    name: row.projectName,
-    description: row.projectDescription,
-    role: row.memberRole,
-    workspace: row.workspaceId ? { id: row.workspaceId, name: row.workspaceName ?? '' } : null,
-  };
-  return { ok: true, issue: toIssueRow(row, Array.isArray(row.labels) ? row.labels : []), project };
-}
-
 /**
- * Single-query variant of `mcpIssue` + `issueDetail` for `get_issue`: loads the
- * issue, project, access check and all detail subqueries in ONE SQL round-trip.
+ * An issue by key (`WEB-12`, following moved-issue aliases) the caller may reach
+ * at `level`, with its project, in one query. `extra` columns come back as `extra`.
  */
-export async function mcpIssueWithDetail(
+export async function mcpIssue(
   userId: string,
   key: string,
   level: AccessLevel,
-  extraCols: ReturnType<typeof issueDetailColumns>,
+  extra: Partial<ReturnType<typeof issueDetailColumns>> = {},
 ): Promise<
   | { ok: true; issue: IssueRow; project: McpProject; extra: RawIssueDetailCols }
   | { ok: false; error: string; notFound: boolean }
@@ -213,55 +123,28 @@ export async function mcpIssueWithDetail(
   const parsed = parseIssueKey(key);
   if (!parsed || parsed.prefix.length > 10) return notFound;
 
-  const cols = {
-    ...issueColumns,
-    labels: issueLabelsSubquery,
-    projectName: projects.name,
-    projectDescription: projects.description,
-    memberRole: projectMembers.role,
-    workspaceId: workspaces.id,
-    workspaceName: workspaces.name,
-    ...extraCols,
-  };
-
-  let [row] = await db
-    .select(cols)
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .innerJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)))
-    .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    .where(
-      and(
-        eq(projects.ticketKey, parsed.prefix),
-        eq(tickets.ticketNumber, parsed.number),
-        or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
-      ),
+  const read = (match: SQL | undefined) =>
+    issueQuery(
+      and(match, or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true))),
+      { limit: 1 },
+      {
+        projectName: projects.name,
+        projectDescription: projects.description,
+        memberRole: projectMembers.role,
+        workspaceId: workspaces.id,
+        workspaceName: workspaces.name,
+        ...extra,
+      },
     )
-    .limit(1);
-
-  if (!row) {
-    [row] = await db
-      .select(cols)
-      .from(ticketKeyAliases)
-      .innerJoin(tickets, eq(tickets.id, ticketKeyAliases.ticketId))
-      .innerJoin(projects, eq(tickets.projectId, projects.id))
       .innerJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)))
-      .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id))
-      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-      .where(
-        and(
-          eq(ticketKeyAliases.key, `${parsed.prefix}-${parsed.number}`),
-          or(isNull(projects.workspaceId), eq(workspaces.aiConnectorsAllowed, true)),
-        ),
-      )
-      .limit(1);
+      .leftJoin(workspaces, eq(projects.workspaceId, workspaces.id));
+
+  let [row] = await read(and(eq(projects.ticketKey, parsed.prefix), eq(tickets.ticketNumber, parsed.number)));
+  if (!row) {
+    const oldKey = eq(ticketKeyAliases.key, `${parsed.prefix}-${parsed.number}`);
+    [row] = await read(
+      inArray(tickets.id, db.select({ id: ticketKeyAliases.ticketId }).from(ticketKeyAliases).where(oldKey)),
+    );
   }
   if (!row) return notFound;
 
@@ -277,10 +160,5 @@ export async function mcpIssueWithDetail(
     role: row.memberRole,
     workspace: row.workspaceId ? { id: row.workspaceId, name: row.workspaceName ?? '' } : null,
   };
-  return {
-    ok: true,
-    issue: toIssueRow(row, Array.isArray(row.labels) ? row.labels : []),
-    project,
-    extra: row as never,
-  };
+  return { ok: true, issue: toIssueRow(row), project, extra: row as never };
 }

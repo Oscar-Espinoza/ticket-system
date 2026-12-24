@@ -1,10 +1,10 @@
-// Issue read DAL. queryIssues is the one way to load IssueRows: rows + labels in
-// a single neon-http batch. It does NOT authorize — pass a `where` that does
+// Issue read DAL. queryIssues is the one way to load IssueRows (issueQuery to
+// fold the read into a batch). It does NOT authorize — pass a `where` that does
 // (memberOfIssueProject) or check membership first. getProjectIssues authorizes
 // itself; getTicketById / getIssueByKey trust projectId (callers check first).
 
 import { cache } from '@/lib/kit/request';
-import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db, readBatch } from '@/lib/db';
@@ -31,6 +31,11 @@ export const issueDocument = sql`${tickets.searchVector}`;
 export const assigneeUsers = alias(users, 'assignee');
 export const creatorUsers = alias(users, 'creator');
 export const waitingOnUsers = alias(users, 'waiting_on');
+
+const issueLabelsJson = sql<IssueLabel[]>`json_agg(
+  json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})
+  order by ${labels.name}
+)`;
 
 export const issueColumns = {
   id: tickets.id,
@@ -75,13 +80,23 @@ export const issueColumns = {
   waitingOnId: waitingOnUsers.id,
   waitingOnName: waitingOnUsers.name,
   waitingOnImage: waitingOnUsers.image,
+  labels: sql<IssueLabel[]>`coalesce(
+    (
+      select ${issueLabelsJson}
+      from ${issueLabels}
+      inner join ${labels} on ${labels.id} = ${issueLabels.labelId}
+      where ${issueLabels.ticketId} = ${tickets.id}
+    ),
+    '[]'::json
+  )`,
 };
 
 // PostgreSQL's inserting transaction identifies the row version, including
 // changes within one millisecond. Only used between planning and committing
 // a write, never persisted or exposed in IssueRow.
 export const ticketVersion = sql<string>`${tickets}.xmin::text`;
-export type IssueSelectRow = Omit<Awaited<ReturnType<typeof selectIssueRows>>[number], 'version'>;
+type IssueSelectRow = Awaited<ReturnType<typeof issueQuery<Record<never, never>>>>[number] &
+  Partial<Pick<IssueRow, 'commentCount' | 'coverId' | 'latestPr'>>;
 
 export interface QueryIssuesOptions {
   /** Default: newest first (createdAt desc, then number desc). */
@@ -90,11 +105,19 @@ export interface QueryIssuesOptions {
   offset?: number;
 }
 
-// Both queries share this join chain, so any `where` over tickets, projects,
-// workflowStates, assigneeUsers, creatorUsers or waitingOnUsers is valid in either.
-function selectIssueRows(where: SQL | undefined, opts: QueryIssuesOptions = {}) {
+/**
+ * The query behind queryIssues, to run inside a caller's own db.batch or with
+ * more columns (`extra`) and joins; toIssueRows turns its rows into IssueRows.
+ * `where` and `orderBy` may name tickets, projects, workflowStates,
+ * assigneeUsers, creatorUsers and waitingOnUsers.
+ */
+export function issueQuery<Extra extends Record<string, SQL | SQL.Aliased | AnyPgColumn> = Record<never, never>>(
+  where: SQL | undefined,
+  opts: QueryIssuesOptions = {},
+  extra: Extra = {} as Extra,
+) {
   let query = db
-    .select({ ...issueColumns, version: ticketVersion })
+    .select({ ...issueColumns, ...extra })
     .from(tickets)
     .innerJoin(projects, eq(tickets.projectId, projects.id))
     .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
@@ -109,25 +132,21 @@ function selectIssueRows(where: SQL | undefined, opts: QueryIssuesOptions = {}) 
   return query;
 }
 
-function selectIssueIds(where: SQL | undefined, opts: QueryIssuesOptions) {
-  let query = db
-    .select({ id: tickets.id })
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    .where(where)
-    .orderBy(...(opts.orderBy ?? [desc(tickets.createdAt), desc(tickets.ticketNumber)]))
-    .$dynamic();
-  if (opts.limit !== undefined) query = query.limit(opts.limit);
-  if (opts.offset !== undefined) query = query.offset(opts.offset);
-  return query;
-}
+/**
+ * Rows of one result share one object per state, user and label, so SvelteKit's
+ * serializer (`devalue`) sends each of them once.
+ */
+export function toIssueRows(rows: IssueSelectRow[]): IssueRow[] {
+  const seen = new Map<string, unknown>();
+  const shared = <T>(kind: string, id: string, make: () => T): T => {
+    const key = `${kind}:${id}`;
+    if (!seen.has(key)) seen.set(key, make());
+    return seen.get(key) as T;
+  };
+  const user = (id: string | null, name: string | null, image: string | null) =>
+    id ? shared('user', id, () => ({ id, name: name ?? '', image })) : null;
 
-export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = []): IssueRow {
-  return {
+  return rows.map((row) => ({
     id: row.id,
     projectId: row.projectId,
     key: formatIssueKey(row.ticketKey, row.number),
@@ -135,14 +154,14 @@ export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = 
     title: row.title,
     description: row.description,
     stateId: row.stateId,
-    state: {
+    state: shared('state', row.stateId, () => ({
       id: row.stateId,
       name: row.stateName,
       type: row.stateType,
       color: row.stateColor,
       position: row.statePosition,
       description: row.stateDescription,
-    },
+    })),
     priority: row.priority,
     estimate: row.estimate,
     startDate: row.startDate,
@@ -150,17 +169,14 @@ export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = 
     slaDueAt: row.slaDueAt,
     slaBreachedAt: row.slaBreachedAt,
     stateChangedAt: row.stateChangedAt,
-    assignee: row.assigneeId
-      ? { id: row.assigneeId, name: row.assigneeName ?? '', image: row.assigneeImage }
-      : null,
-    waitingOn: row.waitingOnId
-      ? { id: row.waitingOnId, name: row.waitingOnName ?? '', image: row.waitingOnImage }
-      : null,
+    assignee: user(row.assigneeId, row.assigneeName, row.assigneeImage),
+    waitingOn: user(row.waitingOnId, row.waitingOnName, row.waitingOnImage),
     followUp: row.followUp,
-    creator: row.creatorId
-      ? { id: row.creatorId, name: row.creatorName ?? '', image: row.creatorImage }
-      : null,
-    labels: issueLabelsList,
+    creator: user(row.creatorId, row.creatorName, row.creatorImage),
+    labels: row.labels.map((label) => shared('label', label.id, () => label)),
+    commentCount: row.commentCount,
+    coverId: row.coverId,
+    latestPr: row.latestPr,
     parentId: row.parentId,
     sortOrder: row.sortOrder,
     cycleId: row.cycleId,
@@ -174,88 +190,10 @@ export function toIssueRow(row: IssueSelectRow, issueLabelsList: IssueLabel[] = 
     deletedAt: row.deletedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-  };
+  }));
 }
 
-/**
- * Map rows to IssueRows while interning repeated state, user, and label objects
- * within the result set so SvelteKit's `devalue` serializer emits compact
- * back-references instead of duplicating identical objects per row.
- */
-function mapIssueRowsInterned(rows: (IssueSelectRow & Pick<IssueRow, 'commentCount' | 'coverId' | 'latestPr'> & { labels: IssueLabel[] | null })[]): IssueRow[] {
-  const states = new Map<string, IssueRow['state']>();
-  const userRefs = new Map<string, NonNullable<IssueRow['assignee']>>();
-  const labelRefs = new Map<string, IssueLabel>();
-  const emptyLabels: IssueLabel[] = [];
-
-  const getUser = (id: string | null, name: string | null, image: string | null) => {
-    if (!id) return null;
-    let u = userRefs.get(id);
-    if (!u) userRefs.set(id, (u = { id, name: name ?? '', image }));
-    return u;
-  };
-
-  return rows.map((row) => {
-    let state = states.get(row.stateId);
-    if (!state) {
-      state = {
-        id: row.stateId,
-        name: row.stateName,
-        type: row.stateType,
-        color: row.stateColor,
-        position: row.statePosition,
-        description: row.stateDescription,
-      };
-      states.set(row.stateId, state);
-    }
-    const rawLabels = Array.isArray(row.labels) && row.labels.length > 0 ? row.labels : null;
-    const internedLabels = rawLabels
-      ? rawLabels.map((l) => {
-          let cached = labelRefs.get(l.id);
-          if (!cached) labelRefs.set(l.id, (cached = l));
-          return cached;
-        })
-      : emptyLabels;
-    return {
-      id: row.id,
-      projectId: row.projectId,
-      key: formatIssueKey(row.ticketKey, row.number),
-      number: row.number,
-      title: row.title,
-      description: row.description,
-      stateId: row.stateId,
-      state,
-      priority: row.priority,
-      estimate: row.estimate,
-      startDate: row.startDate,
-      dueDate: row.dueDate,
-      slaDueAt: row.slaDueAt,
-      slaBreachedAt: row.slaBreachedAt,
-      stateChangedAt: row.stateChangedAt,
-      assignee: getUser(row.assigneeId, row.assigneeName, row.assigneeImage),
-      waitingOn: getUser(row.waitingOnId, row.waitingOnName, row.waitingOnImage),
-      followUp: row.followUp,
-      creator: getUser(row.creatorId, row.creatorName, row.creatorImage),
-      labels: internedLabels,
-      commentCount: row.commentCount,
-      coverId: row.coverId,
-      latestPr: row.latestPr,
-      parentId: row.parentId,
-      sortOrder: row.sortOrder,
-      cycleId: row.cycleId,
-      epicId: row.epicId,
-      milestoneId: row.milestoneId,
-      githubBranch: row.githubBranch,
-      startedAt: row.startedAt,
-      completedAt: row.completedAt,
-      canceledAt: row.canceledAt,
-      archivedAt: row.archivedAt,
-      deletedAt: row.deletedAt,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-    };
-  });
-}
+export const toIssueRow = (row: IssueSelectRow): IssueRow => toIssueRows([row])[0];
 
 /**
  * Protect a dependent write against a move, purge or soft delete after
@@ -273,54 +211,7 @@ export function lockLiveIssue(projectId: string, id: string, mode: 'share' | 'up
 }
 
 /**
- * The two queries behind queryIssues, for callers that want to fold an issue
- * read into their own db.batch. Merge the results with mergeIssueRows.
- */
-export function issueQueries(where: SQL | undefined, opts: QueryIssuesOptions = {}) {
-  return [
-    selectIssueRows(where, opts),
-    db
-      .select({
-        ticketId: issueLabels.ticketId,
-        id: labels.id,
-        name: labels.name,
-        color: labels.color,
-      })
-      .from(issueLabels)
-      .innerJoin(labels, eq(issueLabels.labelId, labels.id))
-      .where(inArray(issueLabels.ticketId, selectIssueIds(where, opts)))
-      .orderBy(labels.name),
-  ] as const;
-}
-
-export function mergeIssueRows(
-  rows: IssueSelectRow[],
-  labelRows: (IssueLabel & { ticketId: string })[],
-): IssueRow[] {
-  const byTicket = new Map<string, IssueLabel[]>();
-  for (const { ticketId, ...label } of labelRows) {
-    const list = byTicket.get(ticketId);
-    if (list) list.push(label);
-    else byTicket.set(ticketId, [label]);
-  }
-  return rows.map((row) => toIssueRow(row, byTicket.get(row.id)));
-}
-
-export const issueLabelsSubquery = sql<IssueLabel[]>`coalesce(
-  (
-    select json_agg(
-      json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})
-      order by ${labels.name}
-    )
-    from ${issueLabels}
-    inner join ${labels} on ${labels.id} = ${issueLabels.labelId}
-    where ${issueLabels.ticketId} = ${tickets.id}
-  ),
-  '[]'::json
-)`;
-
-/**
- * Load IssueRows matching `where` (rows + their labels, ONE SQL query / round trip).
+ * Load IssueRows matching `where`, with their labels.
  * Does not authorize and does not exclude archived/deleted issues — say so in
  * `where` (e.g. activeIssue(), memberOfIssueProject(userId)).
  */
@@ -328,21 +219,7 @@ export async function queryIssues(
   where: SQL | undefined,
   opts: QueryIssuesOptions = {},
 ): Promise<IssueRow[]> {
-  let query = db
-    .select({ ...issueColumns, labels: issueLabelsSubquery })
-    .from(tickets)
-    .innerJoin(projects, eq(tickets.projectId, projects.id))
-    .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-    .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-    .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-    .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-    .where(where)
-    .orderBy(...(opts.orderBy ?? [desc(tickets.createdAt), desc(tickets.ticketNumber)]))
-    .$dynamic();
-  if (opts.limit !== undefined) query = query.limit(opts.limit);
-  if (opts.offset !== undefined) query = query.offset(opts.offset);
-  const rows = await query;
-  return mapIssueRowsInterned(rows);
+  return toIssueRows(await issueQuery(where, opts));
 }
 
 /**
@@ -369,10 +246,7 @@ export const getProjectIssues = cache(
     const projectLabels = db
       .select({
         ticketId: issueLabels.ticketId,
-        labels: sql<IssueLabel[]>`json_agg(
-          json_build_object('id', ${labels.id}, 'name', ${labels.name}, 'color', ${labels.color})
-          order by ${labels.name}
-        )`.as('ticket_labels'),
+        labels: issueLabelsJson.as('ticket_labels'),
       })
       .from(issueLabels)
       .innerJoin(labels, eq(labels.id, issueLabels.labelId))
@@ -380,9 +254,10 @@ export const getProjectIssues = cache(
       .groupBy(issueLabels.ticketId)
       .as('proj_labels');
 
-    const rows = await db
-      .select({
-        ...issueColumns,
+    const rows = await issueQuery(
+      and(eq(tickets.projectId, projectId), activeIssue(), memberOfIssueProject(userId)),
+      {},
+      {
         // Indexed lookups under the same membership gate. Never fetch file bytes here.
         commentCount: sql<number>`(select count(*)::int from ${comments} where ticket_id = ${tickets.id})`,
         coverId: sql<string | null>`(select id from ${attachments} where ticket_id = ${tickets.id}
@@ -392,18 +267,9 @@ export const getProjectIssues = cache(
           from ${githubPullRequests} where ticket_id = ${tickets.id} and project_id = ${tickets.projectId}
           order by updated_at desc, id limit 1)`,
         labels: sql<IssueLabel[]>`coalesce("proj_labels"."ticket_labels", '[]'::json)`,
-      })
-      .from(tickets)
-      .innerJoin(projects, eq(tickets.projectId, projects.id))
-      .innerJoin(workflowStates, eq(tickets.stateId, workflowStates.id))
-      .leftJoin(assigneeUsers, eq(tickets.assigneeId, assigneeUsers.id))
-      .leftJoin(creatorUsers, eq(tickets.creatorId, creatorUsers.id))
-      .leftJoin(waitingOnUsers, eq(tickets.waitingOnId, waitingOnUsers.id))
-      .leftJoin(projectLabels, eq(projectLabels.ticketId, tickets.id))
-      .where(and(eq(tickets.projectId, projectId), activeIssue(), memberOfIssueProject(userId)))
-      .orderBy(desc(tickets.createdAt), desc(tickets.ticketNumber));
-
-    return mapIssueRowsInterned(rows);
+      },
+    ).leftJoin(projectLabels, eq(projectLabels.ticketId, tickets.id));
+    return toIssueRows(rows);
   },
 );
 
