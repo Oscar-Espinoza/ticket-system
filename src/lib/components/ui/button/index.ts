@@ -7,13 +7,5 @@
  * - Inside another primitive's `child` snippet: `<Button {...props} variant="ghost">` (the
  *   primitive's props carry aria/data attributes and event handlers).
  */
-import Root, { type ButtonProps } from "./button.svelte"
-import { buttonVariants, type ButtonSize, type ButtonVariant } from "./button-variants"
-
-export {
-  Root as Button,
-  buttonVariants,
-  type ButtonProps,
-  type ButtonSize,
-  type ButtonVariant,
-}
+export { default as Button, type ButtonProps } from './button.svelte';
+export { buttonVariants, type ButtonSize, type ButtonVariant } from './button-variants';

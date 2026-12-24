@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { Select as SelectPrimitive, type WithoutChild, type WithoutChildrenOrChild } from 'bits-ui';
-  import type { ComponentProps } from 'svelte';
+  import { Select as SelectPrimitive, type WithoutChild } from 'bits-ui';
   import { cn } from '@/lib/utils';
   import SelectScrollDownButton from './select-scroll-down-button.svelte';
   import SelectScrollUpButton from './select-scroll-up-button.svelte';
@@ -13,8 +12,6 @@
      * least as wide as the trigger, as Radix did.
      */
     position?: 'item-aligned' | 'popper';
-    /** Props for the portal Radix rendered implicitly (e.g. `to`, `disabled`). */
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof SelectPrimitive.Portal>>;
   };
 
   let {
@@ -25,12 +22,11 @@
     align = 'center',
     // Radix Select always locks page scroll while open; bits defaults to false.
     preventScroll = true,
-    portalProps,
     ...restProps
   }: Props = $props();
 </script>
 
-<SelectPrimitive.Portal {...portalProps}>
+<SelectPrimitive.Portal>
   <SelectPrimitive.Content
     bind:ref
     data-slot="select-content"

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte"
-  import { LinkPreview as HoverCardPrimitive, type WithoutChildrenOrChild } from "bits-ui"
+  import { LinkPreview as HoverCardPrimitive } from "bits-ui"
   import { cn } from "@/lib/utils"
 
   let {
@@ -9,14 +8,11 @@
     side = "bottom",
     align = "center",
     sideOffset = 4,
-    portalProps,
     ...restProps
-  }: HoverCardPrimitive.ContentProps & {
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof HoverCardPrimitive.Portal>>
-  } = $props()
+  }: HoverCardPrimitive.ContentProps = $props()
 </script>
 
-<HoverCardPrimitive.Portal {...portalProps}>
+<HoverCardPrimitive.Portal>
   <HoverCardPrimitive.Content
     bind:ref
     data-slot="hover-card-content"

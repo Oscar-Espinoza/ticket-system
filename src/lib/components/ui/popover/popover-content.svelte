@@ -1,12 +1,8 @@
 <script lang="ts">
-  import { Popover as PopoverPrimitive, type WithoutChildrenOrChild } from 'bits-ui';
-  import type { ComponentProps } from 'svelte';
+  import { Popover as PopoverPrimitive } from 'bits-ui';
   import { cn } from '@/lib/utils';
 
-  type Props = PopoverPrimitive.ContentProps & {
-    /** Props for the portal Radix rendered implicitly (e.g. `to`, `disabled`). */
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof PopoverPrimitive.Portal>>;
-  };
+  type Props = PopoverPrimitive.ContentProps;
 
   let {
     ref = $bindable(null),
@@ -16,7 +12,6 @@
     // Radix's (non-modal) Popover does not trap focus; bits defaults to true.
     trapFocus = false,
     customAnchor = null,
-    portalProps,
     onInteractOutside,
     onCloseAutoFocus,
     ...restProps
@@ -38,7 +33,7 @@
   };
 </script>
 
-<PopoverPrimitive.Portal {...portalProps}>
+<PopoverPrimitive.Portal>
   <PopoverPrimitive.Content
     bind:ref
     data-slot="popover-content"

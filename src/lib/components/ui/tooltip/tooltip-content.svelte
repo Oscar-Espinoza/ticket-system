@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { Tooltip as TooltipPrimitive, type WithoutChildrenOrChild } from 'bits-ui';
-  import type { ComponentProps } from 'svelte';
+  import { Tooltip as TooltipPrimitive } from 'bits-ui';
   import { cn } from '@/lib/utils';
 
   type Props = TooltipPrimitive.ContentProps & {
     /** Extra classes for the arrow. */
     arrowClasses?: string;
-    /** Props for the portal Radix rendered implicitly (e.g. `to`, `disabled`). */
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof TooltipPrimitive.Portal>>;
   };
 
   let {
@@ -18,12 +15,11 @@
     sideOffset = 0,
     children,
     arrowClasses,
-    portalProps,
     ...restProps
   }: Props = $props();
 </script>
 
-<TooltipPrimitive.Portal {...portalProps}>
+<TooltipPrimitive.Portal>
   <TooltipPrimitive.Content
     bind:ref
     data-slot="tooltip-content"

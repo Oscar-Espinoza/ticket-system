@@ -1,5 +1,6 @@
-import HoverCard from "./hover-card.svelte"
-import HoverCardTrigger from "./hover-card-trigger.svelte"
-import HoverCardContent from "./hover-card-content.svelte"
+import { LinkPreview as HoverCardPrimitive } from 'bits-ui';
 
-export { HoverCard, HoverCardTrigger, HoverCardContent }
+export const HoverCard = HoverCardPrimitive.Root;
+export const HoverCardTrigger = HoverCardPrimitive.Trigger;
+
+export { default as HoverCardContent } from './hover-card-content.svelte';

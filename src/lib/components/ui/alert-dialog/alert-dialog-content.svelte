@@ -1,20 +1,16 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte"
-  import { AlertDialog as AlertDialogPrimitive, type WithoutChildrenOrChild } from "bits-ui"
+  import { AlertDialog as AlertDialogPrimitive } from "bits-ui"
   import { cn } from "@/lib/utils"
   import AlertDialogOverlay from "./alert-dialog-overlay.svelte"
-  import AlertDialogPortal from "./alert-dialog-portal.svelte"
 
   let {
     ref = $bindable(null),
     class: className,
     size = "default",
-    portalProps,
     onOpenAutoFocus,
     ...restProps
   }: AlertDialogPrimitive.ContentProps & {
     size?: "default" | "sm"
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof AlertDialogPortal>>
   } = $props()
 
   // Radix AlertDialog focused Cancel on open (Enter/Space right away cancels);
@@ -33,7 +29,7 @@
   }
 </script>
 
-<AlertDialogPortal {...portalProps}>
+<AlertDialogPrimitive.Portal>
   <AlertDialogOverlay />
   <AlertDialogPrimitive.Content
     bind:ref
@@ -46,4 +42,4 @@
     )}
     {...restProps}
   />
-</AlertDialogPortal>
+</AlertDialogPrimitive.Portal>

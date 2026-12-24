@@ -4,19 +4,15 @@
 
 <script lang="ts">
   import { m } from '@/lib/i18n';
-  import { Dialog as SheetPrimitive, type WithoutChild, type WithoutChildrenOrChild } from 'bits-ui';
-  import type { ComponentProps } from 'svelte';
+  import { Dialog as SheetPrimitive, type WithoutChild } from 'bits-ui';
   import XIcon from '@lucide/svelte/icons/x';
   import { Button } from '@/lib/components/ui/button';
   import { cn } from '@/lib/utils';
   import SheetOverlay from './sheet-overlay.svelte';
-  import SheetPortal from './sheet-portal.svelte';
 
   type Props = WithoutChild<SheetPrimitive.ContentProps> & {
     side?: SheetSide;
     showCloseButton?: boolean;
-    /** Props for the portal Radix rendered implicitly (e.g. `to`, `disabled`). */
-    portalProps?: WithoutChildrenOrChild<ComponentProps<typeof SheetPortal>>;
   };
 
   let {
@@ -24,13 +20,12 @@
     class: className,
     side = 'right',
     showCloseButton = true,
-    portalProps,
     children,
     ...restProps
   }: Props = $props();
 </script>
 
-<SheetPortal {...portalProps}>
+<SheetPrimitive.Portal>
   <SheetOverlay />
   <SheetPrimitive.Content
     bind:ref
@@ -54,4 +49,4 @@
       </SheetPrimitive.Close>
     {/if}
   </SheetPrimitive.Content>
-</SheetPortal>
+</SheetPrimitive.Portal>

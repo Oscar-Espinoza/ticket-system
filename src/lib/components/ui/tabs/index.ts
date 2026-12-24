@@ -1,14 +1,4 @@
-import Root from './tabs.svelte';
-import List, { tabsListVariants, type TabsListVariant, type TabsListVariants } from './tabs-list.svelte';
-import Trigger from './tabs-trigger.svelte';
-import Content from './tabs-content.svelte';
-
-export {
-  Root as Tabs,
-  List as TabsList,
-  Trigger as TabsTrigger,
-  Content as TabsContent,
-  tabsListVariants,
-  type TabsListVariant,
-  type TabsListVariants,
-};
+export { default as Tabs } from './tabs.svelte';
+export { default as TabsList, tabsListVariants, type TabsListVariant, type TabsListVariants } from './tabs-list.svelte';
+export { default as TabsTrigger } from './tabs-trigger.svelte';
+export { default as TabsContent } from './tabs-content.svelte';

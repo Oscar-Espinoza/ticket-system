@@ -1,25 +1,14 @@
+import { Dialog as DialogPrimitive } from 'bits-ui';
+
 /**
  * DialogTrigger, DialogClose and the built-in close buttons are `type="button"`, also through
  * the `child` snippet's `props`, so they never submit a form around them.
  */
-import Dialog from "./dialog.svelte"
-import DialogContent from "./dialog-content.svelte"
-import DialogDescription from "./dialog-description.svelte"
-import DialogFooter from "./dialog-footer.svelte"
-import DialogHeader from "./dialog-header.svelte"
-import DialogOverlay from "./dialog-overlay.svelte"
-import DialogPortal from "./dialog-portal.svelte"
-import DialogTitle from "./dialog-title.svelte"
-import DialogTrigger from "./dialog-trigger.svelte"
+export const Dialog = DialogPrimitive.Root;
 
-export {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogOverlay,
-  DialogPortal,
-  DialogTitle,
-  DialogTrigger,
-}
+export { default as DialogContent } from './dialog-content.svelte';
+export { default as DialogDescription } from './dialog-description.svelte';
+export { default as DialogFooter } from './dialog-footer.svelte';
+export { default as DialogHeader } from './dialog-header.svelte';
+export { default as DialogTitle } from './dialog-title.svelte';
+export { default as DialogTrigger } from './dialog-trigger.svelte';

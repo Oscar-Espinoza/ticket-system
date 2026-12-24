@@ -69,16 +69,14 @@
   <div class="border-t border-border">
     {#await import('@/lib/components/ui/calendar') then { Calendar }}
       <Calendar
-        mode="single"
         selected={day}
-        onSelect={(date: Date | undefined) => {
-          if (!date) return;
+        onSelect={(date) => {
           if (withTime) {
             day = date;
             error = null;
           } else onPick(atMorning(date));
         }}
-        disabled={{ before: firstDay }}
+        before={firstDay}
         class="mx-auto"
       />
     {/await}

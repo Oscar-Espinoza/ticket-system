@@ -25,12 +25,9 @@
     <div class="flex flex-col">
       {#await import('@/lib/components/ui/calendar') then { Calendar }}
         <Calendar
-          mode="single"
           {selected}
-          defaultMonth={selected}
           autoFocus
-          onSelect={(date: Date | undefined) => {
-            if (!date) return;
+          onSelect={(date) => {
             close();
             onChange(toDateString(date));
           }}

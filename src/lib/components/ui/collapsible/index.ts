@@ -1,5 +1,6 @@
-import Collapsible from "./collapsible.svelte"
-import CollapsibleTrigger from "./collapsible-trigger.svelte"
-import CollapsibleContent from "./collapsible-content.svelte"
+import { Collapsible as CollapsiblePrimitive } from 'bits-ui';
 
-export { Collapsible, CollapsibleTrigger, CollapsibleContent }
+export const CollapsibleTrigger = CollapsiblePrimitive.Trigger;
+export const CollapsibleContent = CollapsiblePrimitive.Content;
+
+export { default as Collapsible } from './collapsible.svelte';

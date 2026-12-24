@@ -53,12 +53,6 @@
     <CommandSeparator />
   </Command>
   {#await import('@/lib/components/ui/calendar') then { Calendar }}
-    <Calendar
-      mode="single"
-      {selected}
-      defaultMonth={selected}
-      onSelect={(date) => date && onSelect(toDateString(date))}
-      class="mx-auto"
-    />
+    <Calendar {selected} onSelect={(date) => onSelect(toDateString(date))} class="mx-auto" />
   {/await}
 </div>
