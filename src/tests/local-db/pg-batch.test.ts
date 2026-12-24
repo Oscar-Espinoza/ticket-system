@@ -42,16 +42,25 @@ describe.skipIf(!localDb || dbDriver !== 'pg')('db.batch on node-postgres', () =
   it('keeps concurrent queries off the batch connection and away from its uncommitted rows', async () => {
     const id = crypto.randomUUID();
     const now = new Date();
-    const batch = db.batch([
-      db.insert(users).values({ id, name: 'slow', email: `${id}@t.local`, emailVerified: true, createdAt: now, updatedAt: now }),
-      db.execute(sql`select pg_backend_pid() as pid, pg_sleep(0.3)`),
-    ]);
-    await new Promise((r) => setTimeout(r, 100));
-    const outside = await db.execute(sql`select pg_backend_pid() as pid`);
-    const during = await db.select().from(users).where(eq(users.id, id));
-    const [, inside] = await batch;
-    expect(rowsOf(outside)[0].pid).not.toBe(rowsOf(inside)[0].pid);
-    expect(during).toEqual([]);
+    const lock = sql`select pg_advisory_xact_lock(hashtext(${id}))`;
+    const waiting = async () =>
+      rowsOf(await db.execute(sql`select pid from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`));
+    let batch!: Promise<unknown>;
+    // The batch waits for the lock this transaction holds, so the checks always run in the middle of it.
+    await authDb.transaction(async (tx) => {
+      await tx.execute(lock);
+      batch = Promise.resolve(
+        db.batch([
+          db.insert(users).values({ id, name: 'slow', email: `${id}@t.local`, emailVerified: true, createdAt: now, updatedAt: now }),
+          db.execute(lock),
+        ]),
+      );
+      await expect.poll(waiting).toHaveLength(1);
+      const [outside] = rowsOf(await db.execute(sql`select pg_backend_pid() as pid`));
+      expect(outside.pid).not.toBe((await waiting())[0].pid);
+      expect(await db.select().from(users).where(eq(users.id, id))).toEqual([]);
+    });
+    await batch;
     expect(await db.select({ id: users.id }).from(users).where(eq(users.id, id))).toEqual([{ id }]);
   });
 

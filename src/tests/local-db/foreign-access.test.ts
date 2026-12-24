@@ -218,7 +218,7 @@ describe.skipIf(!localDb)('access to other people’s data', { timeout: 60_000 }
     for (const level of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => {});
     [actions, loads, routes] = await Promise.all([importAll(files.actions), importAll(files.loads), importAll(files.routes)]);
     [victim, stranger] = await Promise.all([makeWorld(VICTIM, SECRET), makeWorld(STRANGER, `own${RUN}`)]);
-  });
+  }, 60_000);
   afterAll(async () => {
     vi.restoreAllMocks();
     await dropWorlds([VICTIM, STRANGER]);
