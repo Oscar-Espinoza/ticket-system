@@ -1,5 +1,4 @@
-// Yjs relay over Postgres (no websockets on Vercel Hobby). See
-// .planning/features/D2-collaborative-editing.md.
+// Yjs relay over Postgres (no websockets on Vercel Hobby).
 //   GET  ?sv=<b64 state vector>          full sync (diff) + recent awareness
 //   GET  ?after=<id>&client=<id>          long-poll: returns as soon as other
 //                                         clients wrote something (≤ ~20 s)

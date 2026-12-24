@@ -3,7 +3,7 @@
 // other clients' updates + awareness, and local updates POSTed one request at
 // a time (merged while one is in flight, retried with backoff). Providers are
 // shared per key and ref-counted, so a StrictMode remount or two editors of
-// the same key reuse one Y.Doc. See .planning/features/D2-collaborative-editing.md.
+// the same key reuse one Y.Doc.
 
 import * as Y from 'yjs';
 import {

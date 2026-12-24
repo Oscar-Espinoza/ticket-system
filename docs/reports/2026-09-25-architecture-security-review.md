@@ -37,7 +37,7 @@ This establishes a bypass of the address boundary. HTTPS certificate verificatio
 
 ## 3. [P1] Customer requests expose live details of issues moved into private projects
 
-**Evidence:** [customer-detail query and returned request objects](../../src/lib/customers.ts#L162), [issue move](../../src/lib/issue-service.ts#L1289), and [move contract retaining customer requests in the source project](../../.planning/features/D4a-move-issues.md).
+**Evidence:** [customer-detail query and returned request objects](../../src/lib/customers.ts#L162), [issue move](../../src/lib/issue-service.ts#L1289), and the move contract, which keeps customer requests in the source project.
 
 Move an issue with a customer request from project A into private project B. The request intentionally remains in A and retains its `ticketId`. A user who belongs only to A can still load that customer's detail page. Its request query authorizes membership in `customerRequests.projectId`, but joins the current ticket solely by ID and returns its live title, number, workflow state, and archive status without checking membership in B.
 

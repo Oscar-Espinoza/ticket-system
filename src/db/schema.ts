@@ -4,11 +4,7 @@
 // table names as required by Better Auth defaults. App-domain tables are
 // hand-written. This app's "project" is what Linear calls a team (it owns the
 // issue key, members and workflow); Linear's "projects" are called epics here.
-//
-// Sources:
-//   - Better Auth core tables: https://www.better-auth.com/docs/concepts/database
-//   - App-domain tables: D-06, D-07, D-08 from 01-CONTEXT.md
-//   - Linear-parity tables: .planning/features/00-MASTER-PLAN.md
+// Better Auth core tables: https://www.better-auth.com/docs/concepts/database
 
 import {
   type AnyPgColumn,
@@ -1071,10 +1067,6 @@ export const workspaceSso = pgTable('workspace_sso', {
   createdAt: timestamp('created_at').notNull(),
   updatedAt: timestamp('updated_at').notNull(),
 });
-
-// ---------------------------------------------------------------------------
-// Round 2 (Linear parity II) — see .planning/features/10-MASTER-PLAN-2.md
-// ---------------------------------------------------------------------------
 
 /** Old keys of issues moved between projects, so links keep resolving. */
 export const ticketKeyAliases = pgTable('ticket_key_alias', {

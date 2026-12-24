@@ -11,7 +11,7 @@ SCIM, two-factor auth and an audit log.
 Stack: SvelteKit 3 + Svelte 5 (TypeScript), Drizzle ORM on Postgres (Neon, or
 any Postgres self-hosted), Better Auth, Tailwind v4 with bits-ui primitives
 (shadcn look), Tiptap + Yjs editor. Migrated from Next.js 16 / React 19 in
-2026-11 (docs/migration/).
+2026-11.
 
 ## Run it
 

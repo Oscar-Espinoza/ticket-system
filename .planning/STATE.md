@@ -1,7 +1,6 @@
 # Project State: Ticket System
 
-**As of 2026-11-12.** Replaces the June 2026 phase-3 snapshot. Read this first; the rest of `.planning/` is history
-(see "Stale planning files" below).
+**As of 2026-11-12.** Older plans, the migration notes and the refactor reports are in the git history (before 2026-12-23).
 
 ## What it is
 
@@ -14,7 +13,7 @@ Postgres (Neon on Vercel, or plain Postgres self-hosted via Docker), Better Auth
 - **Phases 1–3 of the June plan** (auth, projects + authorization, invite links) and the original core (tickets,
   kanban board, GitHub branch creation, PR webhooks) — then far beyond it:
   - 2026-09-21..24: MIMO Linear-style UI refactor (M1–M8).
-  - 2026-09-24..25: Linear Parity I and II (`.planning/features/`): workflow states, labels, priorities, estimates,
+  - 2026-09-24..25: Linear Parity I and II: workflow states, labels, priorities, estimates,
     sub-issues and relations, list/board/table/calendar/timeline views, cycles, epics, initiatives, roadmap, triage,
     SLAs, recurring issues, customers and requests, dashboards and insights, collaborative editor with offline sync,
     GitLab/Bitbucket/Sentry automation, Slack, REST + GraphQL APIs, outgoing webhooks, OAuth apps, SAML/OIDC SSO, SCIM,
@@ -27,9 +26,9 @@ Postgres (Neon on Vercel, or plain Postgres self-hosted via Docker), Better Auth
 - **Self-hosting** (2026-11-02..04): Docker image + compose, plain-Postgres driver (`pg`), app migrates and runs daily
   jobs on start (`SELF_HOSTED=true`).
 - **SvelteKit migration** (2026-11-04..05): Next.js 16 / React 19 replaced by SvelteKit 3 / Svelte 5; cut over in
-  `e185ca9`. Conventions: `docs/migration/PLAN.md`. Parity and perf numbers: `docs/migration/`.
+  `e185ca9`.
 - **Untangle refactor** (2026-11-06): shared owners for workflow-state, SLA, issue-key and search rules, one action
-  result contract, provider-neutral VCS engine; merged at `bcb256e`. Report and decision log: `docs/untangle/`.
+  result contract, provider-neutral VCS engine; merged at `bcb256e`.
 - **MCP server plan** (2026-11-05): `docs/mcp/PLAN.md`.
 
 ## Merged 2026-11-12 (PRs on `Oscar-Espinoza/ticket-system`, merge commits, in this order)
@@ -53,14 +52,3 @@ open: the new issue fields are not yet exposed through the MCP `create_issue` / 
    body and in Settings → Slack).
 2. Decisions left to Oscar: **licence**, **repo owner/org**, **hosting** (Vercel + Neon vs. self-hosted Docker),
    **DNS / public URL** (it is baked into the browser bundle as `PUBLIC_APP_URL` and is the origin the server trusts).
-
-## Stale planning files (not rewritten; read with care)
-
-- `ROADMAP.md`, `REQUIREMENTS.md`, `v1.0-MILESTONE-AUDIT.md`: the June nine-phase v1 plan and its mid-flight audit
-  (2026-06-02). Phases 1, 3, 4, 7 and 8 show as unchecked / "gaps found" although their features exist in the app;
-  Phase 9 (deploy) is really the open hosting decision below. The audit's gap (MEM-02, invite redirect for
-  logged-out users) was never re-verified in that audit's terms.
-- `PROJECT.md`: "Out of scope" lists labels, priority, comments and real-time sync, which are all built; it also
-  assumes Next.js and the Neon-only free-tier stack.
-- `research/`, `phases/`: Next.js-era research and phase 1–3 plans.
-- `config.json` and the `current_phase` bookkeeping were GSD tooling state; Oscar overrode GSD workflow for this work.
